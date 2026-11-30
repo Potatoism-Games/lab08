@@ -250,30 +250,19 @@ trailOverride?: number  // 0 이상이면 수분과 관계없이 물자국 지�
 
 ## 12-1. 현재 방
 
+1구역(B1)은 한 방에 하나씩 배우도록 나눴다 (2026-11-30, 초반이 너무 어렵다는 피드백).
+
 | # | 파일 | 이름 | par | 가르치는 것 |
 | --- | --- | --- | --- | --- |
-| 1 | `src/levels/o1_tank.gd` | B1 08번 수조 | 16 | 수분, 물 칸 (`water`) |
-| 2 | `src/levels/o2_observe.gd` | B1 관찰실 | 10 | 물자국으로 연구원 유인 (`water`, `lure`) |
-| 3 | `src/levels/o3_cart.gd` | B1 장비 보관실 | 15 | 카트로 시야 가리기 (`water`, `statue`) |
-| 4 | `src/levels/o4_pair.gd` | B1 야간 당직실 | 14 | 연구원 둘, 유인 (`water`, `lure`) |
-| 5 | `src/levels/o5_center.gd` | B1 중앙 수조실 | 20 | 1구역 섞기: 유인 + 카트 + 연구원 둘 (`water`, `lure`, `statue`) |
-
-생성기 사용 예 (`--` 뒤): `seed=5 need=statue carts=1`, `seed=9 need=lure guards=2 parmin=14`, `seed=21 need=lure,statue guards=2 carts=1 parmin=16 parmax=30`.
-
-**알려진 문제 (2026-11-30):** `need=dry_timing`(늘 흠뻑 젖어 있으면 못 풂)으로 후보 3921개를 돌렸는데 0개였다. 지금 수치(자국 4·4·2·2·0턴)에서는 "말라 갈 때 지나가기"가 필수가 되는 방이 사실상 안 나온다. 4절 수치 조정이 필요하다.
-
-**실험 결과 (2026-11-30).** 실험용 레벨 항목(기본은 꺼짐, 실제 레벨에는 쓰지 않음): `trailTable`(수분 0..max별 자국 턴), `splash`(물 칸에 들어갈 때 사방에 튀는 자국 턴), `trackVision`(추적 중 시야), `trackSpeed`(추적 중 한 턴에 따라가는 칸 수). 생성기 `trail=… splash=… tvis=… tspeed=… maxw=…`로 켠다.
-
-| 안 | 내용 | dry_timing 필수 방 (후보 789개 중) |
-| --- | --- | --- |
-| 지금 | 자국 4·4·2·2·0 | 0 |
-| 길게 | 6·6·3·3·0 | 0 |
-| 마르는 구간 넓게 | 6·6·2·0·0 | 0 |
-| 물 튀김 | 물 칸 들어가면 사방 4턴 자국 | 0 |
-| 최대 수분 4 | 5·3·1·0 | 0 |
-| 추적 시야 3 / 추적 속도 2 / 둘 다 | | 0 |
-
-현재 방 5개에서 자국을 없애거나(0턴) 늘 4턴으로 고정해도 par가 늘어나는 방이 없다 (야간 당직실은 늘 4턴이면 오히려 13수로 줄어듦). 즉 지금 규칙에서 물자국은 **유인 도구로만 작동하고 위험이 되지 않는다.** 수치가 아니라 방 구조나 자국의 역할을 바꿔야 한다.
+| 1 | `src/levels/o0a_first.gd` | 깨진 수조 | 5 | 이동, 배수구 |
+| 2 | `src/levels/o0b_water.gd` | 마르기 전에 | 8 | 물 칸 한 번 들르기 (`water`) |
+| 3 | `src/levels/o1_tank.gd` | 08번 수조 | 16 | 물 칸 두 번 (`water`) |
+| 4 | `src/levels/o0c_cross.gd` | 순찰 통로 | 8 | 시야, 물 칸에서 기다리기 (연구원이 없으면 6수) |
+| 5 | `src/levels/o2_observe.gd` | 관찰실 | 10 | 물자국으로 유인 (`water`, `lure`) |
+| 6 | `src/levels/o2b_cart_intro.gd` | 카트 한 대 | 9 | 카트로 시야 막기 (`water`, `statue`) |
+| 7 | `src/levels/o3_cart.gd` | 장비 보관실 | 15 | 카트 응용 (`water`, `statue`) |
+| 8 | `src/levels/o4_pair.gd` | 야간 당직실 | 14 | 연구원 둘, 유인 (`water`, `lure`) |
+| 9 | `src/levels/o5_center.gd` | 중앙 수조실 | 20 | 섞기: 유인 + 카트 + 연구원 둘 (`water`, `lure`, `statue`) |
 
 방 후보는 `tools/gen_octo_rooms.gd`(무작위 생성 + 솔버 필터)로 뽑고 사람이 다듬는다. 필터는 싼 것부터 돈다: 적 없는 방이 26수 안에 안 풀리면 버림(적은 방해만 하므로) → 물자국 없는 변형이 풀리면 버림 → 원래 방을 26수까지만 풀어 par 12~26 확인. 같은 시드면 같은 후보가 나온다.
 
