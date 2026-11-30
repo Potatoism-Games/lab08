@@ -438,6 +438,7 @@ func play(result: Dictionary) -> void:
 			"win":
 				_win_t = t + 120.0
 				clip_contents = true  # 클리어 줌인 때 판이 HUD·버튼 위로 넘치지 않게
+				_freeze = maxf(_freeze, 70.0)  # 닿는 순간 짧은 히트스톱 (40~160ms 권장 범위)
 				_ring(pc, pal.get("water", pal["blue"]), S * 0.9, S * 0.1, 450)  # 안쪽으로 모이는 고리
 				var wc: Color = pal.get("water", pal["blue"])
 				_later(150, func():
@@ -629,15 +630,19 @@ func _draw() -> void:
 			var z := 1.0 + 0.05 * sin(PI * zk)
 			var at: Vector2 = _zoom["at"]
 			_base = _base * Transform2D(0.0, Vector2(z, z), 0.0, at * (1.0 - z))
-	# 클리어: 배수구 쪽으로 카메라가 확 들어간다 (빨려 들어가는 동안)
+	# 클리어: 배수구에 닿는 순간 짧게 "쿵" 당겼다가(펀치) 살짝만 남긴다.
+	# 줌 펀치는 50~150ms로 짧게 스냅하고 되돌아오는 게 정석이고, 세기는 "멋져 보이는" 값의 20% 정도에서 시작한다.
+	# (처음엔 0.56초 동안 1.85배로 부드럽게 들어가게 했는데 너무 느리고 크다는 피드백)
 	if _win_t >= 0.0 and not reduce_motion:
-		var wz := clampf((ts - (_win_t - 120.0)) / 560.0, 0.0, 1.0)
-		var z := 1.0 + 0.85 * (1.0 - pow(1.0 - wz, 3.0))
+		var wt := ts - (_win_t - 120.0)
+		var z := 1.0
+		if wt >= 0.0 and wt < 70.0:
+			z = 1.0 + 0.14 * (wt / 70.0)  # 70ms 만에 스냅
+		elif wt >= 70.0:
+			var back := clampf((wt - 70.0) / 220.0, 0.0, 1.0)
+			z = 1.14 - 0.08 * (1.0 - pow(1.0 - back, 3.0))  # 220ms 동안 1.06배로 내려앉음
 		var wat := _center(Vector2i(cur.px, cur.py))
-		# 배수구를 판 가운데 쪽으로 끌어오며 확대 (가장자리 배수구가 잘리지 않게)
-		var mid := Vector2(L.w * S, L.h * S) / 2.0
-		var tgt := wat.lerp(mid, 0.75 * (1.0 - pow(1.0 - wz, 3.0)))
-		_base = _base * Transform2D(0.0, Vector2(z, z), 0.0, tgt - wat * z)
+		_base = _base * Transform2D(0.0, Vector2(z, z), 0.0, wat * (1.0 - z))
 	_cur_xf = _base
 	_reset_xf()
 	var pixel := style == "pixel"
