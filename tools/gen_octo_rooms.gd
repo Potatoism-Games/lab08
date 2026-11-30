@@ -1,17 +1,22 @@
 extends SceneTree
-# 문어 버전 연구원 방 후보를 무작위로 만들고 솔버로 거른다 (개발용).
-# 실행: godot --headless --path . -s res://tools/gen_octo_rooms.gd -- <seed>
-# 조건: 풀림, par 12~26, 물자국이 없으면 못 풂(lure). 출력된 방은 사람이 보고 다듬은 뒤 levels_check 로 다시 검증한다.
+# 문어 버전 방 후보를 무작위로 만들고 솔버로 거른다 (개발용).
+# 실행: godot --headless --path . -s res://tools/gen_octo_rooms.gd -- seed=7 need=lure guards=1 carts=0 n=12 iters=6000
+#   need: 쉼표로 여러 개. 그 메카닉이 없으면 못 풀어야 통과
+#     lure        물자국이 안 남으면 못 풂 (유인 필수)
+#     dry_timing  늘 흠뻑 젖어 있으면 못 풂 (말라 갈 때 지나가기 필수)
+#     statue      카트를 빼면 못 풂
+#     water       물 칸을 바닥으로 바꾸면 못 풂 (거의 항상 참이라 기본으로는 안 씀)
+#   guards: 연구원 수, carts: 카트 수
+# 출력된 방은 사람이 보고 다듬은 뒤 levels_check 로 다시 검증한다.
 # 속도: 싼 검사부터 한다. 출구까지 걸어서 못 가는 방은 솔버 전에 버리고,
-# 적을 뺀 방(상태가 위치·수분뿐)이 26수 안에 안 풀리면 버린다. 다음은 lure 변형(물자국 없음)인데,
-# 자국이 없으면 상태가 적어 금방 끝나고 대부분 여기서 걸러진다. 원래 방은 마지막에 par 상한(26수)까지만 찾는다.
+# 적을 뺀 방(상태가 위치·수분뿐)이 par 상한 안에 안 풀리면 버린다. 그다음 need 변형, 마지막에 원래 방.
 const Rules = preload("res://src/core/rules.gd")
-const PAR_MIN := 12
-const PAR_MAX := 26
 
 var rng := RandomNumberGenerator.new()
-const W := 7
-const H := 9
+var W := 7
+var H := 9
+var PAR_MIN := 12
+var PAR_MAX := 26
 
 
 func carve() -> Array:
@@ -24,7 +29,7 @@ func carve() -> Array:
 		g.append(row)
 	var p := Vector2i(1 + rng.randi() % (W - 2), 1 + rng.randi() % (H - 2))
 	var cells := 0
-	var target := rng.randi_range(16, 24)
+	var target := rng.randi_range(16, 26)
 	var d := rng.randi() % 4
 	var guard := 0
 	while cells < target and guard < 2000:
@@ -58,11 +63,11 @@ func shuffle(a: Array) -> void:
 		a[j] = t
 
 
-func make() -> Dictionary:
+func make(n_guards: int, n_carts: int) -> Dictionary:
 	var g := carve()
 	var fl := floors(g)
 	shuffle(fl)
-	if fl.size() < 14:
+	if fl.size() < 12 + n_guards * 2 + n_carts:
 		return {}
 	var s: Vector2i = fl[0]
 	var e: Vector2i = fl[1]
@@ -70,31 +75,48 @@ func make() -> Dictionary:
 		return {}
 	g[s.y][s.x] = "S"
 	g[e.y][e.x] = "E"
+	var k := 2
 	var nw := rng.randi_range(1, 3)
 	for i in nw:
-		var wp: Vector2i = fl[2 + i]
+		var wp: Vector2i = fl[k]
+		k += 1
 		g[wp.y][wp.x] = "~"
-	# 연구원: 바닥 칸에서 직선 순찰 경로 (길이 1~4)
-	var gp: Vector2i = fl[6]
-	var dirs := [0, 1, 2, 3]
-	shuffle(dirs)
-	var path: Array = [[gp.x, gp.y]]
-	var dd: int = dirs[0]
-	var want := rng.randi_range(1, 4)
-	var c := gp
-	for i in want - 1:
-		var n := c + Vector2i(Rules.DX[dd], Rules.DY[dd])
-		if g[n.y][n.x] != ".":
-			break
-		path.append([n.x, n.y])
-		c = n
-	var gd := {"type": "aide", "path": path}
-	if path.size() == 1:
-		gd["facing"] = rng.randi() % 4
+	for i in n_carts:
+		var cp: Vector2i = fl[k]
+		k += 1
+		g[cp.y][cp.x] = "O"
+	var guards: Array = []
+	for gi in n_guards:
+		# 연구원: 바닥 칸에서 직선 순찰 경로 (길이 1~4)
+		var gp: Vector2i = fl[k]
+		k += 1
+		if g[gp.y][gp.x] != ".":
+			return {}
+		var dirs := [0, 1, 2, 3]
+		shuffle(dirs)
+		var path: Array = [[gp.x, gp.y]]
+		var dd: int = dirs[0]
+		var want := rng.randi_range(1, 4)
+		var c := gp
+		for i in want - 1:
+			var n := c + Vector2i(Rules.DX[dd], Rules.DY[dd])
+			if g[n.y][n.x] != ".":
+				break
+			path.append([n.x, n.y])
+			c = n
+		var gd := {"type": "aide", "path": path}
+		if path.size() == 1:
+			gd["facing"] = rng.randi() % 4
+		guards.append(gd)
 	var m: Array = []
 	for row in g:
 		m.append("".join(row))
-	return {"rules": "octopus", "map": m, "guards": [gd]}
+	var def := {"rules": "octopus", "map": m, "guards": guards}
+	# 시작하자마자 시야 안이면 불공평하니 버린다
+	var L = Rules.parse_level(def)
+	if Rules.seen_by(L, Rules.create_state(L)) >= 0:
+		return {}
+	return def
 
 
 func solve(def: Dictionary, depth := 45, states := 300000) -> Dictionary:
@@ -120,17 +142,48 @@ func walk_dist(def: Dictionary) -> int:
 	return -1
 
 
+static func variant(def: Dictionary, mech: String) -> Dictionary:
+	var v := def.duplicate(true)
+	var repl := ""
+	match mech:
+		"lure":
+			v["trailOverride"] = 0
+		"dry_timing":
+			v["trailOverride"] = 4
+		"statue":
+			repl = "O"
+		"water":
+			repl = "~"
+	if repl != "":
+		var m: Array = []
+		for row in v["map"]:
+			m.append(String(row).replace(repl, "."))
+		v["map"] = m
+	return v
+
+
 func _init() -> void:
-	rng.seed = int(OS.get_cmdline_user_args()[0]) if OS.get_cmdline_user_args().size() > 0 else 1
+	var args := {"seed": "1", "need": "lure", "guards": "1", "carts": "0", "n": "12", "iters": "6000", "parmin": "12", "parmax": "26", "w": "7", "h": "9"}
+	for a in OS.get_cmdline_user_args():
+		var kv := a.split("=", true, 1)
+		if kv.size() == 2:
+			args[kv[0]] = kv[1]
+		else:
+			args["seed"] = a  # 예전 형식: 시드만
+	rng.seed = int(args["seed"])
+	W = int(args["w"])
+	H = int(args["h"])
+	PAR_MIN = int(args["parmin"])
+	PAR_MAX = int(args["parmax"])
+	var needs: PackedStringArray = String(args["need"]).split(",", false)
+	var n_guards := int(args["guards"])
+	var n_carts := int(args["carts"])
 	var t_start := Time.get_ticks_msec()
 	var found := 0
 	var tried := 0
-	var stats := {"walk": 0, "free": 0, "solve": 0, "par": 0, "lure": 0}
-	var ms_free := 0
-	var ms_solve := 0
-	var ms_lure := 0
-	for it in 6000:
-		var def := make()
+	var stats := {"walk": 0, "free": 0, "need": 0, "solve": 0, "par": 0}
+	for it in int(args["iters"]):
+		var def := make(n_guards, n_carts)
 		if def.is_empty():
 			continue
 		tried += 1
@@ -138,31 +191,24 @@ func _init() -> void:
 		if wd < 0 or wd > PAR_MAX:
 			stats["walk"] += 1
 			continue
-		# 적 없는 변형: 적은 방해만 하므로(시야·길막기) 적이 없어도 26수 안에 못 나가면 원래 방도 못 푼다.
-		# 상태가 위치·수분뿐이라 아주 싸다. 말라 버리는 방이 대부분 여기서 걸러진다
+		# 적 없는 변형: 적은 방해만 하므로 적이 없어도 상한 안에 못 나가면 원래 방도 못 푼다.
 		var v0 := def.duplicate(true)
 		v0["guards"] = []
-		v0["trailOverride"] = 0  # 적이 없으면 물자국은 아무 영향이 없다. 끄면 상태가 크게 준다
-		var t0 := Time.get_ticks_msec()
-		var r0 := solve(v0, PAR_MAX)
-		ms_free += Time.get_ticks_msec() - t0
-		if not r0["ok"]:
+		v0["trailOverride"] = 0  # 적이 없으면 물자국은 아무 영향이 없다
+		if not solve(v0, PAR_MAX)["ok"]:
 			stats["free"] += 1
 			continue
-		# lure 변형(물자국 없음)을 먼저 본다. 자국이 없으면 상태 공간이 작아서 '안 풀림' 증명도 싸다.
-		# 이 변형으로 풀리면 물자국 미끼가 필요 없는 방이니 버린다
-		var v := def.duplicate(true)
-		v["trailOverride"] = 0
-		t0 = Time.get_ticks_msec()
-		var rl := solve(v)
-		ms_lure += Time.get_ticks_msec() - t0
-		if rl["ok"] or rl.get("overflow", false):
-			stats["lure"] += 1
+		# need 변형: 하나라도 풀리면(또는 판정 불가면) 그 메카닉이 필수가 아니다
+		var bad := false
+		for mech in needs:
+			var rv := solve(variant(def, mech))
+			if rv["ok"] or rv.get("overflow", false):
+				bad = true
+				break
+		if bad:
+			stats["need"] += 1
 			continue
-		# 원래 방은 par 상한까지만 찾는다. 그보다 길면 어차피 버리는 방
-		t0 = Time.get_ticks_msec()
 		var r := solve(def, PAR_MAX)
-		ms_solve += Time.get_ticks_msec() - t0
 		if not r["ok"]:
 			stats["solve"] += 1
 			continue
@@ -170,25 +216,20 @@ func _init() -> void:
 		if par < PAR_MIN:
 			stats["par"] += 1
 			continue
-		# 아래는 참고 정보 출력용. 통과한 방에만 돈다
-		var v2 := def.duplicate(true)
-		v2["guards"] = []
-		var rg := solve(v2)
-		var v3 := def.duplicate(true)
-		var m3: Array = []
-		for row in v3["map"]:
-			m3.append(String(row).replace("~", "."))
-		v3["map"] = m3
-		var rw := solve(v3)
-		var v4 := def.duplicate(true)
-		v4["trailOverride"] = 4
-		var rs := solve(v4)
-		print("---- par %d  noGuardPar %s  needsWater %s  soakedOk %s" % [par, str(rg["path"].size()) if rg["ok"] else "x", str(not rw["ok"]), str(rs["ok"])])
+		# 참고 정보: 다른 메카닉도 필수인지
+		var also: PackedStringArray = []
+		for mech in ["lure", "dry_timing", "statue", "water"]:
+			if needs.has(mech) or (mech == "statue" and n_carts == 0):
+				continue
+			if not solve(variant(def, mech))["ok"]:
+				also.append(mech)
+		var rg := solve(variant(def, "lure").merged({"guards": []}, true))
+		print("---- par %d  noGuardPar %s  alsoNeeds %s" % [par, str(rg["path"].size()) if rg["ok"] else "x", ",".join(also)])
 		print("  ", Rules.path_to_string(r["path"]))
 		print("  ", JSON.stringify(def))
 		found += 1
-		if found >= 12:
+		if found >= int(args["n"]):
 			break
-	print("done %d  (후보 %d, 탈락: 걸어서 못 감 %d, 적 없어도 못 나감 %d, lure 불필요 %d, 26수 안에 안 풀림 %d, par<%d %d)  %d ms (적 없는 변형 %d, lure 변형 %d, 원래 방 풀기 %d)" % [
-		found, tried, stats["walk"], stats["free"], stats["lure"], stats["solve"], PAR_MIN, stats["par"], Time.get_ticks_msec() - t_start, ms_free, ms_lure, ms_solve])
+	print("done %d  (후보 %d, 탈락: 걸어서 못 감 %d, 적 없어도 못 나감 %d, need 불필요 %d, 상한 안에 안 풀림 %d, par<%d %d)  %d ms" % [
+		found, tried, stats["walk"], stats["free"], stats["need"], stats["solve"], PAR_MIN, stats["par"], Time.get_ticks_msec() - t_start])
 	quit()
