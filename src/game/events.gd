@@ -80,6 +80,11 @@ static func diff(L, prev, next) -> Array:
 				ev.append({"type": "shock", "cells": sc})
 	if next.status == "caught":
 		ev.append({"type": "caught", "guard": next.caught_by})
+		# 보스에게 잡힘: 결과 창 전에 어떻게 죽었는지 다시 보여 준다
+		if next.caught_by == Rules.CAUGHT_BY_SHOCK:
+			ev.append({"type": "zap", "path": water_path(L, next, Vector2i(next.bx, next.by), Vector2i(next.px, next.py))})
+		elif next.caught_by == Rules.CAUGHT_BY_BOSS:
+			ev.append({"type": "grab", "pos": Vector2i(next.px, next.py)})
 	elif next.status == "dried":
 		ev.append({"type": "dried", "pos": Vector2i(next.px, next.py)})
 	elif next.status == "win":
@@ -115,6 +120,31 @@ static func trail_target(L, s, gi: int) -> Dictionary:
 				if Rules.is_wet(s, v) and s.paint[v].t > g.last:
 					return {"kind": "notice", "pos": v, "next": ahead, "dir": g.facing}
 	return {}
+
+
+## 물 칸만 밟아 a 에서 b 까지 가는 가장 짧은 길 (감전이 흐른 길 그리기용). 없으면 [a, b]
+static func water_path(L, s, a: Vector2i, b: Vector2i) -> Array:
+	var prev := {a: a}
+	var q: Array[Vector2i] = [a]
+	var head := 0
+	while head < q.size():
+		var c: Vector2i = q[head]
+		head += 1
+		if c == b:
+			break
+		for d in 4:
+			var n := Vector2i(c.x + Rules.DX[d], c.y + Rules.DY[d])
+			if not prev.has(n) and Rules.is_water(L, s, n.x, n.y):
+				prev[n] = c
+				q.append(n)
+	if not prev.has(b):
+		return [a, b]
+	var out: Array = [b]
+	var c2: Vector2i = b
+	while c2 != a:
+		c2 = prev[c2]
+		out.push_front(c2)
+	return out
 
 
 static func has(ev: Array, type: String) -> bool:
