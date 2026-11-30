@@ -144,6 +144,7 @@ func clear_fx() -> void:
 	_impact = {}
 	_sparks = -100000.0
 	_win_t = -1.0
+	clip_contents = false
 	_push = {}
 	_bump = {}
 	_p_spin = 0.0
@@ -436,6 +437,7 @@ func play(result: Dictionary) -> void:
 						pop("들켰다!", _center(Vector2i(g.x, g.y)) - Vector2(0, S * 0.7), pal["red"], S * 0.55, 1200))
 			"win":
 				_win_t = t + 120.0
+				clip_contents = true  # 클리어 줌인 때 판이 HUD·버튼 위로 넘치지 않게
 				_ring(pc, pal.get("water", pal["blue"]), S * 0.9, S * 0.1, 450)  # 안쪽으로 모이는 고리
 				var wc: Color = pal.get("water", pal["blue"])
 				_later(150, func():
@@ -627,6 +629,15 @@ func _draw() -> void:
 			var z := 1.0 + 0.05 * sin(PI * zk)
 			var at: Vector2 = _zoom["at"]
 			_base = _base * Transform2D(0.0, Vector2(z, z), 0.0, at * (1.0 - z))
+	# 클리어: 배수구 쪽으로 카메라가 확 들어간다 (빨려 들어가는 동안)
+	if _win_t >= 0.0 and not reduce_motion:
+		var wz := clampf((ts - (_win_t - 120.0)) / 560.0, 0.0, 1.0)
+		var z := 1.0 + 0.85 * (1.0 - pow(1.0 - wz, 3.0))
+		var wat := _center(Vector2i(cur.px, cur.py))
+		# 배수구를 판 가운데 쪽으로 끌어오며 확대 (가장자리 배수구가 잘리지 않게)
+		var mid := Vector2(L.w * S, L.h * S) / 2.0
+		var tgt := wat.lerp(mid, 0.75 * (1.0 - pow(1.0 - wz, 3.0)))
+		_base = _base * Transform2D(0.0, Vector2(z, z), 0.0, tgt - wat * z)
 	_cur_xf = _base
 	_reset_xf()
 	var pixel := style == "pixel"
@@ -936,6 +947,7 @@ func _draw() -> void:
 			draw_rect(Rect2(Vector2(S * 0.1, -S * 0.05), Vector2(S * 0.08, S * 0.1)), pal["red"])
 		_reset_xf()
 
+	_win_iris(ts)  # 파티클·팝 글자(탈출!)는 아이리스 위에 그린다
 	# 파티클
 	for p in _particles:
 		var col := Color(p["col"], clampf(1.0 - p["life"] / p["max"], 0.0, 1.0))
@@ -1259,6 +1271,24 @@ func _boss_overlay(ts: float) -> void:
 			_text("!", bc + Vector2(0, -S * 0.01), S * 0.36, Color("#fbf6ea"))
 
 
+## 클리어: 화면이 배수구를 중심으로 동그랗게 닫힌다 (아이리스 아웃). 물기둥은 그 구멍 안에서 솟는다
+func _win_iris(ts: float) -> void:
+	if _win_t < 0.0:
+		return
+	var ik := clampf((ts - (_win_t + 200.0)) / 520.0, 0.0, 1.0)
+	if ik <= 0.0:
+		return
+	var at := _center(Vector2i(cur.px, cur.py))
+	var far: float = (L.w + L.h) * S * 2.0
+	var e := 1.0 - pow(1.0 - ik, 3.0)
+	var r := lerpf(far * 0.5, S * 1.05, e)
+	var wid: float = far - r
+	draw_arc(at, r + wid / 2.0, 0, TAU, 72, Color(0.02, 0.05, 0.06, 0.9 * e), wid, true)
+	# 테두리 반짝임: 닫히는 원에 물빛 테
+	var water_c: Color = pal.get("water", pal["blue"])
+	draw_arc(at, r, 0, TAU, 72, Color(water_c, 0.8 * e), maxf(2.0, S * 0.06), true)
+
+
 ## 액터 밑: 클리어 때 배수구 소용돌이
 func _juice_under(ts: float) -> void:
 	if _win_t < 0.0 or ts < _win_t - 120.0:
@@ -1267,9 +1297,10 @@ func _juice_under(ts: float) -> void:
 	var wk := clampf((ts - _win_t + 120.0) / 600.0, 0.0, 1.0)
 	var al := sin(PI * wk)
 	var water_c: Color = pal.get("water", pal["blue"])
-	for i in 3:
-		var a0 := (0.0 if reduce_motion else ts / 90.0) + i * TAU / 3.0
-		draw_arc(c, S * (0.18 + 0.1 * i), a0, a0 + PI * 1.1, 14, Color(water_c, 0.85 * al), maxf(2.0, S * 0.05), true)
+	# 소용돌이: 더 많은 물줄기가 점점 빨리 돈다
+	for i in 5:
+		var a0 := (0.0 if reduce_motion else ts / (90.0 - 40.0 * wk)) + i * TAU / 5.0
+		draw_arc(c, S * (0.14 + 0.08 * i), a0, a0 + PI * 1.2, 16, Color(water_c, 0.9 * al), maxf(2.0, S * 0.05), true)
 
 
 ## 액터 위: 충격파 고리, 먹물 임팩트 프레임, 합선 스파크
