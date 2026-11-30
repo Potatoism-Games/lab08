@@ -8,7 +8,6 @@ const DEF := {
 	"floor": "B2",
 	"title": "순찰 통로",
 	"tip": "물 위에서 기다리면 안 말라요.",
-	"hint": "tap",
 	"teach": "wait_water",
 	"map": [
 		"#########",

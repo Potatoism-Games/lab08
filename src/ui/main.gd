@@ -20,7 +20,7 @@ const HudBar = preload("res://src/ui/hud_bar.gd")
 const LevelThumb = preload("res://src/ui/level_thumb.gd")
 const Icons = preload("res://src/ui/icons.gd")
 const PixelFrame = preload("res://src/ui/pixel_frame.gd")
-const GestureHint = preload("res://src/ui/gesture_hint.gd")
+const GuideArrows = preload("res://src/ui/guide_arrows.gd")
 
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
@@ -58,8 +58,12 @@ var room_sub: Label
 var hud: HudBar
 var board: Board
 var swipe_hint: Label
-var gesture: GestureHint  # 손가락 조작 안내 (레벨의 "hint": "swipe" | "tap")
-var _hint_done := false   # 이 방에서 힌트가 가르치는 동작을 한 번 했는지
+var guide_ov: GuideArrows  # 다음 행동 안내 화살표 (레벨의 "guide": 풀이와 같은 행동 문자열)
+var _guide: Array[int] = []  # 이 방의 안내 행동 (Rules.parse_path, 먹물은 5~8)
+var _acts: Array[int] = []   # 이 방에서 실제로 한 행동 (되돌리기와 같이 줄어든다)
+var _guide_k := -1           # 지금 안내 중인 칸 번호 (바뀌면 화살표를 다시 띄운다)
+var _guide_override = null   # 개발용 --guide=… (레벨 값 대신)
+var _pulse_t := 0.0
 var pad_box: GridContainer
 var undo_btn: InkButton
 var wait_btn: InkButton
@@ -96,12 +100,15 @@ var _px := PixelArt.new()
 var _ri := RisoArt.new()
 var _stars_shown := 0
 var _stars_got := 0
+var _star_t: Array[float] = [0.0, 0.0, 0.0]  # 별마다 찍힌 시각 (쾅 애니메이션)
+var vibrate_on := true
 
 
 func _ready() -> void:
 	sound_on = store.get_setting("sound", true)
 	theme_mode = store.get_setting("theme", "auto")
 	show_pad = store.get_setting("pad", false)
+	vibrate_on = store.get_setting("vibrate", true)
 	sfx = Sfx.new()
 	sfx.enabled = sound_on
 	add_child(sfx)
@@ -190,9 +197,6 @@ func _apply_theme() -> void:
 	hud.font = f_regular
 	hud.font_bold = f_black
 	ov_art.pal = board.pal
-	if gesture:
-		gesture.pal = pal
-		gesture.queue_redraw()
 	for b in _all_ink_buttons(self):
 		_paint_button(b)
 	toast.add_theme_stylebox_override("normal", _pill(pal["shade"] if not pal["dark"] else pal["blue"]))
@@ -468,11 +472,10 @@ func _build_game() -> void:
 	board.swiped.connect(_act)
 	board.tapped.connect(func(): _act(Rules.WAIT))
 	stage.add_child(board)
-	gesture = GestureHint.new()
-	gesture.font = f_black
-	gesture.visible = false
-	_full(gesture)
-	stage.add_child(gesture)
+	guide_ov = GuideArrows.new()
+	guide_ov.visible = false
+	_full(guide_ov)
+	stage.add_child(guide_ov)
 	_build_tip(stage)
 
 	swipe_hint = _label("밀어서 이동 · 톡 치면 대기", 12, f_bold)
@@ -616,7 +619,18 @@ func _fill_rooms() -> void:
 		grid.add_theme_constant_override("v_separation", 14)
 		rooms_list.add_child(grid)
 		for i in by_floor[fl]:
-			grid.add_child(_room_card(i))
+			var card := _room_card(i)
+			grid.add_child(card)
+			# 카드 등장: 차례로 톡톡 튀어나온다
+			card.modulate.a = 0.0
+			card.scale = Vector2(0.8, 0.8)
+			var delay: float = 0.05 + i * 0.035
+			card.resized.connect(func(): card.pivot_offset = card.size / 2)
+			var tw := create_tween().set_parallel()
+			tw.tween_property(card, "modulate:a", 1.0, 0.15).set_delay(delay)
+			tw.tween_property(card, "scale", Vector2.ONE, 0.32).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			if i < 8:
+				tw.tween_callback(func(): sfx.play("card")).set_delay(delay)
 		rooms_list.add_child(_gap(6))
 
 
@@ -712,11 +726,24 @@ func _build_overlay() -> void:
 
 func _draw_ov_stars() -> void:
 	var w := ov_stars.size.x
+	var now := Time.get_ticks_msec() / 1000.0
 	for k in 3:
 		var c := Vector2(w / 2 + (k - 1) * 60, 27)
 		Icons.draw_star(ov_stars, c + Vector2(3, 4), 23.0, Color(pal["shade"], 0.35))
-		if k < _stars_shown:
-			Icons.draw_star(ov_stars, c, 23.0, pal["yellow"] if k < _stars_got else Color(pal["blue"], 0.3))
+		if k >= _stars_shown:
+			continue
+		var got := k < _stars_got
+		if not got:
+			Icons.draw_star(ov_stars, c, 23.0, Color(pal["blue"], 0.3))
+			continue
+		# 쾅: 크게 떠 있다가 0.14초 만에 내려 찍히고, 찍힌 자리에서 고리가 퍼진다
+		var u := clampf((now - _star_t[k]) / 0.14, 0.0, 1.0)
+		var ring := clampf((now - _star_t[k] - 0.14) / 0.35, 0.0, 1.0)
+		if ring > 0.0 and ring < 1.0:
+			ov_stars.draw_arc(c, 23.0 + ring * 26.0, 0, TAU, 32, Color(pal["yellow"], 1.0 - ring), 4.0 * (1.0 - ring) + 1.0, true)
+		var col: Color = pal["yellow"]
+		col.a = minf(1.0, u * 3.0)
+		Icons.draw_star(ov_stars, c, 23.0 * lerpf(2.6, 1.0, u * u), col)
 
 
 # ---------- 메뉴 (일시정지) ----------
@@ -764,6 +791,7 @@ func _fill_menu() -> void:
 	menu_box.add_child(_gap(4))
 	var settings: Array = _setting_items()
 	settings.append(["방향 버튼 " + ("보임" if show_pad else "숨김"), _toggle_pad])
+	settings.append(["진동 " + ("켬" if vibrate_on else "끔"), _toggle_vibrate])
 	for item in settings:
 		var b2 := _ink(item[0], "", "ghost", item[1], 15)
 		b2.custom_minimum_size = Vector2(0, 38)
@@ -802,7 +830,17 @@ func _layout() -> void:
 	rc.size = Vector2(w, _want_h)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if overlay and overlay.visible and ov_stars.visible:
+		ov_stars.queue_redraw()
+	if game_screen and game_screen.visible and guide_ov:
+		_update_guide()
+		if throw_btn.get_meta("pulse", false):
+			_pulse_t += delta
+			var p := absf(sin(_pulse_t * 4.0))
+			throw_btn.pivot_offset = throw_btn.size / 2
+			throw_btn.scale = Vector2.ONE * (1.0 + 0.12 * p)
+			throw_btn.modulate = Color(1.0 + 0.35 * p, 1.0 + 0.35 * p, 1.0 + 0.35 * p)
 	# 자동 줄바꿈 라벨 때문에 열이 커지면 다시 맞춘다
 	var want := Vector2(_want_w, _want_h)
 	if column and _want_h > 0 and not column.size.is_equal_approx(want):
@@ -814,8 +852,16 @@ func _process(_delta: float) -> void:
 # ---------- 화면 전환 ----------
 
 func _show_only(c: Control) -> void:
+	var was := c.visible
 	for s in [title_screen, game_screen, rooms_screen]:
 		s.visible = s == c
+	if not was:
+		# 화면 전환: 살짝 아래에서 올라오며 나타남
+		c.modulate.a = 0.0
+		c.position.y = 14
+		var tw := create_tween().set_parallel()
+		tw.tween_property(c, "modulate:a", 1.0, 0.18)
+		tw.tween_property(c, "position:y", 0.0, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	overlay.visible = false
 	menu.visible = false
 
@@ -859,10 +905,27 @@ func _load(i: int) -> void:
 	room_label.text = d["title"]
 	room_sub.text = "%s 구역 · 방 %d / %d" % [d["floor"], i + 1, levels.size()]
 	tip_text.text = d["tip"]
-	_hint_done = false
+	_guide = Rules.parse_path(String(_guide_override if _guide_override != null else d.get("guide", "")))
+	_acts.clear()
+	_guide_k = -1
 	board.set_level(session.level, session.cur)
 	_show_tip()
 	_update_hud()
+	_room_intro()
+
+
+## 방 시작: 판이 살짝 작게 떴다가 탁 자리 잡고, 방 이름이 옆에서 미끄러져 들어온다
+func _room_intro() -> void:
+	var stage: Control = board.get_parent()
+	stage.pivot_offset = stage.size / 2
+	stage.scale = Vector2(0.92, 0.92)
+	stage.modulate.a = 0.0
+	room_label.modulate.a = 0.0
+	var tw := create_tween().set_parallel()
+	tw.tween_property(stage, "scale", Vector2.ONE, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(stage, "modulate:a", 1.0, 0.2)
+	tw.tween_property(room_label, "modulate:a", 1.0, 0.3).set_delay(0.08)
+	sfx.play("sting_in")
 
 
 func _update_hud() -> void:
@@ -881,9 +944,9 @@ func _update_hud() -> void:
 	undo_btn.disabled = not session.can_undo()
 	pad_box.visible = show_pad
 	# 조작 안내는 첫 방, 첫 수 전까지만
-	var hint := String(session.def.get("hint", ""))
-	swipe_hint.visible = not show_pad and hint == "swipe" and s.moves == 0
-	_update_gesture()
+	# 글 안내는 첫 방, 첫 수 전까지만 (나머지는 화살표가 보여 준다)
+	swipe_hint.visible = not show_pad and session.index == 0 and not _guide.is_empty() and _acts.is_empty()
+	_update_guide()
 	undo_btn.queue_redraw()
 	throw_btn.queue_redraw()
 	if s.tubes <= 0 and aiming:
@@ -918,10 +981,10 @@ func _act(a: int) -> void:
 			elif Rules.tile_at(session.level, tx, ty) == "E" and c.has_boss and c.bhp > 0:
 				_toast("집게를 멈춰야 열려요")
 		return
+	sfx.set_turn(r, session.level.max_water)
 	board.play(r)
-	var hint := String(session.def.get("hint", ""))
-	if (hint == "swipe" and a < 4) or (hint == "tap" and a == Rules.WAIT):
-		_hint_done = true
+	_acts.append(a)
+	_feel_turn(r)
 	var n = r["next"]
 	var g_delay := 320 if not n.last_throw.is_empty() else 0
 	if n.status == "caught":
@@ -933,23 +996,44 @@ func _act(a: int) -> void:
 	_update_hud()
 
 
-## 손가락 안내: 그 방에서 가르치는 동작(스와이프 힌트는 이동, 톡 힌트는 대기)을 한 번 하면 사라진다.
-## 스와이프 힌트는 되돌리기로 첫 수 전으로 돌아가면 다시 보인다.
-func _update_gesture() -> void:
-	if gesture == null:
+## 다음 행동 안내. 지금까지 한 행동이 guide의 앞부분과 같을 때만 다음 칸을 보여 준다.
+## 다르게 움직이면 멈추고, 되돌리기로 갈림길에 돌아오면 다시 보인다. 끝까지 따라가면 사라진다.
+func _guide_next() -> int:
+	var k := _acts.size()
+	if _guide.is_empty() or k >= _guide.size() or session.cur == null or session.cur.status != "play":
+		return -1
+	for i in k:
+		if _acts[i] != _guide[i]:
+			return -1
+	return _guide[k]
+
+
+func _update_guide() -> void:
+	if guide_ov == null:
 		return
-	var hint := String(session.def.get("hint", ""))
+	var g := _guide_next()
+	if g < 0 or overlay.visible:
+		guide_ov.clear()
+		_guide_k = -1
+		_set_ink_pulse(false)
+		return
 	var s = session.cur
-	var on: bool = hint != "" and s != null and s.status == "play" and not aiming
-	if hint == "swipe":
-		on = on and s.moves == 0
-	else:
-		on = on and not _hint_done
-	gesture.pal = pal
-	if on:
-		gesture.show_hint(hint)
-	else:
-		gesture.hide_hint()
+	var r := board.board_rect()
+	var pos := r.position + (Vector2(s.px, s.py) + Vector2(0.5, 0.5)) * board.S
+	var k := _acts.size()
+	guide_ov.show_action(g, pos, board.S, aiming, k != _guide_k)
+	_guide_k = k
+	# 먹물 차례인데 아직 조준 전이면 먹물 버튼을 깜빡여 누르게 한다
+	_set_ink_pulse(g >= 5 and not aiming)
+
+
+func _set_ink_pulse(on: bool) -> void:
+	if throw_btn == null:
+		return
+	throw_btn.set_meta("pulse", on)
+	if not on:
+		throw_btn.scale = Vector2.ONE
+		throw_btn.modulate = Color.WHITE
 
 
 func _after(ms: int, fn: Callable) -> void:
@@ -963,9 +1047,12 @@ func _undo() -> void:
 	if not game_screen.visible:
 		return
 	if session.undo():
+		sfx.play("undo")
 		_overlay_gen += 1
 		_replay_gen += 1
 		overlay.visible = false
+		if not _acts.is_empty():
+			_acts.pop_back()
 		_set_aim(false)
 		board.set_state(session.cur)
 		_update_hud()
@@ -986,7 +1073,7 @@ func _set_aim(on: bool) -> void:
 		throw_btn.set_meta("role", "blue" if aiming else "primary")
 		_paint_button(throw_btn)
 		throw_btn.set_text("방향은?" if aiming else _ink_label())
-	_update_gesture()
+	_update_guide()
 	if aiming:
 		_toast("먹물을 뿜을 방향으로 밀거나 옆 칸을 누르세요")
 
@@ -1010,15 +1097,86 @@ func _toast(msg: String) -> void:
 
 # ---------- 결과 창 ----------
 
-func _open_overlay() -> void:
+## 결과 창 등장. win: 위에서 떨어져 통 튀고 도장이 찍힘. fail: 화면이 붉게 번쩍, 카드가 쾅 박히고 좌우로 흔들림
+func _open_overlay(kind := "win") -> void:
 	overlay.visible = true
 	ov_card.modulate.a = 0.0
+	ov_stamp.modulate.a = 0.0
+	var dim: ColorRect = overlay.get_child(0)
+	var dim_col := Color(0.07, 0.1, 0.11, 0.62)
 	await get_tree().process_frame
 	ov_card.pivot_offset = ov_card.size / 2
-	ov_card.scale = Vector2(0.9, 0.9)
+	ov_stamp.pivot_offset = ov_stamp.size / 2
+	var base_y := ov_card.position.y
 	var tw := create_tween().set_parallel()
-	tw.tween_property(ov_card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ov_card, "modulate:a", 1.0, 0.15)
+	if kind == "fail":
+		dim.color = Color(pal["red"], 0.55)
+		tw.tween_property(dim, "color", dim_col, 0.35)
+		ov_card.scale = Vector2(1.25, 1.25)
+		ov_card.rotation = 0.06
+		tw.tween_property(ov_card, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(ov_card, "rotation", 0.0, 0.16)
+		tw.tween_property(ov_card, "modulate:a", 1.0, 0.08)
+		var x0 := ov_card.position.x
+		var sh := create_tween()
+		sh.tween_interval(0.16)
+		for k in [14.0, -11.0, 7.0, -4.0, 0.0]:
+			sh.tween_property(ov_card, "position:x", x0 + k, 0.045)
+	else:
+		dim.color = Color(dim_col, 0.0)
+		tw.tween_property(dim, "color", dim_col, 0.25)
+		ov_card.scale = Vector2(0.9, 0.9)
+		ov_card.position.y = base_y - 60
+		tw.tween_property(ov_card, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(ov_card, "position:y", base_y, 0.45).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(ov_card, "modulate:a", 1.0, 0.15)
+	sfx.play("sting_in")
+	# 도장: 크게 기울어져 있다가 쾅 찍힌다
+	ov_stamp.scale = Vector2(2.4, 2.4)
+	ov_stamp.rotation = -0.25
+	var st := create_tween().set_parallel()
+	st.tween_property(ov_stamp, "modulate:a", 1.0, 0.06).set_delay(0.18)
+	st.tween_property(ov_stamp, "scale", Vector2.ONE, 0.16).set_delay(0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	st.tween_property(ov_stamp, "rotation", -0.06, 0.16).set_delay(0.18)
+	st.chain().tween_callback(func():
+		if kind == "win":
+			sfx.play("star", 0)
+		else:
+			sfx.play("bump")
+		_nudge_card(5.0))
+
+
+## 결과 카드를 아래로 툭 (도장·별이 찍힐 때)
+func _nudge_card(px: float) -> void:
+	var y0 := ov_card.position.y
+	var tw := create_tween()
+	tw.tween_property(ov_card, "position:y", y0 + px, 0.04)
+	tw.tween_property(ov_card, "position:y", y0, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## 행동 결과에 맞춘 진동 (안드로이드·모바일 웹). 판 흔들림·파티클은 board.gd 담당
+func _feel_turn(r: Dictionary) -> void:
+	var n = r["next"]
+	var g_ms := 320 if not n.last_throw.is_empty() else 0
+	for e in r["events"]:
+		match e["type"]:
+			"caught":
+				_after(150 + g_ms, func(): _vibrate(140))
+			"dried":
+				_after(150, func(): _vibrate(120))
+			"shock", "boss_hit":
+				_after(160 + g_ms, func(): _vibrate(70))
+			"tank_break":
+				_after(100, func(): _vibrate(40))
+			"boss_slam":
+				_after(180 + g_ms, func(): _vibrate(35))
+			"win":
+				_after(150, func(): _vibrate(60))
+
+
+func _vibrate(ms: int) -> void:
+	if vibrate_on:
+		Input.vibrate_handheld(ms)
 
 
 func _show_caught() -> void:
@@ -1044,7 +1202,7 @@ func _show_caught() -> void:
 	ov_art.visible = false
 	ov_stars.visible = false
 	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)
-	_open_overlay()
+	_open_overlay("fail")
 
 
 ## 문어 규칙: 수분 0
@@ -1060,7 +1218,7 @@ func _show_dried() -> void:
 	ov_art.visible = false
 	ov_stars.visible = false
 	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)
-	_open_overlay()
+	_open_overlay("fail")
 
 
 func _show_win() -> void:
@@ -1074,10 +1232,10 @@ func _show_win() -> void:
 	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
 	ov_title.text = session.def["title"]
 	# 최소 수는 숫자로 알려 주지 않는다. 별을 다 못 받았을 때만 더 줄일 수 있다는 것만
-	ov_line.text = "시도 횟수 %d · 실험체 08의 탈출 기록" % s.moves
+	ov_line.text = "%d번 움직여 탈출 · 실험체 08의 기록" % s.moves
 	if st < 3:
 		ov_line.text += "
-더 적은 시도로 탈출하면 별 3개"
+더 적게 움직여 탈출하면 별 3개"
 	ov_art.visible = true
 	ov_art.setup(session.level, s.art, "octo", board.pal, _px)
 	ov_stars.visible = true
@@ -1109,9 +1267,11 @@ func _show_win() -> void:
 						if gen != _replay_gen:
 							return
 						_stars_shown = idx + 1
-						ov_stars.queue_redraw()
+						_star_t[idx] = Time.get_ticks_msec() / 1000.0
 						if idx < st:
-							sfx.play("star", idx)))
+							sfx.play("star", idx)
+							_nudge_card(3.0 + idx * 2.0)
+							_vibrate(20 + idx * 10)))
 
 
 func _set_ov_buttons(main_text: String, main_icon: String, main_cb: Callable, alt_text: String, alt_cb: Callable) -> void:
@@ -1142,6 +1302,13 @@ func _toggle_theme() -> void:
 	theme_mode = {"auto": "light", "light": "dark", "dark": "auto"}[theme_mode]
 	store.set_setting("theme", theme_mode)
 	_apply_theme()
+
+
+func _toggle_vibrate() -> void:
+	vibrate_on = not vibrate_on
+	store.set_setting("vibrate", vibrate_on)
+	_vibrate(40)
+	_fill_menu()
 
 
 func _toggle_pad() -> void:
@@ -1199,7 +1366,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 # ---------- 개발용: 명령줄 ----------
-# godot --path . -- --level=4 --theme=dark --play=solution --rooms --menu --tip --pad --shot=out.png
+# godot --path . -- --level=4 --theme=dark --play=solution --guide=→→· --aim --rooms --menu --tip --pad --shot=out.png
 
 func _handle_cmdline() -> void:
 	var args := {}
@@ -1215,6 +1382,8 @@ func _handle_cmdline() -> void:
 	if args.has("pad"):
 		show_pad = true
 	_apply_theme()
+	if args.has("guide"):
+		_guide_override = args["guide"]
 	if args.has("level"):
 		_start(int(args["level"]) - 1)
 		if not args.has("tip"):
@@ -1224,6 +1393,8 @@ func _handle_cmdline() -> void:
 		for a in path:
 			_act(a)
 			await get_tree().create_timer(0.05).timeout
+	if args.has("aim") and game_screen.visible:
+		_set_aim(true)
 	if args.has("rooms"):
 		_show_rooms()
 	if args.has("menu"):

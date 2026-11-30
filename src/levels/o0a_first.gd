@@ -7,7 +7,6 @@ const DEF := {
 	"floor": "B1",
 	"title": "깨진 수조",
 	"tip": "밀어서 움직여요. 배수구로 가요.",
-	"hint": "swipe",
 	"teach": "move",
 	"map": [
 		"######",

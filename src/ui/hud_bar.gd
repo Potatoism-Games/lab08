@@ -17,14 +17,28 @@ var water := -1  # 문어 규칙의 수분. -1 이면 미대 규칙 (신발 칩)
 var max_water := 0
 var next_trail := 0
 var compact := false  # 문어 버전: 수 칩 하나만 (별 대신 목표 수만)
+var _bump := 0.0      # 수가 바뀌면 1 → 0 으로 줄며 숫자가 통통 튄다
+var _bump_dir := 1.0  # 되돌리기(수가 줄면)는 아래로 살짝 꺼진다
 
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(0, 40)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_process(false)
+
+
+func _process(delta: float) -> void:
+	_bump = maxf(0.0, _bump - delta * 3.2)
+	if _bump <= 0.0:
+		set_process(false)
+	queue_redraw()
 
 
 func set_data(m: int, p: int, c: String, d: int, t: int, ht: bool) -> void:
+	if m != moves:
+		_bump = 1.0
+		_bump_dir = 1.0 if m > moves else -1.0
+		set_process(true)
 	moves = m
 	par = p
 	color = c
@@ -77,14 +91,22 @@ func _draw() -> void:
 	var blue: Color = pal["blue"]
 	var gap := 8.0
 	if compact:
-		# 칩 하나: "시도 횟수  7". 최소 수(par)는 플레이 중에 보여 주지 않는다 (결과 창 별로만)
-		var t1 := "시도 횟수"
+		# 칩 하나: "이동  7" (대기·먹물도 한 수로 센다. 히트맨 GO의 MOVES, 캔디크러시 한국어판 "이동"과 같은 말). 최소 수(par)는 플레이 중에 보여 주지 않는다 (결과 창 별로만)
+		var t1 := "이동"
 		var t2 := str(moves)
 		var wc := font_bold.get_string_size(t1, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + font_bold.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 44
 		_chip(Rect2(0, 0, wc, h))
 		var xx := 16.0
 		xx += _str(t1, xx, cy - 1, 15, Color(ink, 0.65), font_bold) + 10
-		_str(t2, xx, cy - 2, 20, ink, font_bold)
+		# 숫자 통통: 커졌다가 탄성 있게 돌아온다 (늘면 위로, 되돌리면 아래로)
+		var k := _bump
+		var sc := 1.0 + 0.45 * k * k * _bump_dir
+		var lift := -6.0 * sin(k * PI) * _bump_dir
+		var nw := font_bold.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+		var pivot := Vector2(xx + nw / 2, cy - 2 + lift)
+		draw_set_transform(pivot, 0.0, Vector2(sc, sc))
+		_str(t2, -nw / 2, 0, 20, ink.lerp(pal.get("blue", ink), k) if _bump_dir > 0 else ink, font_bold)
+		draw_set_transform(Vector2.ZERO)
 		return
 	# 칩 1: 별 목표 + 수
 	var stars := 3 if moves <= par else (2 if moves <= ceili(par * 1.5) else 1)
