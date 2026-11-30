@@ -220,6 +220,22 @@ func play(result: Dictionary) -> void:
 					_sfx("lost")
 					pop("따돌림!", gp2 - Vector2(0, S * 0.8), pal["exit"], S * 0.55, 1300)
 					_burst(gp2 - Vector2(0, S * 0.4), pal["yellow"], 18, 220, S * 0.06, 400))
+			"refill":
+				_later(120, func():
+					_burst(pc, pal["blue"], 20, 240, S * 0.08)
+					_sfx("splash")
+					pop("촉촉!", pc - Vector2(0, S * 0.5), pal["blue"], S * 0.4))
+			"water_low":
+				_later(160, func():
+					_sfx("dry")
+					pop("말라 간다…", pc - Vector2(0, S * 0.55), pal["red"], S * 0.34, 1100))
+			"dried":
+				_later(150, func():
+					_sfx("caught")
+					_shake = 8.0
+					_flash = 0.35
+					_burst(pc, pal["ink_soft"], 18, 120, S * 0.06, -60)
+					pop("말라 버렸다", pc - Vector2(0, S * 0.7), pal["red"], S * 0.5, 1200))
 			"caught":
 				var cg: int = e["guard"]
 				_later(150 + g_delay, func():
@@ -425,7 +441,9 @@ func _draw() -> void:
 					_tex(_px.wall_tex(x, y, pal["wall"], pal["ink_soft"]), p0, S)
 					continue
 				_tex(_px.floor_tex(x, y, paper, pal["wall"]), p0, S)
-				if Rules.POOLS.contains(t):
+				if t == Rules.WATER:
+					_tex(_px.pool_tex(pal["blue"], int(ts / 400.0) % 2), p0, S)
+				elif Rules.POOLS.contains(t):
 					_tex(_px.pool_tex(paint_col(t), int(ts / 400.0) % 2), p0, S)
 				elif t == "W":
 					_tex(_px.wash_tex(pal["wash"], pal["blue"]), p0, S)
@@ -438,7 +456,9 @@ func _draw() -> void:
 				continue
 			draw_rect(Rect2(p0, Vector2(S, S)), paper)
 			draw_rect(Rect2(p0 + Vector2(0.5, 0.5), Vector2(S - 1, S - 1)), pal["line"], false, 1.0)
-			if Rules.POOLS.contains(t):
+			if t == Rules.WATER:
+				_water_tile(p0, x, y, ts)
+			elif Rules.POOLS.contains(t):
 				var wob := 1.0 + sin(ts / 500.0 + x + y) * 0.03
 				_ellipse(p0 + Vector2(S / 2, S / 2), S * 0.36 * wob, S * 0.28 / wob, paint_col(t), 0.3)
 				_ellipse(p0 + Vector2(S * 0.42, S * 0.4), S * 0.08, S * 0.05, Color(1, 1, 1, 0.55), 0.3)
@@ -467,7 +487,7 @@ func _draw() -> void:
 		if not _projectile.is_empty() and splat and proj_keys.has(k):
 			continue
 		var wet: bool = cur.turn < p.d
-		var frac: float = float(p.d - cur.turn) / float(Rules.DRY[a["c"]]) if wet else 0.0
+		var frac: float = float(p.d - cur.turn) / float(maxi(1, p.d - p.t)) if wet else 0.0
 		var sc := 1.0
 		var al: float = 0.55 + 0.42 * frac if wet else 0.28
 		if not _stamp.is_empty() and _stamp["key"] == k and p.t == cur.turn - 1:
@@ -745,7 +765,9 @@ func _riso_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
 	draw_line(p0 + Vector2(S - 0.5, 0), p0 + Vector2(S - 0.5, S), gl, 1.0)
 	var c := p0 + Vector2(S / 2, S / 2)
 	var mis := _mis()
-	if Rules.POOLS.contains(t):
+	if t == Rules.WATER:
+		_water_tile(p0, x, y, ts)
+	elif Rules.POOLS.contains(t):
 		var wob := 1.0 + sin(ts / 500.0 + x + y) * 0.03
 		_tex_c(_sprite("pool_" + t.to_lower()), c + Vector2(0, S * 0.04), S * 0.98 * wob, Color.WHITE)
 	elif t == "W":
@@ -753,6 +775,21 @@ func _riso_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
 	elif t == "E":
 		draw_rect(Rect2(p0 + Vector2(S * 0.12, S * 0.55), Vector2(S * 0.76, S * 0.45)), Color(pal["yellow"], 0.35))
 		_tex_bottom(_sprite("door"), c + Vector2(0, S * 0.5), S * 1.2, Color.WHITE)
+
+
+## 문어 규칙의 수조·물웅덩이 칸: 파란 물 + 물결 두 줄
+func _water_tile(p0: Vector2, x: int, y: int, ts: float) -> void:
+	var blue: Color = pal["blue"]
+	var wob := sin(ts / 600.0 + x * 1.3 + y) * S * 0.03
+	draw_rect(Rect2(p0 + Vector2(S * 0.06, S * 0.06), Vector2(S * 0.88, S * 0.88)), Color(blue, 0.55))
+	draw_rect(Rect2(p0 + Vector2(S * 0.06, S * 0.06), Vector2(S * 0.88, S * 0.88)), blue, false, maxf(1.5, S * 0.04))
+	for i in 2:
+		var yy := p0.y + S * (0.38 + 0.26 * i) + wob * (1 - 2 * i)
+		var pts := PackedVector2Array()
+		for k in 9:
+			var xx := p0.x + S * (0.18 + 0.64 * k / 8.0)
+			pts.append(Vector2(xx, yy + sin(k * 1.2 + ts / 300.0) * S * 0.035))
+		draw_polyline(pts, pal["paper"], maxf(1.2, S * 0.035), true)
 
 
 const RISO_FLOOR := Color("#f4e2c6")

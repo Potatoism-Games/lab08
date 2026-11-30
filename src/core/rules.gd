@@ -1,4 +1,6 @@
 # 게임 규칙 (docs/02-RULES-SPEC.md 구현). reference/prototype/logic.js 와 동작이 같아야 한다.
+# 레벨에 "rules": "octopus" 가 있으면 문어 규칙(docs/octopus/02-RULES-SPEC.md)으로 동작한다:
+# 신발 색 대신 수분, 물 칸 "~", 수분 단계에 따른 물자국, 말라 버림('dried').
 # 순수 코드: 노드·타이머·랜덤을 쓰지 않는다. 같은 상태 + 같은 입력 = 같은 결과.
 extends RefCounted
 
@@ -7,6 +9,9 @@ const DY: Array[int] = [-1, 0, 1, 0]
 const DRY := {"Y": 4, "R": 8, "B": 2}
 const VISION := {"aide": 3, "guard": 3, "lost": 2, "track": 1}
 const POOLS := "YRB"
+const WATER := "~"
+const DEFAULT_MAX_WATER := 6
+const INK_DRY := 8
 
 # 행동 번호: 0~3 이동, 4 대기, 5~8 튜브 던지기 (a - 5 = 방향)
 const WAIT := 4
@@ -63,6 +68,8 @@ class Level:
 	var rows: PackedStringArray = []
 	var start := Vector2i.ZERO
 	var statues: Array[Vector2i] = []
+	var octo := false  # 문어 규칙
+	var max_water := 0
 
 
 class State:
@@ -71,7 +78,8 @@ class State:
 	var px := 0
 	var py := 0
 	var color := ""  # "" = 깨끗한 신발
-	var tubes := 0
+	var tubes := 0  # 문어 규칙에서는 먹물
+	var water := 0  # 문어 규칙의 수분. 미대 규칙에서는 항상 0
 	var statues: Array[Vector2i] = []
 	var guards: Array = []
 	var paint := {}  # Vector2i -> Paint (Paint 객체는 공유, 수정 금지)
@@ -90,6 +98,7 @@ class State:
 		n.py = py
 		n.color = color
 		n.tubes = tubes
+		n.water = water
 		n.statues = statues.duplicate()
 		var gs: Array = []
 		for g in guards:
@@ -121,6 +130,9 @@ static func parse_level(def: Dictionary) -> Level:
 				ch = "."
 			out += ch
 		L.rows.append(out)
+	L.octo = String(def.get("rules", "")) == "octopus"
+	if L.octo:
+		L.max_water = int(def.get("maxWater", DEFAULT_MAX_WATER))
 	return L
 
 
@@ -158,11 +170,24 @@ static func create_state(L: Level) -> State:
 		s.guards.append(g)
 	s.px = L.start.x
 	s.py = L.start.y
-	s.color = start_color(L.def)
+	if L.octo:
+		s.color = ""
+		s.water = int(L.def.get("startWater", L.max_water))
+	else:
+		s.color = start_color(L.def)
 	s.statues = L.statues.duplicate()
 	s.art = [{"x": L.start.x, "y": L.start.y, "c": "", "t": -1, "d": 0}]
 	s.tubes = int(L.def.get("tubes", 0))
 	return s
+
+
+## 문어 규칙: 행동 직전 수분 w 로 이번 이동이 남길 물자국 지속 턴 (명세 4-1)
+static func trail_duration(w: int) -> int:
+	if w >= 5:
+		return 4
+	if w >= 3:
+		return 2
+	return 0
 
 
 static func tile_at(L: Level, x: int, y: int) -> String:
@@ -354,7 +379,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			var sx := lx + DX[k]
 			var sy := ly + DY[k]
 			var st := tile_at(L, sx, sy)
-			if st == "#" or "YRBW".contains(st) or statue_at(n, sx, sy) >= 0:
+			if st == "#" or "YRBW~".contains(st) or statue_at(n, sx, sy) >= 0:
 				continue
 			if sx == n.px and sy == n.py:
 				continue
@@ -363,9 +388,11 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		for tt in tiles:
 			var sx: int = tt[0]
 			var sy: int = tt[1]
-			n.paint[Vector2i(sx, sy)] = Paint.new("R", n.turn, n.turn + DRY["R"])
+			var sc := "K" if L.octo else "R"
+			var sd: int = INK_DRY if L.octo else DRY["R"]
+			n.paint[Vector2i(sx, sy)] = Paint.new(sc, n.turn, n.turn + sd)
 			if keep_art:
-				n.art = n.art + [{"x": sx, "y": sy, "c": "R", "t": n.turn, "d": d, "splat": true, "small": not tt[2]}]
+				n.art = n.art + [{"x": sx, "y": sy, "c": sc, "t": n.turn, "d": d, "splat": true, "small": not tt[2]}]
 			var gi2 := guard_at(n, sx, sy, -1)
 			if gi2 >= 0:
 				n.guards[gi2].blind = 2
@@ -392,17 +419,33 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		n.px = nx
 		n.py = ny
 		var t := tile_at(L, nx, ny)
-		if POOLS.contains(t):
-			n.color = t
-		elif t == "W":
-			n.color = ""
-		if n.color != "" and not POOLS.contains(t) and t != "W":
-			n.paint[Vector2i(nx, ny)] = Paint.new(n.color, n.turn, n.turn + DRY[n.color])
-			if keep_art:
-				n.art = n.art + [{"x": nx, "y": ny, "c": n.color, "t": n.turn, "d": a}]
-		elif keep_art:
-			n.art = n.art + [{"x": nx, "y": ny, "c": "", "t": n.turn, "d": a}]
+		if L.octo:
+			# 수분 단계로 물자국 (명세 4-3). 갱신 전 수분 s.water 를 쓴다
+			var dur := trail_duration(s.water)
+			if t == "." and dur > 0:
+				n.paint[Vector2i(nx, ny)] = Paint.new(WATER, n.turn, n.turn + dur)
+				if keep_art:
+					n.art = n.art + [{"x": nx, "y": ny, "c": WATER, "t": n.turn, "d": a}]
+			elif keep_art:
+				n.art = n.art + [{"x": nx, "y": ny, "c": "", "t": n.turn, "d": a}]
+		else:
+			if POOLS.contains(t):
+				n.color = t
+			elif t == "W":
+				n.color = ""
+			if n.color != "" and not POOLS.contains(t) and t != "W":
+				n.paint[Vector2i(nx, ny)] = Paint.new(n.color, n.turn, n.turn + DRY[n.color])
+				if keep_art:
+					n.art = n.art + [{"x": nx, "y": ny, "c": n.color, "t": n.turn, "d": a}]
+			elif keep_art:
+				n.art = n.art + [{"x": nx, "y": ny, "c": "", "t": n.turn, "d": a}]
 	n.moves += 1
+	if L.octo:
+		# 수분 갱신 (명세 4-2)
+		if tile_at(L, n.px, n.py) == WATER:
+			n.water = L.max_water
+		else:
+			n.water -= 1
 	var who := seen_by(L, n)
 	if who >= 0:
 		n.status = "caught"
@@ -410,6 +453,9 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		return n
 	if tile_at(L, n.px, n.py) == "E":
 		n.status = "win"
+		return n
+	if L.octo and n.water <= 0:
+		n.status = "dried"
 		return n
 	for i in n.guards.size():
 		var g: Guard = n.guards[i]
@@ -431,6 +477,8 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 ## 솔버용 상태 키 (02-RULES-SPEC 10절). logic.js 의 stateKey 와 같은 문자열을 만든다.
 static func state_key(s: State) -> String:
 	var parts := PackedStringArray([str(s.px), str(s.py), s.color if s.color != "" else "-", str(s.tubes)])
+	if s.water != 0:
+		parts.append("w%d" % s.water)
 	var st := PackedStringArray()
 	for a in s.statues:
 		st.append("%d:%d" % [a.x, a.y])
@@ -469,7 +517,7 @@ static func solve(L: Level, max_depth := 80, max_states := 3000000) -> Dictionar
 			var n_act := 9 if s.tubes > 0 else 5
 			for a in n_act:
 				var ns := step(L, s, a, false)
-				if ns == null or ns.status == "caught":
+				if ns == null or ns.status == "caught" or ns.status == "dried":
 					continue
 				if ns.status == "win":
 					var actions: Array[int] = [a]

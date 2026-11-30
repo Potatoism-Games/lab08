@@ -834,6 +834,10 @@ func _update_hud() -> void:
 	var s = session.cur
 	var has_tubes := int(session.def.get("tubes", 0)) > 0
 	hud.set_data(s.moves, session.par(), s.color, int(Rules.DRY.get(s.color, 0)), s.tubes, has_tubes)
+	if session.level.octo:
+		hud.set_water(s.water, session.level.max_water, Rules.trail_duration(s.water))
+	else:
+		hud.set_water(-1, 0, 0)
 	throw_btn.visible = has_tubes
 	throw_btn.disabled = s.tubes <= 0 or s.status != "play"
 	undo_btn.disabled = not session.can_undo()
@@ -873,6 +877,8 @@ func _act(a: int) -> void:
 			_toast("신발에 %s 물감 · %d턴 뒤 마름" % [NAMES[n.color], Rules.DRY[n.color]] if n.color != "" else "신발을 씻었다 · 발자국 안 남음")
 	if n.status == "caught":
 		_after(650 + g_delay, _show_caught)
+	elif n.status == "dried":
+		_after(700, _show_dried)
 	elif n.status == "win":
 		_after(650, _show_win)
 	_update_hud()
@@ -953,6 +959,25 @@ func _show_caught() -> void:
 	ov_title.text = "경비에게 걸렸다" if kind == "guard" else "조교에게 걸렸다"
 	var arr: Array = LINES[kind]
 	ov_line.text = arr[(s.moves + session.index) % arr.size()]
+	if session.level.octo:
+		ov_title.text = "감시 카메라에 찍혔다" if kind == "guard" else "연구원에게 들켰다"
+		ov_line.text = "물자국을 따라온 것 같다. 다시 수조로…"
+	ov_art.visible = false
+	ov_stars.visible = false
+	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)
+	_open_overlay()
+
+
+## 문어 규칙: 수분 0
+func _show_dried() -> void:
+	var s = session.cur
+	if s.status != "dried":
+		return
+	ov_stamp.text = "말라 버렸다"
+	ov_stamp.add_theme_color_override("font_color", pal["red"])
+	ov_stamp.add_theme_color_override("font_shadow_color", Color(pal["blue"], 0.8))
+	ov_title.text = "수분이 다 떨어졌다"
+	ov_line.text = "물 칸을 떠나면 다섯 번까지만 움직일 수 있어요. 여섯 번째엔 물이나 배수구에 닿아야 해요."
 	ov_art.visible = false
 	ov_stars.visible = false
 	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)

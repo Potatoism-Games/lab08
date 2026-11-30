@@ -14,7 +14,11 @@ static func diff(L, prev, next) -> Array:
 		for i in next.statues.size():
 			if next.statues[i] != prev.statues[i]:
 				ev.append({"type": "push", "pos": next.statues[i]})
-		if Rules.POOLS.contains(tile):
+		if L.octo:
+			var np = next.paint.get(Vector2i(next.px, next.py))
+			if np != null and not is_same(np, prev.paint.get(Vector2i(next.px, next.py))):
+				ev.append({"type": "stamp", "pos": Vector2i(next.px, next.py), "c": np.c, "dur": np.d - np.t})
+		elif Rules.POOLS.contains(tile):
 			ev.append({"type": "pool", "pos": Vector2i(next.px, next.py), "c": tile})
 		elif tile == "W":
 			ev.append({"type": "wash", "pos": Vector2i(next.px, next.py)})
@@ -41,8 +45,16 @@ static func diff(L, prev, next) -> Array:
 			ev.append({"type": "lost", "guard": i, "pos": Vector2i(g.x, g.y)})
 	if prev.color != next.color:
 		ev.append({"type": "color", "c": next.color})
+	if L.octo and prev.water != next.water:
+		ev.append({"type": "water_change", "from": prev.water, "to": next.water})
+		if next.water > prev.water:
+			ev.append({"type": "refill", "pos": Vector2i(next.px, next.py)})
+		elif next.water <= 2 and prev.water > 2 and next.water > 0:
+			ev.append({"type": "water_low", "water": next.water})
 	if next.status == "caught":
 		ev.append({"type": "caught", "guard": next.caught_by})
+	elif next.status == "dried":
+		ev.append({"type": "dried", "pos": Vector2i(next.px, next.py)})
 	elif next.status == "win":
 		ev.append({"type": "win", "pos": Vector2i(next.px, next.py)})
 	return ev

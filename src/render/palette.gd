@@ -112,5 +112,7 @@ static func paint(p: Dictionary, c: String) -> Color:
 			return p["yellow"]
 		"R":
 			return p["red"]
+		"K":  # 문어 먹물
+			return p["ink"]
 		_:
 			return p["blue"]

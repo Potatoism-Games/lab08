@@ -75,6 +75,8 @@ static func variant(def: Dictionary, mech: String) -> Dictionary:
 			v["tubes"] = 0
 		"statue":
 			repl = "O"
+		"water":  # 문어 규칙: 물 칸을 바닥으로
+			repl = "~"
 	if repl != "":
 		var m: Array = []
 		for row in v["map"]:

@@ -31,6 +31,7 @@ func play(L, actions: Array):
 
 func _init() -> void:
 	test_rules()
+	test_octopus()
 	test_events()
 	test_levels()
 	print("")
@@ -91,6 +92,83 @@ func test_rules() -> void:
 	check(Rules.step(L, n, Rules.THROW + 1, true) == null, "튜브 없으면 못 던짐")
 	# 경로 문자열
 	check(Rules.path_to_string(Rules.parse_path("↑T→·")) == "↑T→·", "경로 문자열 왕복")
+
+
+# 문어 규칙: docs/octopus/02-RULES-SPEC.md 14절 시나리오
+func test_octopus() -> void:
+	# 1~4: 바닥만 이동하며 수분·물자국 단계
+	var def := {"rules": "octopus", "guards": [], "map": ["##########", "#~S.....E#", "##########"]}
+	var L = Rules.parse_level(def)
+	var s = Rules.create_state(L)
+	check(s.water == 6, "문어: 시작 수분 = maxWater 기본 6")
+	var durs: Array = []
+	for i in 5:
+		s = Rules.step(L, s, 1, true)
+		var p = s.paint.get(Vector2i(s.px, s.py))
+		durs.append(0 if p == null else p.d - p.t)
+	check(s.water == 1, "문어: 바닥 5번 이동 후 수분 1 (got %d)" % s.water)
+	check(durs == [4, 4, 2, 2, 0], "문어: 물자국 지속 4,4,2,2,없음 (got %s)" % str(durs))
+	check(s.status == "play", "문어: 수분 1이면 아직 진행")
+	var d6 = Rules.step(L, s, Rules.WAIT, true)
+	check(d6.status == "dried", "문어: 수분 0이 되면 dried")
+	var w6 = Rules.step(L, s, 1, true)
+	check(w6.status == "win", "문어: 수분 0이 되는 행동으로 배수구 도착 → win")
+	# 3: 6번째 행동이 물 칸
+	L = Rules.parse_level({"rules": "octopus", "guards": [], "map": ["#########", "#S....~E#", "#########"]})
+	s = Rules.create_state(L)
+	for i in 4:
+		s = Rules.step(L, s, 1, true)
+	check(s.water == 2, "문어: 4번 이동 후 수분 2")
+	s = Rules.step(L, s, Rules.WAIT, true)
+	s = Rules.step(L, s, 1, true)
+	check(s.status == "play" and s.water == 6, "문어: 수분 1에서 물 칸 → 회복 (got %s %d)" % [s.status, s.water])
+	check(not s.paint.has(Vector2i(6, 1)), "문어: 물 칸에는 자국 없음")
+	# 5: 물 칸에서 대기
+	for i in 3:
+		s = Rules.step(L, s, Rules.WAIT, true)
+	check(s.water == 6 and s.status == "play", "문어: 물 칸 대기는 수분 유지")
+	# 6: 마른 몸은 기존 자국을 덮어쓰지 않음
+	L = Rules.parse_level({"rules": "octopus", "guards": [], "startWater": 6, "map": ["########", "#S....E#", "########"]})
+	s = Rules.create_state(L)
+	s = Rules.step(L, s, 1, true)  # (2,1)에 4턴 자국, 수분 5
+	var first = s.paint[Vector2i(2, 1)]
+	s = Rules.step(L, s, 3, true)  # S로 돌아감, 수분 4
+	s = Rules.step(L, s, Rules.WAIT, true)
+	s = Rules.step(L, s, Rules.WAIT, true)  # 수분 2
+	s = Rules.step(L, s, 1, true)  # 수분 2로 (2,1) 재방문
+	check(is_same(s.paint[Vector2i(2, 1)], first), "문어: 수분 2 이동은 기존 자국을 덮지 않음")
+	# 7: 불가능한 행동은 수분도 그대로
+	check(Rules.step(L, Rules.create_state(L), 0, true) == null, "문어: 벽 이동 불가")
+	# 8: 수분 1에서 시야로 들어가면 caught
+	L = Rules.parse_level({"rules": "octopus", "startWater": 1, "map": ["#######", "#S...E#", "#######"],
+		"guards": [{"type": "guard", "x": 4, "y": 1, "facing": 3}]})
+	s = Rules.step(L, Rules.create_state(L), 1, true)
+	check(s.status == "caught", "문어: 들킴이 마름보다 먼저")
+	# 미대 규칙 레벨은 수분 0 그대로
+	var art = Rules.create_state(Rules.parse_level({"map": ["####", "#SE#", "####"], "guards": []}))
+	check(art.water == 0, "미대 규칙은 수분 없음")
+	# 솔버: 수분이 모자라면 물 칸을 들러야 함
+	L = Rules.parse_level({"rules": "octopus", "guards": [], "map": [
+		"##########",
+		"#S......E#",
+		"#~########",
+		"##########"]})
+	var r: Dictionary = Rules.solve(L, 30, 200000)
+	check(not r["ok"], "문어 솔버: 7칸 거리는 물 없이 못 감 (물 칸에서 다시 출발해도 6칸 초과)")
+	L = Rules.parse_level({"rules": "octopus", "guards": [], "map": [
+		"#########",
+		"#S..~..E#",
+		"#########"]})
+	r = Rules.solve(L, 30, 200000)
+	check(r["ok"] and r["path"].size() == 6, "문어 솔버: 중간 물 칸을 지나 6수")
+	# 이벤트
+	L = Rules.parse_level({"rules": "octopus", "guards": [], "startWater": 3, "map": ["#######", "#S.~.E#", "#######"]})
+	s = Rules.create_state(L)
+	var n = Rules.step(L, s, 1, true)
+	var ev := Events.diff(L, s, n)
+	check(Events.has(ev, "stamp") and Events.has(ev, "water_low"), "문어 이벤트: 자국 + 수분 경고")
+	var m = Rules.step(L, n, 1, true)
+	check(Events.has(Events.diff(L, n, m), "refill"), "문어 이벤트: 수분 회복")
 
 
 func test_events() -> void:

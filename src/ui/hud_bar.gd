@@ -13,6 +13,9 @@ var color := ""
 var dry := 0
 var tubes := 0
 var has_tubes := false
+var water := -1  # 문어 규칙의 수분. -1 이면 미대 규칙 (신발 칩)
+var max_water := 0
+var next_trail := 0
 
 
 func _ready() -> void:
@@ -27,6 +30,14 @@ func set_data(m: int, p: int, c: String, d: int, t: int, ht: bool) -> void:
 	dry = d
 	tubes = t
 	has_tubes = ht
+	queue_redraw()
+
+
+## 문어 규칙: 수분과 다음 이동이 남길 물자국 턴 (0 = 자국 없음). w < 0 이면 끔
+func set_water(w: int, mw: int, nt: int) -> void:
+	water = w
+	max_water = mw
+	next_trail = nt
 	queue_redraw()
 
 
@@ -67,12 +78,30 @@ func _draw() -> void:
 	var x := 70.0
 	x += _str(str(moves), x, cy, 20, ink, font_bold)
 	_str(" / %d수" % par, x, cy + 1, 13, Color(ink, 0.7))
-	# 칩 2: 신발
+	# 칩 2: 신발 (문어 규칙이면 수분)
 	var x2 := w1 + gap
 	var label := "깨끗함" if color == "" else "%s · %d턴" % [{"Y": "노랑", "R": "빨강", "B": "파랑"}[color], dry]
+	if water >= 0:
+		label = "%d/%d · %s" % [water, max_water, ("자국 %d턴" % next_trail) if next_trail > 0 else "자국 없음"]
 	var w2 := 40.0 + font_bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	_chip(Rect2(x2, 0, w2, h))
-	if color == "":
+	if water >= 0:
+		# 물방울 게이지: 수분 비율만큼 아래부터 채움
+		var c := Vector2(x2 + 18, cy)
+		var frac := clampf(float(water) / float(maxi(1, max_water)), 0.0, 1.0)
+		var low := water <= 2
+		draw_circle(c, 8, Color(blue, 0.15))
+		var top := c.y + 8 - 16 * frac
+		var pts := PackedVector2Array()
+		for i in 25:
+			var ang := TAU * i / 24.0
+			var p := c + Vector2(cos(ang), sin(ang)) * 8
+			p.y = maxf(p.y, top)
+			pts.append(p)
+		if frac > 0.0:
+			draw_colored_polygon(pts, pal["red"] if low else blue)
+		draw_arc(c, 8, 0, TAU, 24, pal["red"] if low else blue, 2.0, true)
+	elif color == "":
 		draw_arc(Vector2(x2 + 18, cy), 7, 0, TAU, 24, blue, 2.0, true)
 	else:
 		draw_circle(Vector2(x2 + 18 + 1.5, cy + 1.5), 8, Color(blue, 0.5))
