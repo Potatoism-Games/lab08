@@ -1013,7 +1013,11 @@ func _show_win() -> void:
 	ov_stamp.add_theme_color_override("font_color", pal["blue"])
 	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
 	ov_title.text = session.def["title"]
-	ov_line.text = "%d수 · 최소 %d수 · 실험체 08의 탈출 기록" % [s.moves, session.par()]
+	# 최소 수는 숫자로 알려 주지 않는다. 별을 다 못 받았을 때만 더 줄일 수 있다는 것만
+	ov_line.text = "시도 횟수 %d · 실험체 08의 탈출 기록" % s.moves
+	if st < 3:
+		ov_line.text += "
+더 적은 시도로 탈출하면 별 3개"
 	ov_art.visible = true
 	ov_art.setup(session.level, s.art, "octo", board.pal, _px)
 	ov_stars.visible = true
