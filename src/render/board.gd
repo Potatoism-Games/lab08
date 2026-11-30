@@ -38,6 +38,9 @@ var _flash := 0.0
 var _projectile := {}
 var _stamp := {}
 var _badge_pop := {}
+var _claw_hit := -100000.0  # 집게가 맞은 시각 (흔들림·스파크)
+var _claw_down := -100000.0  # 집게가 쓰러진 시각 (떨어짐)
+var _shock := {}  # {"cells": [...], "start": ms} 감전 번개
 var _gen := 0
 var _drag_from = null
 
@@ -78,6 +81,9 @@ func clear_fx() -> void:
 	_projectile = {}
 	_stamp = {}
 	_badge_pop = {}
+	_claw_hit = -100000.0
+	_claw_down = -100000.0
+	_shock = {}
 	queue_redraw()
 
 
@@ -221,10 +227,15 @@ func play(result: Dictionary) -> void:
 					pop("따돌림!", gp2 - Vector2(0, S * 0.8), pal["exit"], S * 0.55, 1300)
 					_burst(gp2 - Vector2(0, S * 0.4), pal["yellow"], 18, 220, S * 0.06, 400))
 			"refill":
-				_later(120, func():
-					_burst(pc, pal["blue"], 20, 240, S * 0.08)
-					_sfx("splash")
-					pop("촉촉!", pc - Vector2(0, S * 0.5), pal["blue"], S * 0.4))
+				var broke := false
+				for e2 in events:
+					if e2["type"] == "tank_break":
+						broke = true
+				if not broke:  # 수조를 깬 턴엔 "합선!"과 겹치지 않게
+					_later(120, func():
+						_burst(pc, pal["blue"], 20, 240, S * 0.08)
+						_sfx("splash")
+						pop("촉촉!", pc - Vector2(0, S * 0.5), pal["blue"], S * 0.4))
 			"water_low":
 				_later(160, func():
 					_sfx("dry")
@@ -250,8 +261,25 @@ func play(result: Dictionary) -> void:
 					_shake = maxf(_shake, 7.0)
 					_burst(tb, pal.get("water", pal["blue"]), 30, 320, S * 0.09)
 					pop("합선!" if hit2 else "와장창", tb - Vector2(0, S * 0.6), pal["yellow"] if hit2 else pal["blue"], S * 0.5, 1100))
+			"boss_hit":
+				var hp2 := Vector2(cur.bx * S + S / 2, cur.by * S)
+				_later(140, func():
+					_claw_hit = _now()
+					_sfx("caught")
+					_flash = maxf(_flash, 0.25)
+					_shake = maxf(_shake, 11.0)
+					_burst(hp2, pal["yellow"], 36, 420, S * 0.07, 200)
+					_burst(hp2, Color.WHITE, 14, 300, S * 0.05, 200))
+			"shock":
+				var cells: Array = e["cells"]
+				_later(180 + g_delay, func():
+					_shock = {"cells": cells, "start": _now()}
+					_sfx("alert")
+					for sc in cells:
+						_burst(_center(sc), pal["yellow"], 4, 160, S * 0.05, 100))
 			"boss_down":
 				var bd := _center(e["pos"])
+				_later(320, func(): _claw_down = _now())
 				_later(500, func():
 					_sfx("win")
 					_flash = 0.3
@@ -814,6 +842,30 @@ func _riso_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
 ## 집게(위에 매달림)와 다음에 내려칠 칸(빨간 예고), 남은 체력
 func _draw_claw(prev_g, e_g: float, ts: float) -> void:
 	var red: Color = pal["red"]
+	var yel: Color = pal["yellow"]
+	# 감전 예고: 다음에 내려칠 칸이 물이면 이어진 물 칸 전체를 노랗게
+	if cur.bhp > 0:
+		var warn: Array[Vector2i] = Rules.shock_cells(L, cur, cur.btx, cur.bty)
+		var wp := 0.5 + 0.5 * sin(ts / 120.0)
+		for wc in warn:
+			var p0 := Vector2(wc.x * S, wc.y * S)
+			draw_rect(Rect2(p0, Vector2(S, S)), Color(yel, 0.18 + 0.14 * wp))
+			draw_rect(Rect2(p0 + Vector2(3, 3), Vector2(S - 6, S - 6)), Color(yel, 0.8), false, maxf(1.5, S * 0.04))
+	# 감전 번개 (내려친 직후 0.5초)
+	if not _shock.is_empty():
+		var st: float = (ts - _shock["start"]) / 500.0
+		if st >= 1.0:
+			_shock = {}
+		else:
+			for sc in _shock["cells"]:
+				var cc0 := _center(sc)
+				var pts := PackedVector2Array()
+				for k in 6:
+					var f := k / 5.0
+					pts.append(cc0 + Vector2(lerpf(-S * 0.35, S * 0.35, f), (S * 0.18) * (1 if k % 2 == 0 else -1) * (1.0 - st)))
+				draw_polyline(pts, Color(Color.WHITE, 1.0 - st), maxf(2.0, S * 0.06))
+				draw_polyline(pts, Color(yel, 1.0 - st), maxf(1.0, S * 0.03))
+	_draw_boss_hp()
 	if cur.bhp > 0:
 		# 예고 칸: 깜빡이는 빨간 테두리 + 가운데 X
 		var tp := Vector2(cur.btx * S, cur.bty * S)
@@ -828,6 +880,18 @@ func _draw_claw(prev_g, e_g: float, ts: float) -> void:
 	if prev_g != null and prev_g.has_boss:
 		bp = Vector2(prev_g.bx, prev_g.by).lerp(bp, e_g)
 	var c := bp * S + Vector2(S / 2, S * 0.18)
+	# 맞았을 때: 0.6초 동안 덜덜 떨고 스파크
+	var ht := (ts - _claw_hit) / 600.0
+	if ht >= 0.0 and ht < 1.0 and not reduce_motion:
+		c.x += sin(ts / 22.0) * S * 0.08 * (1.0 - ht)
+		if int(ts / 60.0) % 2 == 0:
+			for k in 3:
+				var ang := ts / 90.0 + k * 2.1
+				draw_line(c, c + Vector2(cos(ang), sin(ang)) * S * 0.45, Color(yel, 1.0 - ht), maxf(1.5, S * 0.04))
+	# 쓰러짐: 케이블이 끊겨 바닥으로 떨어진다
+	if cur.bhp <= 0:
+		var dt := clampf((ts - _claw_down) / 450.0, 0.0, 1.0)
+		c.y += S * 0.45 * dt * dt
 	var metal := Color("#8a9499")
 	var dark := Color("#3b4448")
 	# 케이블: 판 위쪽 끝에서 집게까지
@@ -846,14 +910,27 @@ func _draw_claw(prev_g, e_g: float, ts: float) -> void:
 		draw_line(b, tip, dark, maxf(3.0, S * 0.09))
 		draw_line(a, b, metal, maxf(1.5, S * 0.05))
 		draw_line(b, tip, metal, maxf(1.5, S * 0.05))
-	# 체력: 집게 위 빨간 칸
+
+
+
+## 보스 체력바: 판 맨 윗줄(벽) 위에 크게
+func _draw_boss_hp() -> void:
 	var hp_max := int(L.def["boss"].get("hp", 3))
+	var red: Color = pal["red"]
+	var bar_w := minf(L.w * S - S * 0.6, S * 1.3 * hp_max)
+	var cell_w := bar_w / hp_max
+	var x0: float = (L.w * S - bar_w) / 2.0
+	var y0 := S * 0.22
+	var h := S * 0.42
+	draw_rect(Rect2(Vector2(x0 - 4, y0 - 4), Vector2(bar_w + 8, h + 8)), Color(0, 0, 0, 0.7))
 	for i in hp_max:
-		var hx := c.x - (hp_max - 1) * S * 0.09 + i * S * 0.18
-		var r := Rect2(Vector2(hx - S * 0.07, c.y - S * 0.42), Vector2(S * 0.14, S * 0.1))
-		draw_rect(r, Color(0, 0, 0, 0.6))
+		var r := Rect2(Vector2(x0 + i * cell_w + 2, y0 + 2), Vector2(cell_w - 4, h - 4))
 		if i < cur.bhp:
-			draw_rect(r.grow(-1.5), red)
+			draw_rect(r, red)
+			draw_rect(Rect2(r.position, Vector2(r.size.x, r.size.y * 0.3)), Color(1, 1, 1, 0.25))
+		else:
+			draw_rect(r, Color(1, 1, 1, 0.08))
+	_text("집게", Vector2(x0 - S * 0.45, y0 + h / 2.0 + S * 0.02), S * 0.26, pal["paper"])
 
 
 # ---------- 문어 버전 픽셀 스타일 ----------

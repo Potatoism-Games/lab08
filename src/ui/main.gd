@@ -999,6 +999,10 @@ func _show_caught() -> void:
 		ov_stamp.text = "잡혔다!"
 		ov_title.text = "집게에 잡혔다"
 		ov_line.text = "빨간 칸이 다음에 내려칠 곳이에요."
+	elif s.caught_by == Rules.CAUGHT_BY_SHOCK:
+		ov_stamp.text = "찌릿!"
+		ov_title.text = "감전됐다"
+		ov_line.text = "노란 물은 다음에 전기가 흐르는 곳이에요."
 	ov_art.visible = false
 	ov_stars.visible = false
 	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)

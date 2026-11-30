@@ -61,6 +61,10 @@ static func diff(L, prev, next) -> Array:
 				ev.append({"type": "boss_down", "pos": Vector2i(next.bx, next.by)})
 		elif prev.bhp > 0 and (next.bx != prev.bx or next.by != prev.by or next.status == "caught"):
 			ev.append({"type": "boss_slam", "pos": Vector2i(next.bx, next.by)})
+		if prev.bhp > 0 and next.bhp > 0:
+			var sc: Array[Vector2i] = Rules.shock_cells(L, next, next.bx, next.by)
+			if not sc.is_empty():
+				ev.append({"type": "shock", "cells": sc})
 	if next.status == "caught":
 		ev.append({"type": "caught", "guard": next.caught_by})
 	elif next.status == "dried":

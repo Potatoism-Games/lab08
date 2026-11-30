@@ -14,6 +14,7 @@ const DEFAULT_MAX_WATER := 6
 const INK_DRY := 8
 const TANK := "T"  # 보스 방의 유리 수조 (명세 9-B)
 const CAUGHT_BY_BOSS := -2
+const CAUGHT_BY_SHOCK := -3
 
 # 행동 번호: 0~3 이동, 4 대기, 5~8 튜브 던지기 (a - 5 = 방향)
 const WAIT := 4
@@ -254,6 +255,27 @@ static func tank_intact(L: Level, s: State, x: int, y: int) -> bool:
 ## 집게가 (x, y) 칸의 바로 상하좌우에 있는가
 static func claw_next_to(s: State, x: int, y: int) -> bool:
 	return s.has_boss and s.bhp > 0 and absi(s.bx - x) + absi(s.by - y) == 1
+
+
+## 집게가 (cx, cy)를 내려칠 때 전기가 흐르는 칸: 그 칸이 물 칸이면 이어진 물 칸 전체 (명세 9-B)
+static func shock_cells(L: Level, s: State, cx: int, cy: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var seen := {}
+	var q: Array[Vector2i] = []
+	if is_water(L, s, cx, cy):
+		seen[Vector2i(cx, cy)] = true
+		q.append(Vector2i(cx, cy))
+	var head := 0
+	while head < q.size():
+		var c: Vector2i = q[head]
+		head += 1
+		out.append(c)
+		for d in 4:
+			var n := Vector2i(c.x + DX[d], c.y + DY[d])
+			if not seen.has(n) and is_water(L, s, n.x, n.y):
+				seen[n] = true
+				q.append(n)
+	return out
 
 
 ## 물 칸인가: 원래 물 칸 + 깨진 수조 칸 + 깨진 수조 상하좌우의 바닥 (명세 9-B)
@@ -637,6 +659,11 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		if n.px == n.bx and n.py == n.by:
 			n.status = "caught"
 			n.caught_by = CAUGHT_BY_BOSS
+			return n
+		# 감전: 내려친 칸에 닿은 물이 이어진 데까지 전기가 흐른다
+		if is_water(L, n, n.px, n.py) and shock_cells(L, n, n.bx, n.by).has(Vector2i(n.px, n.py)):
+			n.status = "caught"
+			n.caught_by = CAUGHT_BY_SHOCK
 			return n
 		_boss_pick(n)
 	n.turn += 1

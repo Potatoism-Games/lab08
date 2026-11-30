@@ -220,6 +220,27 @@ func test_boss() -> void:
 	check(k.bhp == 0, "보스: 집게가 수조 옆이면 합선 (hp %d)" % k.bhp)
 	check(Rules.is_water(L, k, 3, 2) and Rules.is_water(L, k, 3, 1) and Rules.is_water(L, k, 4, 2), "보스: 깨진 수조와 주변이 물 칸")
 	check(k.water == L.max_water, "보스: 물 칸이 된 자리에서 수분 회복")
+	# 감전: 집게가 물 칸 옆을 내려치면 이어진 물 칸의 문어가 잡힌다
+	var s6 = Rules.create_state(L)
+	s6.px = 1
+	s6.py = 4  # 원래 물 칸 (1,4)
+	s6.bx = 3
+	s6.by = 3
+	s6.btx = 1
+	s6.bty = 4  # 물 칸을 직접 내려침 → 물에 있으면 (같은 칸이라) 잡힘. 감전은 이어진 다른 물 칸에서 확인
+	check(Rules.shock_cells(L, s6, 1, 4).size() == 1, "보스: 물 칸을 내려치면 그 물 칸에 전기")
+	var sh_s = Rules.create_state(L)
+	sh_s.broken.append(Vector2i(3, 2))  # 수조를 깨서 (3,1)(2,2)(4,2)(3,3)과 (3,2)가 물 칸
+	check(Rules.shock_cells(L, sh_s, 3, 3).size() == 5, "보스: 이어진 물 칸 전체에 전기 (got %d)" % Rules.shock_cells(L, sh_s, 3, 3).size())
+	sh_s.px = 2
+	sh_s.py = 2
+	sh_s.bx = 5
+	sh_s.by = 1
+	sh_s.btx = 3
+	sh_s.bty = 3
+	var sh = Rules.step(L, sh_s, Rules.WAIT, false)
+	check(sh.status == "caught" and sh.caught_by == Rules.CAUGHT_BY_SHOCK, "보스: 이어진 물 칸에 있으면 감전")
+	check(Rules.shock_cells(L, s6, 3, 1).is_empty(), "보스: 물에서 먼 칸은 감전 범위 없음")
 	# 배수구 잠금
 	var s4 = Rules.create_state(L)
 	s4.px = 4
