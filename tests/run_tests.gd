@@ -183,7 +183,7 @@ func test_events() -> void:
 
 func test_levels() -> void:
 	# 문어 방: 문서 par = 해답 길이 = 솔버 최소 수
-	var all := Levels.all()
+	var all := Levels.all() + Levels.hard()
 	check(all.size() >= 2, "문어 방 2개 이상")
 	for i in all.size():
 		var def: Dictionary = all[i]

@@ -11,7 +11,7 @@ const MAX_STATES := 4000000
 
 func _init() -> void:
 	var failed := 0
-	var all := Levels.all()
+	var all := Levels.all() + Levels.hard()
 	for i in all.size():
 		var def: Dictionary = all[i]
 		var L = Rules.parse_level(def)
