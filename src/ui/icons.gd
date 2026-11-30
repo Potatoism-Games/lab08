@@ -1,8 +1,47 @@
-# 코드로 그리는 아이콘. 글꼴에 없는 기호(↶ 등)에 기대지 않기 위해 선으로 그린다.
+# 코드로 그리는 아이콘. 글꼴에 없는 기호(↶ 등)에 기대지 않기 위해 직접 그린다.
+# 문어 버전은 BITMAPS 픽셀 아이콘, 없는 이름만 선으로.
 extends RefCounted
 
 
+# 문어 버전 픽셀 아이콘: 한 글자 = 한 칸. 크기에 맞춰 정수 배로 키운다
+const BITMAPS := {
+	"undo": ["..#......", ".##......", "#######..", ".##....#.", "..#.....#", "........#", ".......#.", "...####.."],
+	"restart": ["..####.#", ".#....##", "#....###", "#.......", "#......#", "#......#", ".#....#.", "..####.."],
+	"wait": ["##.##.##", "##.##.##"],
+	"ink": ["...#...", "..###..", ".#####.", ".#####.", "###.###", "###.###", ".#####.", "..###.."],
+	"menu": ["########", "........", "########", "........", "########"],
+	"help": [".####.", "##..##", "....##", "...##.", "..##..", "......", "..##.."],
+	"play": ["#.....", "###...", "#####.", "######", "#####.", "###...", "#....."],
+	"grid": ["###.###", "###.###", "###.###", ".......", "###.###", "###.###", "###.###"],
+	"up": ["...#...", "..###..", ".#####.", "#######"],
+	"down": ["#######", ".#####.", "..###..", "...#..."],
+	"right": ["#...", "##..", "###.", "####", "###.", "##..", "#..."],
+	"left": ["...#", "..##", ".###", "####", ".###", "..##", "...#"],
+	"next": ["....#...", "....##..", "#######.", "########", "#######.", "....##..", "....#..."],
+	"close": ["##...##", ".##.##.", "..###..", "...#...", "..###..", ".##.##.", "##...##"],
+	"star": ["....#....", "...###...", "#########", ".#######.", "..#####..", "..##.##..", ".##...##.", "##.....##"],
+}
+
+
+static func draw_bitmap(ci: CanvasItem, rows: Array, c: Vector2, px: float, col: Color) -> void:
+	var h := rows.size()
+	var w := 0
+	for r in rows:
+		w = maxi(w, String(r).length())
+	var o := (c - Vector2(w, h) * px / 2.0).round()
+	for y in h:
+		var r: String = rows[y]
+		for x in r.length():
+			if r[x] == "#":
+				ci.draw_rect(Rect2(o + Vector2(x, y) * px, Vector2(px, px)), col)
+
+
 static func draw(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color, w := 0.0) -> void:
+	if BITMAPS.has(name):
+		var rows: Array = BITMAPS[name]
+		var big := maxi(rows.size(), String(rows[0]).length())
+		draw_bitmap(ci, rows, c, maxf(2.0, roundf(s * 0.8 / big)), col)
+		return
 	if w <= 0.0:
 		w = maxf(2.0, s * 0.11)
 	match name:
@@ -68,6 +107,10 @@ static func draw(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color,
 
 
 static func draw_star(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
+	draw_bitmap(ci, BITMAPS["star"], c, maxf(2.0, roundf(r * 2.0 / 9.0)), col)
+
+
+static func draw_star_smooth(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
 	var pts := PackedVector2Array()
 	for i in 10:
 		var a := -PI / 2 + i * PI / 5

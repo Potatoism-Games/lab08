@@ -19,6 +19,7 @@ const InkButton = preload("res://src/ui/ink_button.gd")
 const HudBar = preload("res://src/ui/hud_bar.gd")
 const LevelThumb = preload("res://src/ui/level_thumb.gd")
 const Icons = preload("res://src/ui/icons.gd")
+const PixelFrame = preload("res://src/ui/pixel_frame.gd")
 
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
@@ -118,15 +119,23 @@ func _notification(what: int) -> void:
 
 # ---------- 글꼴과 색 ----------
 
+## 문어 버전: 갈무리9 픽셀 글꼴 (SIL OFL 1.1, assets/fonts/Galmuri9-LICENSE.md).
+## 굵기 차이 없이 한 벌. 없는 글자는 Noto로
 func _make_fonts() -> void:
-	var base: FontFile = load("res://assets/fonts/NotoSansKR-VF.ttf")
-	var fb := SystemFont.new()
-	fb.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "sans-serif"])
-	base.fallbacks = [fb]
-	var tag := TextServerManager.get_primary_interface().name_to_tag("wght")
-	f_regular = _weight(base, tag, 500)
-	f_bold = _weight(base, tag, 700)
-	f_black = _weight(base, tag, 900)
+	var noto: FontFile = load("res://assets/fonts/NotoSansKR-VF.ttf")
+	var px: FontFile = load("res://assets/fonts/Galmuri9.ttf")
+	px.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+	px.hinting = TextServer.HINTING_NONE
+	px.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+	px.fallbacks = [noto]
+	f_regular = px
+	f_bold = px
+	f_black = px
+
+
+## 픽셀 글꼴 크기: 5 단위로 맞춰 글자 픽셀이 고르게 (최소 15)
+static func _fs(sz: int) -> int:
+	return maxi(15, roundi(sz / 5.0) * 5)
 
 
 static func _weight(base: Font, tag: int, w: int) -> FontVariation:
@@ -142,18 +151,10 @@ func _is_dark() -> bool:
 	return theme_mode == "dark"
 
 
-func _card_box(fill: Color, border: Color, shadow: Color, radius := 18) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.border_color = border
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(radius)
-	sb.shadow_color = shadow
-	sb.shadow_size = 1
-	sb.shadow_offset = Vector2(5, 6)
-	sb.set_content_margin_all(18)
-	sb.anti_aliasing = true
-	return sb
+## 카드: 계단 모서리 픽셀 상자. border 가 빨강(강조)이면 테두리를 빨강으로, 아니면 어두운 그림자 색
+func _card_box(fill: Color, border: Color, _shadow: Color, _radius := 18) -> StyleBox:
+	var edge: Color = pal["red"] if border == pal["red"] else pal["shade"]
+	return PixelFrame.box(fill, edge, 2, 1, true, 18).duplicate()
 
 
 ## 판은 항상 문어 픽셀 스타일(octo). UI는 그 위에 맞춘 make_ui 팔레트
@@ -170,11 +171,11 @@ func _apply_theme() -> void:
 	var th := Theme.new()
 	th.default_font = f_regular
 	th.default_font_size = 15
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	th.set_color("font_color", "Label", pal["ink"])
 	th.set_stylebox("panel", "PanelContainer", _card_box(pal["paper"], pal["blue"], pal["shade"]))
 	var sb_v := StyleBoxFlat.new()
-	sb_v.bg_color = Color(pal["blue"], 0.25)
-	sb_v.set_corner_radius_all(3)
+	sb_v.bg_color = Color(pal["blue"], 0.35)
 	th.set_stylebox("grabber", "VScrollBar", sb_v)
 	th.set_stylebox("scroll", "VScrollBar", StyleBoxEmpty.new())
 	theme = th
@@ -197,14 +198,10 @@ func _apply_theme() -> void:
 	queue_redraw()
 
 
-func _pill(col: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = col
-	sb.set_corner_radius_all(20)
+func _pill(col: Color) -> StyleBox:
+	var sb: StyleBoxTexture = PixelFrame.box(col, pal["shade"], 1, 1, false, 10).duplicate()
 	sb.content_margin_left = 16
 	sb.content_margin_right = 16
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
 	return sb
 
 
@@ -223,6 +220,7 @@ func _paint_button(b: InkButton) -> void:
 	var light: Color = pal["on_fill"]
 	b.font = f_bold
 	b.outline = Color(0, 0, 0, 0)
+	b.edge = pal["shade"]
 	match role:
 		"primary":
 			b.fill = pal["red"]
@@ -255,7 +253,7 @@ func _paint_button(b: InkButton) -> void:
 func _label(text: String, sz := 15, f: Font = null) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", sz)
+	l.add_theme_font_size_override("font_size", _fs(sz))
 	if f:
 		l.add_theme_font_override("font", f)
 	return l
@@ -265,7 +263,7 @@ func _ink(text: String, icon: String, role: String, cb: Callable, fs := 17, icon
 	var b := InkButton.new()
 	b.text = text
 	b.icon_name = icon
-	b.font_size = fs
+	b.font_size = _fs(fs)
 	b.icon_size = icon_size
 	b.font = f_bold
 	b.set_meta("role", role)
@@ -317,7 +315,7 @@ func _build() -> void:
 	toast = Label.new()
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast.add_theme_font_override("font", f_bold)
-	toast.add_theme_font_size_override("font_size", 14)
+	toast.add_theme_font_size_override("font_size", 15)
 	toast.modulate.a = 0.0
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(toast)
@@ -356,10 +354,10 @@ func _build_title() -> void:
 	v.name = "TitleColumn"
 	v.add_theme_constant_override("separation", 2)
 	title_screen.add_child(v)
-	title_logo = _label("실험체 08", 64, f_black)
+	title_logo = _label("실험체 08", 60, f_black)
 	title_logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_logo.add_theme_constant_override("shadow_offset_x", 0)
-	title_logo.add_theme_constant_override("shadow_offset_y", 6)
+	title_logo.add_theme_constant_override("shadow_offset_y", 5)
+	title_logo.add_theme_constant_override("shadow_offset_x", 5)
 	title_logo.add_theme_constant_override("shadow_outline_size", 0)
 	v.add_child(title_logo)
 	title_sub = _label("SUBJECT 08  ·  LAB  ESCAPE", 14, f_black)
@@ -370,7 +368,7 @@ func _build_title() -> void:
 	bottom.name = "TitleBottom"
 	bottom.add_theme_constant_override("separation", 12)
 	title_screen.add_child(bottom)
-	continue_btn = _ink("시작하기", "play", "primary", func(): _start(int(store.get_setting("last", 0))), 20, 20)
+	continue_btn = _ink("시작하기", "play", "primary", func(): _start(_last_room()), 20, 20)
 	continue_btn.custom_minimum_size = Vector2(0, 62)
 	bottom.add_child(continue_btn)
 	var rooms_btn := _ink("방 고르기", "grid", "paper", _show_rooms, 17, 18)
@@ -392,8 +390,10 @@ func _style_title() -> void:
 	title_logo.add_theme_color_override("font_color", pal["on_fill"])
 	title_logo.add_theme_color_override("font_shadow_color", pal["red"])
 	title_sub.add_theme_color_override("font_color", pal["yellow"])
-	title_sub.add_theme_color_override("font_outline_color", Color("#132423"))
-	title_sub.add_theme_constant_override("outline_size", 6)
+	title_sub.add_theme_color_override("font_shadow_color", Color("#132423"))
+	title_sub.add_theme_constant_override("shadow_offset_x", 2)
+	title_sub.add_theme_constant_override("shadow_offset_y", 2)
+	title_sub.add_theme_constant_override("shadow_outline_size", 0)
 
 
 func _refresh_settings() -> void:
@@ -432,7 +432,7 @@ func _build_game() -> void:
 	head.add_theme_constant_override("separation", 12)
 	column.add_child(head)
 	floor_badge = _round("", "", "badge", func(): pass, 24.0)
-	floor_badge.font_size = 17
+	floor_badge.font_size = 15
 	floor_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(floor_badge)
 	var names := VBoxContainer.new()
@@ -591,7 +591,7 @@ func _fill_rooms() -> void:
 		rooms_list.add_child(fh)
 		var badge := _round("", "", "badge", func(): pass, 17.0)
 		badge.text = String(fl)
-		badge.font_size = 13
+		badge.font_size = 15
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		fh.add_child(badge)
 		_paint_button(badge)
@@ -613,7 +613,7 @@ func _room_card(i: int) -> Control:
 	var st := store.best(d["id"])
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var cur_i := int(store.get_setting("last", 0))
+	var cur_i := _last_room()
 	var box := _card_box(pal["paper"], pal["red"] if i == cur_i else pal["blue"], pal["shade"], 14)
 	box.set_content_margin_all(12)
 	card.add_theme_stylebox_override("panel", box)
@@ -636,7 +636,7 @@ func _room_card(i: int) -> Control:
 	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stars.draw.connect(func():
 		for k in 3:
-			Icons.draw_star(stars, Vector2(8 + k * 18, 8), 8.0, pal["yellow"] if k < st else Color(pal["blue"], 0.2)))
+			Icons.draw_star(stars, Vector2(10 + k * 24, 8), 9.0, pal["yellow"] if k < st else Color(pal["blue"], 0.2)))
 	v.add_child(stars)
 	card.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
@@ -808,11 +808,17 @@ func _show_only(c: Control) -> void:
 	menu.visible = false
 
 
+## 저장된 마지막 방 번호. 방 목록이 줄었을 때(예: 미대 방 제거) 범위 밖이면 0
+func _last_room() -> int:
+	var i := int(store.get_setting("last", 0))
+	return i if i >= 0 and i < levels.size() else 0
+
+
 func _show_title() -> void:
 	_set_aim(false)
 	_overlay_gen += 1
 	_show_only(title_screen)
-	var last := int(store.get_setting("last", 0))
+	var last := _last_room()
 	continue_btn.set_text("이어하기 · %d. %s" % [last + 1, levels[last]["title"]] if last > 0 else "시작하기")
 	_refresh_settings()
 

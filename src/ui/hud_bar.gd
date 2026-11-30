@@ -42,7 +42,13 @@ func set_water(w: int, mw: int, nt: int) -> void:
 	queue_redraw()
 
 
+const PixelFrame = preload("res://src/ui/pixel_frame.gd")
+
+
 func _chip(r: Rect2) -> void:
+	if pal.has("shade"):
+		draw_style_box(PixelFrame.box(pal["paper"], pal["shade"], 1, 1, true, 0), r)
+		return
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = pal["paper"]
 	sb.border_color = pal["blue"]
@@ -74,11 +80,11 @@ func _draw() -> void:
 		# 칩 하나: "시도 횟수  7". 최소 수(par)는 플레이 중에 보여 주지 않는다 (결과 창 별로만)
 		var t1 := "시도 횟수"
 		var t2 := str(moves)
-		var wc := font_bold.get_string_size(t1, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + font_bold.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 44
+		var wc := font_bold.get_string_size(t1, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + font_bold.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 44
 		_chip(Rect2(0, 0, wc, h))
 		var xx := 16.0
-		xx += _str(t1, xx, cy + 1, 13, Color(ink, 0.65), font_bold) + 12
-		_str(t2, xx, cy, 20, ink, font_bold)
+		xx += _str(t1, xx, cy - 1, 15, Color(ink, 0.65), font_bold) + 10
+		_str(t2, xx, cy - 2, 20, ink, font_bold)
 		return
 	# 칩 1: 별 목표 + 수
 	var stars := 3 if moves <= par else (2 if moves <= ceili(par * 1.5) else 1)
