@@ -148,10 +148,9 @@ static func _weight(base: Font, tag: int, w: int) -> FontVariation:
 	return fv
 
 
+## 테마는 어두운 쪽으로 고정 (2026-12-01 사용자 결정: 라이트·다크 구분 없이 밤 연구소 하나로)
 func _is_dark() -> bool:
-	if theme_mode == "auto":
-		return DisplayServer.is_dark_mode()
-	return theme_mode == "dark"
+	return true
 
 
 ## 카드: 계단 모서리 픽셀 상자. border 가 빨강(강조)이면 테두리를 빨강으로, 아니면 어두운 그림자 색
@@ -420,7 +419,6 @@ func _refresh_settings() -> void:
 func _setting_items() -> Array:
 	return [
 		["소리 " + ("켬" if sound_on else "끔"), _toggle_sound],
-		[{"auto": "테마: 자동", "light": "테마: 밝게", "dark": "테마: 어둡게"}[theme_mode], _toggle_theme],
 	]
 
 
