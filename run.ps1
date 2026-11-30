@@ -1,6 +1,6 @@
-﻿# 개발용 명령 모음. 사용법: ./run.ps1 test | check | play | shot | apk | edit
+﻿# 개발용 명령 모음. 사용법: ./run.ps1 test | check | play | shot | apk | web | edit
 param(
-	[Parameter(Position = 0)][ValidateSet("test", "check", "play", "shot", "apk", "edit")][string]$Cmd = "play",
+	[Parameter(Position = 0)][ValidateSet("test", "check", "play", "shot", "apk", "web", "edit")][string]$Cmd = "play",
 	[int]$Level = 1,
 	[string]$Play = "",
 	[string]$Style = "",
@@ -35,6 +35,12 @@ switch ($Cmd) {
 		if ($Style) { $a += "--style=$Style" }
 		if ($Theme) { $a += "--theme=$Theme" }
 		& $godot @a
+	}
+	"web" {
+		# 웹 빌드 → build/web/index.html (export_presets.cfg 의 "Web" 프리셋, 스레드 없음 = GitHub Pages에서 그대로 동작)
+		New-Item -ItemType Directory -Force (Join-Path $root "build/web") | Out-Null
+		& $godot --headless --path $root --export-release "Web" (Join-Path $root "build/web/index.html")
+		exit $LASTEXITCODE
 	}
 	"apk" {
 		# 디버그 APK → build/subject08-debug.apk (export_presets.cfg 의 "Android" 프리셋)
