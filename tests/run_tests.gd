@@ -5,6 +5,7 @@ extends SceneTree
 const Rules = preload("res://src/core/rules.gd")
 const Levels = preload("res://src/levels/index.gd")
 const Events = preload("res://src/game/events.gd")
+const Hints = preload("res://src/game/hints.gd")
 const PARS := [22, 11, 5, 22, 13, 16]
 
 var _fails := 0
@@ -33,6 +34,7 @@ func _init() -> void:
 	test_rules()
 	test_octopus()
 	test_boss()
+	test_hints()
 	test_events()
 	test_levels()
 	print("")
@@ -270,6 +272,45 @@ func test_boss() -> void:
 	s4.bhp = 0
 	var e = Rules.step(L, s4, 1, false)
 	check(e != null and e.status == "win", "보스: 쓰러뜨리면 배수구로 탈출")
+
+
+# 힌트: 지금 자리에서 솔버로 길 찾기 (docs/octopus/03-HINTS.md)
+func test_hints() -> void:
+	# 물 한 번 들르는 방: 시작에서 풀이 = par, 1단계 힌트는 물 칸에서 멈춤
+	var L = Rules.parse_level({"rules": "octopus", "guards": [], "map": [
+		"#########",
+		"#S...~..#",
+		"#######.#",
+		"#######E#",
+		"#########"]})
+	var s = Rules.create_state(L)
+	var p := Hints.plan(L, s)
+	check(p["ok"] and p["path"].size() == 8, "힌트: 시작에서 최단 풀이 8수")
+	var wp := Hints.waypoint(L, s, p["path"])
+	check(wp["key"] == "water" and wp["target"] == Vector2i(5, 1) and wp["steps"] == 4, "힌트: 처음 중요한 행동(물 채우기)에서 멈춤 (got %s %d)" % [wp["key"], wp["steps"]])
+	var s_mid = Rules.step(L, Rules.step(L, Rules.step(L, Rules.step(L, Rules.step(L, s, 1, false), 1, false), 1, false), 1, false), 1, false)
+	var wp_mid := Hints.waypoint(L, s_mid, Hints.plan(L, s_mid)["path"])
+	check(wp_mid["key"] == "exit", "힌트: 물을 채운 뒤엔 배수구까지 (got %s)" % wp_mid["key"])
+	var s2 = Rules.step(L, s, 1, false)
+	var wp2 := Hints.waypoint(L, s2, Hints.plan(L, s2)["path"])
+	check(wp2["key"] == "water" and wp2["target"] == Vector2i(5, 1), "힌트: 물 채우기 지점에서 멈춤 (got %s %s)" % [wp2["key"], str(wp2["target"])])
+	# 먹물을 써야 하는 지점이면 먹물과 방향
+	var L2 = Rules.parse_level({"rules": "octopus", "tubes": 1, "map": [
+		"#######",
+		"#S...E#",
+		"#######"], "guards": [{"type": "aide", "path": [[4, 1]], "facing": 3}]})
+	var s3 = Rules.create_state(L2)
+	var wp3 := Hints.waypoint(L2, s3, [Rules.THROW + 1, 1])
+	check(wp3["key"] == "ink" and wp3["dir"] == 1 and wp3["steps"] == 0, "힌트: 먹물 차례면 먹물 + 방향 (got %s %d)" % [wp3["key"], wp3["dir"]])
+	# 막힘: 물 칸을 지나쳐 되돌아오면 말라서 못 나감 → 되돌릴 수 계산
+	var hist: Array = [s]
+	var cur = s
+	for a in [1, 1, 3, 3]:  # 물에 가다 말고 되돌아와 수분 2로 시작점에 섬 (물까지 4칸)
+		cur = Rules.step(L, cur, a, false)
+		hist.append(cur)
+	var stuck := Hints.plan(L, cur)
+	var back := Hints.undo_to_solvable(L, hist)
+	check(not stuck["ok"] and back == 1, "힌트: 막히면 되돌릴 수 알려 줌 (plan %s, back %d)" % [str(stuck["ok"]), back])
 
 
 func test_events() -> void:

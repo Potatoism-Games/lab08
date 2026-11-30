@@ -104,6 +104,12 @@ static func draw(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color,
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(s * 0.34, 0), c + Vector2(s * 0.08, -s * 0.2), c + Vector2(s * 0.08, s * 0.2)]), col)
 		"star":
 			draw_star(ci, c, s * 0.42, col)
+		"hint":
+			# 전구: 둥근 유리 + 받침 두 줄
+			ci.draw_arc(c + Vector2(0, -s * 0.08), s * 0.22, PI * 0.8, PI * 2.2, 18, col, w, true)
+			ci.draw_line(c + Vector2(-s * 0.1, s * 0.14), c + Vector2(s * 0.1, s * 0.14), col, w, true)
+			ci.draw_line(c + Vector2(-s * 0.08, s * 0.26), c + Vector2(s * 0.08, s * 0.26), col, w, true)
+			ci.draw_line(c + Vector2(0, -s * 0.12), c + Vector2(0, s * 0.02), col, w * 0.8, true)
 
 
 static func draw_star(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:

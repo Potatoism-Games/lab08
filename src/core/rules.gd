@@ -785,7 +785,15 @@ static func state_key_text(s: State) -> String:
 
 ## BFS 솔버. {"ok": true, "path": [...], "states": n} 또는 {"ok": false, "overflow": bool}
 static func solve(L: Level, max_depth := 80, max_states := 3000000) -> Dictionary:
-	var s0 := create_state(L)
+	return solve_from(L, create_state(L), max_depth, max_states)
+
+
+## 주어진 상태에서 시작하는 BFS (힌트가 지금 자리에서 길을 찾을 때 쓴다). s0 는 바꾸지 않는다.
+static func solve_from(L: Level, s0: State, max_depth := 80, max_states := 3000000) -> Dictionary:
+	if s0.status == "win":
+		return {"ok": true, "path": [], "states": 1}
+	if s0.status != "play":
+		return {"ok": false, "overflow": false, "states": 0}
 	var k0 := state_key(s0)
 	var seen := {k0: true}
 	var parent := {}  # 키 -> [부모 키, 행동]

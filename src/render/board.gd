@@ -56,6 +56,8 @@ var _rings: Array = []  # 충격파 고리 {"p", "start", "dur", "col", "r0", "r
 var _impact := {}  # 먹물 명중 임팩트 프레임 {"p", "start"}
 var _sparks := -100000.0  # 합선 큰 스파크 시작 시각
 var _win_t := -1.0  # 배수구로 빨려 들어가기 시작 시각
+## 힌트 1단계 표시: {"target": Vector2i, "key": String, "dir": int}. 비면 안 그린다 (main이 넣고 지운다)
+var hint := {}
 var _push := {}  # 카트 밀기 {"i", "d": Vector2, "start"}
 var _bump := {}  # 벽에 부딪힘 {"d": Vector2, "start"}
 var _last_dir := -1  # 마지막 스와이프 방향 (부딪힌 방향 추정)
@@ -835,6 +837,7 @@ func _draw() -> void:
 		_boss_overlay(ts)
 	if octo:
 		_juice_over(ts)
+	_draw_hint(ts)
 
 	# 석고상
 	for i in cur.statues.size():
@@ -1274,6 +1277,43 @@ func _boss_overlay(ts: float) -> void:
 			_bolt(bc, r * 0.75, 1.0)
 		else:
 			_text("!", bc + Vector2(0, -S * 0.01), S * 0.36, Color("#fbf6ea"))
+
+
+## 힌트 "어디로?": 목표 칸에 맥박 치는 노란 고리 + 할 일 꼬리표. 문어 칸에서 목표까지 점선
+const HINT_LABEL := {"move": "여기로", "ink": "먹물", "wait": "기다려", "push": "밀기", "water": "물 채우기", "smash": "깨기", "exit": "탈출"}
+
+
+func _draw_hint(ts: float) -> void:
+	if hint.is_empty():
+		return
+	var tgt: Vector2i = hint["target"]
+	var c := _center(tgt)
+	var yel: Color = pal["yellow"]
+	var pulse := 0.5 + 0.5 * sin(ts / 170.0)
+	var from := _center(Vector2i(cur.px, cur.py))
+	if from.distance_to(c) > S * 0.5:
+		var n := int(from.distance_to(c) / (S * 0.22))
+		for k in n:
+			var f := (k + fmod(ts / 400.0, 1.0)) / float(n)
+			if f > 1.0:
+				continue
+			draw_circle(from.lerp(c, f), S * 0.035, Color(yel, 0.7))
+	draw_arc(c, S * (0.38 + 0.06 * pulse), 0, TAU, 32, Color(yel, 0.95), maxf(2.0, S * 0.07), true)
+	draw_arc(c, S * (0.52 + 0.12 * pulse), 0, TAU, 32, Color(yel, 0.35 * (1.0 - pulse)), maxf(1.5, S * 0.04), true)
+	var key: String = hint.get("key", "move")
+	var d: int = hint.get("dir", -1)
+	if key in ["ink", "push"] and d >= 0:
+		# 먹물을 쏠 방향 / 밀 방향 화살표
+		var dv := Vector2(Rules.DX[d], Rules.DY[d])
+		var tip := c + dv * S * 0.62
+		draw_line(c + dv * S * 0.3, tip, yel, maxf(3.0, S * 0.09))
+		draw_colored_polygon(PackedVector2Array([tip + dv * S * 0.14, tip + dv.orthogonal() * S * 0.12, tip - dv.orthogonal() * S * 0.12]), yel)
+	var label: String = HINT_LABEL.get(key, "여기로")
+	var lp := c - Vector2(0, S * 0.72)
+	var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, int(S * 0.26)).x + S * 0.2
+	draw_rect(Rect2(lp - Vector2(tw / 2, S * 0.18), Vector2(tw, S * 0.34)), Color(0.08, 0.1, 0.12, 0.85))
+	draw_rect(Rect2(lp - Vector2(tw / 2, S * 0.18), Vector2(tw, S * 0.34)), yel, false, 1.5)
+	_text(label, lp + Vector2(0, S * 0.02), S * 0.26, yel)
 
 
 ## 클리어: 화면이 배수구를 중심으로 동그랗게 닫힌다 (아이리스 아웃). 물기둥은 그 구멍 안에서 솟는다

@@ -22,6 +22,8 @@ const Icons = preload("res://src/ui/icons.gd")
 const PixelFrame = preload("res://src/ui/pixel_frame.gd")
 const GuideArrows = preload("res://src/ui/guide_arrows.gd")
 const Confetti = preload("res://src/ui/confetti.gd")
+const Hints = preload("res://src/game/hints.gd")
+const HintWallet = preload("res://src/ui/hint_wallet.gd")
 
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
@@ -35,6 +37,10 @@ const KEYART := "res://assets/art/keyart_octo.png"
 var levels: Array = Levels.all()
 var session := Session.new()
 var store := SaveStore.new()
+var wallet  # HintWallet: 힌트 토큰·광고·다이아 자리 (docs/octopus/03-HINTS.md)
+var hint_panel: Control
+var hint_box: VBoxContainer
+var _hint_until := -1  # 1단계 힌트 표시를 지울 이동 수
 var sfx: Node
 var pal: Dictionary
 var theme_mode := "auto"
@@ -326,6 +332,10 @@ func _build() -> void:
 	_build_rooms()
 	_build_overlay()
 	_build_menu()
+	wallet = HintWallet.new(store)
+	if not store.readonly and wallet.claim_daily():
+		_after(1500, func(): _toast("오늘의 무료 힌트 +1"))
+	_build_hint_panel()
 
 	toast = Label.new()
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -460,6 +470,7 @@ func _build_game() -> void:
 	room_sub = _label("", 13, f_bold)
 	room_sub.modulate.a = 0.6
 	names.add_child(room_sub)
+	head.add_child(_round("hint", "", "paper", func(): _show_hint(), 20.0))
 	head.add_child(_round("help", "", "paper", func(): _show_tip(), 20.0))
 	head.add_child(_round("menu", "", "paper", _show_menu, 20.0))
 
@@ -771,6 +782,110 @@ func _draw_ov_stars() -> void:
 
 # ---------- 메뉴 (일시정지) ----------
 
+# ---------- 힌트 ----------
+
+func _build_hint_panel() -> void:
+	hint_panel = Control.new()
+	_full(hint_panel)
+	hint_panel.visible = false
+	add_child(hint_panel)
+	var dim := _dim()
+	dim.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed:
+			hint_panel.visible = false)
+	hint_panel.add_child(dim)
+	var center := CenterContainer.new()
+	_full(center)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_panel.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(310, 0)
+	center.add_child(card)
+	hint_box = VBoxContainer.new()
+	hint_box.add_theme_constant_override("separation", 10)
+	card.add_child(hint_box)
+
+
+## 힌트 창. 지금 자리에서 솔버로 길을 찾는다. 막혔으면 몇 번 되돌리면 되는지 (무료)
+func _show_hint() -> void:
+	if session.cur == null or session.cur.status != "play" or overlay.visible:
+		return
+	for c in hint_box.get_children():
+		c.queue_free()
+	var t := _label("힌트", 24, f_black)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_box.add_child(t)
+	var have := _label("남은 힌트 %d개" % wallet.count(), 14, f_bold)
+	have.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	have.modulate.a = 0.75
+	hint_box.add_child(have)
+	var p := Hints.plan(session.level, session.cur)
+	var buttons: Array = []
+	if not p["ok"]:
+		var back := Hints.undo_to_solvable(session.level, session.hist)
+		var msg := _label("이대로는 빠져나갈 수 없어요.", 15, f_regular)
+		msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint_box.add_child(msg)
+		if back > 0:
+			buttons.append(_ink("%d번 되돌리기 (무료)" % back, "undo", "primary", func():
+				hint_panel.visible = false
+				for k in back:
+					_undo(), 16, 18))
+		buttons.append(_ink("처음부터 다시", "restart", "paper", func():
+			hint_panel.visible = false
+			_restart(), 15))
+	else:
+		var path: Array = p["path"]
+		var n1 := _ink("어디로 갈까?  · 힌트 1", "hint", "primary", func(): _use_hint(1, path), 16, 18)
+		n1.disabled = wallet.count() < 1
+		buttons.append(n1)
+		var n2 := _ink("다음 3수 보기  · 힌트 2", "next", "paper", func(): _use_hint(2, path), 15)
+		n2.disabled = wallet.count() < 2
+		buttons.append(n2)
+		if wallet.count() < 2:
+			var ad: Dictionary = wallet.ad_status()
+			var ad_text: String = "광고 보고 힌트 +1" if ad["ok"] else "광고 · " + String(ad["why"])
+			var ab := _ink(ad_text, "play", "paper", func():
+				wallet.show_rewarded(self, func(ok):
+					if ok:
+						_toast("힌트 +1")
+						_show_hint()), 15)
+			ab.disabled = not ad["ok"]
+			buttons.append(ab)
+			var gb := _ink("다이아로 사기 (준비 중)", "", "ghost", func(): pass, 14)
+			gb.disabled = true
+			buttons.append(gb)
+	buttons.append(_ink("닫기", "close", "ghost", func(): hint_panel.visible = false, 14))
+	for b in buttons:
+		b.custom_minimum_size = Vector2(0, 48)
+		hint_box.add_child(b)
+	for b in _all_ink_buttons(hint_box):
+		_paint_button(b)
+	hint_panel.visible = true
+
+
+## 힌트 쓰기. 1 = "어디로?" (목표 칸과 할 일), 2 = 다음 3수를 화살표로
+func _use_hint(tier: int, path: Array) -> void:
+	if not wallet.spend(tier):
+		return
+	hint_panel.visible = false
+	var s = session.cur
+	if tier == 1:
+		var wp := Hints.waypoint(session.level, s, path)
+		board.hint = wp
+		_hint_until = s.moves + int(wp["steps"]) + 1
+		board.queue_redraw()
+	else:
+		board.hint = {}
+		_guide = _acts.duplicate()
+		for k in mini(3, path.size()):
+			_guide.append(int(path[k]))
+		_guide_k = -1
+		_update_guide()
+	sfx.play("star", 0)
+
+
 func _build_menu() -> void:
 	menu = Control.new()
 	_full(menu)
@@ -917,6 +1032,10 @@ func _start(i: int) -> void:
 
 func _load(i: int) -> void:
 	_set_aim(false)
+	if board:
+		board.hint = {}
+	if hint_panel:
+		hint_panel.visible = false
 	_overlay_gen += 1
 	_replay_gen += 1
 	overlay.visible = false
@@ -955,6 +1074,11 @@ func _update_hud() -> void:
 	if session.cur == null or hud == null:
 		return
 	var s = session.cur
+	# 1단계 힌트 표시: 목표에 닿았거나 정해진 수를 넘기면 지운다
+	if not board.hint.is_empty():
+		var reached: bool = Vector2i(s.px, s.py) == board.hint["target"] and board.hint["key"] in ["move", "water", "exit"]
+		if s.moves >= _hint_until or reached or s.status != "play":
+			board.hint = {}
 	var has_tubes := int(session.def.get("tubes", 0)) > 0
 	# 화면 위에는 수만 둔다. 수분은 판 위 문어 몸(board._octo_player), 먹물 개수는 먹물 버튼에
 	hud.set_data(s.moves, session.par(), "", 0, 0, false)
@@ -1458,6 +1582,13 @@ func _handle_cmdline() -> void:
 			await get_tree().create_timer(0.05).timeout
 	if args.has("aim") and game_screen.visible:
 		_set_aim(true)
+	if args.has("hint") and game_screen.visible:
+		# 개발용: --hint=panel 은 힌트 창, --hint=1|2 는 그 힌트를 바로 적용 (토큰을 먼저 채워 줌)
+		if args["hint"] == "panel":
+			_show_hint()
+		else:
+			wallet.grant(2, "dev")
+			_use_hint(int(args["hint"]), Hints.plan(session.level, session.cur)["path"])
 	if args.has("rooms"):
 		_show_rooms()
 	if args.has("menu"):
