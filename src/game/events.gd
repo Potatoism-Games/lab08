@@ -43,6 +43,19 @@ static func diff(L, prev, next) -> Array:
 			ev.append({"type": "spotted", "guard": i, "pos": Vector2i(g.x, g.y)})
 		elif g.mode == "lost":
 			ev.append({"type": "lost", "guard": i, "pos": Vector2i(g.x, g.y)})
+	# 연구원이 새 젖은 자국(물·먹물)을 노리기 시작함 → 그 자국에 눈 표시가 튀어나온다
+	if L.octo and next.status == "play":
+		for i in next.guards.size():
+			var tn := trail_target(L, next, i)
+			if tn.is_empty() or tn["kind"] == "follow":
+				continue
+			var tp := trail_target(L, prev, i)
+			if tp.is_empty() or tp["pos"] != tn["pos"]:
+				ev.append({"type": "eye", "guard": i, "pos": tn["pos"]})
+	# 먹물 실명이 풀림 (연구원·카메라 모두)
+	for i in mini(prev.guards.size(), next.guards.size()):
+		if prev.guards[i].blind > 0 and next.guards[i].blind == 0:
+			ev.append({"type": "unblind", "guard": i, "pos": Vector2i(next.guards[i].x, next.guards[i].y)})
 	if prev.color != next.color:
 		ev.append({"type": "color", "c": next.color})
 	if L.octo and prev.water != next.water:
@@ -72,6 +85,36 @@ static func diff(L, prev, next) -> Array:
 	elif next.status == "win":
 		ev.append({"type": "win", "pos": Vector2i(next.px, next.py)})
 	return ev
+
+
+## 연구원 gi 가 다음 턴에 노리는 젖은 자국 (렌더러 표시용, 규칙 함수를 읽기만 한다).
+## kind: "notice" = 시야 안 자국을 봤고 다음 턴에 다가감, "chase" = 다가가는 중,
+## "follow" = 자국을 밟고 따라가는 중 (pos = 다음에 밟을 자국).
+## next = 다음 턴에 들어갈 칸, dir = 그 방향. 연구원이 아니거나 실명이면 빈 사전.
+static func trail_target(L, s, gi: int) -> Dictionary:
+	if gi < 0 or gi >= s.guards.size():
+		return {}
+	var g = s.guards[gi]
+	if g.type != "aide" or g.blind > 0:
+		return {}
+	var ahead := Vector2i(g.x + Rules.DX[g.facing], g.y + Rules.DY[g.facing])
+	match g.mode:
+		"approach":
+			return {"kind": "chase", "pos": Vector2i(g.tx, g.ty), "next": ahead, "dir": g.facing}
+		"track":
+			var b: Dictionary = Rules._best_trail(L, s, g, gi)
+			if b.is_empty():
+				return {}
+			var nb := Vector2i(b["nx"], b["ny"])
+			return {"kind": "follow", "pos": nb, "next": nb, "dir": b["d"]}
+		"patrol", "lost":
+			var own := Vector2i(g.x, g.y)
+			if Rules.is_wet(s, own) and s.paint[own].t > g.last:
+				return {}  # 자기 칸 자국: 다음 턴부터 따라간다 (따라갈 칸은 그때 보인다)
+			for v in Rules.vision_tiles(L, s, g):
+				if Rules.is_wet(s, v) and s.paint[v].t > g.last:
+					return {"kind": "notice", "pos": v, "next": ahead, "dir": g.facing}
+	return {}
 
 
 static func has(ev: Array, type: String) -> bool:
