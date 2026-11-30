@@ -182,20 +182,33 @@ func test_events() -> void:
 
 
 func test_levels() -> void:
+	# 문어 방: 문서 par = 해답 길이 = 솔버 최소 수
 	var all := Levels.all()
-	check(all.size() >= 6, "레벨 6개 이상")
-	for i in 6:
+	check(all.size() >= 2, "문어 방 2개 이상")
+	for i in all.size():
 		var def: Dictionary = all[i]
 		var L = Rules.parse_level(def)
-		check(int(def["par"]) == PARS[i], "%d번 방 par 회귀값" % (i + 1))
+		var par := int(def["par"])
 		var path := Rules.parse_path(def["solution"])
-		check(path.size() == PARS[i], "%d번 방 해답 길이 %d" % [i + 1, path.size()])
+		check(path.size() == par, "문어 %d번 방 해답 길이 %d = par %d" % [i + 1, path.size(), par])
 		var s = play(L, path)
-		check(s != null and s.status == "win", "%d번 방 문서 해답 재생 → win" % (i + 1))
+		check(s != null and s.status == "win", "문어 %d번 방 문서 해답 재생 → win" % (i + 1))
 		var r: Dictionary = Rules.solve(L, 70, 4000000)
-		check(r["ok"] and r["path"].size() == PARS[i], "%d번 방 솔버 최소 수 = %d (got %s)" % [i + 1, PARS[i], str(r.get("path", []).size())])
-	var L2 = Rules.parse_level(all[3])
-	var p2 := Rules.parse_path(all[3]["solution"])
+		check(r["ok"] and r["path"].size() == par, "문어 %d번 방 솔버 최소 수 = %d (got %s)" % [i + 1, par, str(r.get("path", []).size())])
+	# 미대 방: 미대 규칙 회귀 (main 브랜치 게임과 같은 결과여야 함)
+	var art := Levels.art()
+	for i in art.size():
+		var def: Dictionary = art[i]
+		var L = Rules.parse_level(def)
+		check(int(def["par"]) == PARS[i], "미대 %d번 방 par 회귀값" % (i + 1))
+		var path := Rules.parse_path(def["solution"])
+		check(path.size() == PARS[i], "미대 %d번 방 해답 길이 %d" % [i + 1, path.size()])
+		var s = play(L, path)
+		check(s != null and s.status == "win", "미대 %d번 방 문서 해답 재생 → win" % (i + 1))
+		var r: Dictionary = Rules.solve(L, 70, 4000000)
+		check(r["ok"] and r["path"].size() == PARS[i], "미대 %d번 방 솔버 최소 수 = %d (got %s)" % [i + 1, PARS[i], str(r.get("path", []).size())])
+	var L2 = Rules.parse_level(art[3])
+	var p2 := Rules.parse_path(art[3]["solution"])
 	var a = play(L2, p2)
 	var b = play(L2, p2)
 	check(Rules.state_key(a) == Rules.state_key(b), "결정적")

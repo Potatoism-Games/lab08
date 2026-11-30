@@ -167,6 +167,9 @@
 - 바닥·벽은 F의 색으로 픽셀 단위 직접 그림 (`board.gd` `_octo_tile`), 팔레트는 `palette.gd` `OCTO_LIGHT`/`OCTO_DARK`
 - 시야는 칸 단위 노란 망점
 - 아직 안 쓴 것: `tank`(수조 기둥), `box`, `sign` — 장식이나 새 타일에 쓸 예정
+- 키 아트: `art-concepts/keyart-1.png`, `keyart-2.png` (F-1 참고, 2026-11-30). **keyart-2**를 제목 화면에 쓴다 (UI 세션이 적용)
+
+**octopus 브랜치 = 문어 게임** (2026-11-30): 방 목록(`src/levels/index.gd` `FILES`)은 문어 방만. 미대 방은 `ART_FILES`로 남겨 미대 규칙 회귀 테스트에만 쓴다.
 
 ## 데모 범위 (안)
 
