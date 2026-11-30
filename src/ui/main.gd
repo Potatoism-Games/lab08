@@ -161,8 +161,9 @@ func _card_box(fill: Color, border: Color, _shadow: Color, _radius := 18) -> Sty
 
 
 ## 판은 항상 문어 픽셀 스타일(octo). UI는 그 위에 맞춘 make_ui 팔레트
+## 판 그림은 라이트·다크와 상관없이 늘 어두운(밤) 팔레트로 고정 (2026-12-01 사용자 결정)
 func _apply_board_style() -> void:
-	board.pal = Palette.make(_is_dark(), "octo")
+	board.pal = Palette.make(true, "octo")
 	board.font = f_bold
 	board.set_style("octo")
 	if ov_art:
