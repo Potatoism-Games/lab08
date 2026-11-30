@@ -25,10 +25,35 @@ var shadow := Vector2(3, 4)
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button_down.connect(queue_redraw)
-	button_up.connect(queue_redraw)
+	button_down.connect(func():
+		queue_redraw()
+		_squash(Vector2(1.08, 0.88), 0.06))
+	button_up.connect(func():
+		queue_redraw()
+		_spring())
 	mouse_entered.connect(queue_redraw)
 	mouse_exited.connect(queue_redraw)
+
+
+# 눌림·튕김: 누르면 납작하게, 떼면 살짝 커졌다가 제자리로 (Juice it or lose it의 squash & stretch)
+var _tw: Tween
+
+
+func _squash(to: Vector2, dur: float) -> void:
+	if _tw:
+		_tw.kill()
+	pivot_offset = size / 2
+	_tw = create_tween()
+	_tw.tween_property(self, "scale", to, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _spring() -> void:
+	if _tw:
+		_tw.kill()
+	pivot_offset = size / 2
+	_tw = create_tween()
+	_tw.tween_property(self, "scale", Vector2(0.94, 1.1), 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_tw.tween_property(self, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 
 func set_text(t: String) -> void:
