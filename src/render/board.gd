@@ -192,6 +192,143 @@ func _ring(p: Vector2, col: Color, r0: float, r1: float, dur: float) -> void:
 	_rings.append({"p": p, "col": col, "r0": r0, "r1": r1, "dur": dur, "start": _now()})
 
 
+# ---------- 픽셀 이펙트 도구 (문어 버전) ----------
+# 판의 그림은 16×16 픽셀 스프라이트인데 이펙트만 매끈한 원·선·반투명이라 따로 놀았다.
+# 픽셀 게임(Celeste, Shovel Knight, Into the Breach 류)의 이펙트 원칙을 따른다:
+#  1) 모든 이펙트는 판의 픽셀 격자(한 칸 = S/16) 위에만 찍는다. 안티에일리어싱 원·선 금지
+#  2) 반투명으로 흐려지지 않고 4×4 바이어 디더(점 빼기)로 사라진다. 색은 늘 불투명 팔레트 색
+#  3) 짧은 번쩍임은 1~2 프레임, 사라짐은 깜빡임으로. 크기·회전은 계단식(정수 칸, 90도)
+#  4) 화면 흔들림도 칸 단위로
+const BAYER4 := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+const FX_STEP := 1000.0 / 12.0  # 이펙트 깜빡임 박자 (12fps)
+
+
+func _q() -> float:
+	return S / 16.0
+
+
+## 12fps 로 끊은 박자 번호 (깜빡임용)
+func _fx_tick(ts: float) -> int:
+	return int(ts / FX_STEP)
+
+
+## 격자 한 칸. 색의 알파는 디더 문턱으로만 쓴다 (그려지면 불투명)
+func _cell(ix: int, iy: int, col: Color) -> void:
+	if col.a <= 0.0:
+		return
+	var q0 := _q()
+	if ix < -16 or iy < -16 or ix * q0 > (L.w + 1) * S or iy * q0 > (L.h + 1) * S:
+		return  # 판 밖 한 칸 넘게는 그리지 않는다 (큰 고리가 UI 위로 새지 않게)
+	if col.a < 1.0 and col.a * 16.0 <= float(BAYER4[(iy & 3) * 4 + (ix & 3)]) + 0.5:
+		return
+	var q := _q()
+	draw_rect(Rect2(Vector2(ix, iy) * q, Vector2(q, q)), Color(col, 1.0))
+
+
+func _cells_w(w: float) -> int:
+	return maxi(1, roundi(w / _q())) if w > 0.0 else 1
+
+
+## 픽셀 원 (꽉 찬)
+func _pdisc(c: Vector2, r: float, col: Color, _filled := true, _w := -1.0, _aa := false) -> void:
+	var q := _q()
+	r = maxf(r, q * 0.5)
+	for iy in range(floori((c.y - r) / q), floori((c.y + r) / q) + 1):
+		for ix in range(floori((c.x - r) / q), floori((c.x + r) / q) + 1):
+			if ((Vector2(ix, iy) + Vector2(0.5, 0.5)) * q).distance_squared_to(c) <= r * r:
+				_cell(ix, iy, col)
+
+
+## 픽셀 고리 (두께는 칸 수로 반올림)
+func _pring(c: Vector2, r: float, w: float, col: Color) -> void:
+	_parc(c, r, 0.0, TAU, 0, col, w)
+
+
+## 픽셀 호. draw_arc 와 같은 인자 순서 (segs 무시)
+func _parc(c: Vector2, r: float, a0: float, a1: float, _segs: int, col: Color, w := -1.0, _aa := false) -> void:
+	var q := _q()
+	var cw := _cells_w(w) * q
+	var ro := r + cw / 2.0
+	var ri := maxf(0.0, r - cw / 2.0)
+	var full := absf(a1 - a0) >= TAU - 0.001
+	var span := a1 - a0
+	for iy in range(floori((c.y - ro) / q), floori((c.y + ro) / q) + 1):
+		for ix in range(floori((c.x - ro) / q), floori((c.x + ro) / q) + 1):
+			var d := (Vector2(ix, iy) + Vector2(0.5, 0.5)) * q - c
+			var l2 := d.length_squared()
+			if l2 > ro * ro or l2 < ri * ri:
+				continue
+			if not full:
+				var ang := fposmod(d.angle() - a0, TAU)
+				if span >= 0.0 and ang > span:
+					continue
+			_cell(ix, iy, col)
+
+
+## 픽셀 선 (Bresenham 처럼 칸을 밟는다). draw_line 과 같은 인자 순서
+func _pline(a: Vector2, b: Vector2, col: Color, w := -1.0, _aa := false) -> void:
+	var q := _q()
+	var n := _cells_w(w)
+	var seen := {}
+	var steps := maxi(1, ceili(a.distance_to(b) / (q * 0.5)))
+	for k in steps + 1:
+		var p := a.lerp(b, float(k) / steps)
+		var base := Vector2i(floori(p.x / q), floori(p.y / q))
+		for oy in n:
+			for ox in n:
+				var cc := base + Vector2i(ox - n / 2, oy - n / 2)
+				if not seen.has(cc):
+					seen[cc] = true
+					_cell(cc.x, cc.y, col)
+
+
+func _ppoly(pts: PackedVector2Array, col: Color, w := -1.0, _aa := false) -> void:
+	for i in range(1, pts.size()):
+		_pline(pts[i - 1], pts[i], col, w)
+
+
+## 픽셀 다각형 채우기 (칸 가운데가 안에 있으면)
+func _pfill_poly(pts: PackedVector2Array, col: Color, _uvs := PackedVector2Array(), _tex = null) -> void:
+	if pts.size() < 3:
+		return
+	var q := _q()
+	var bb := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		bb = bb.expand(p)
+	for iy in range(floori(bb.position.y / q), floori(bb.end.y / q) + 1):
+		for ix in range(floori(bb.position.x / q), floori(bb.end.x / q) + 1):
+			if Geometry2D.is_point_in_polygon((Vector2(ix, iy) + Vector2(0.5, 0.5)) * q, pts):
+				_cell(ix, iy, col)
+
+
+## 픽셀 타원 (그림자·웅덩이). 반투명 그림자는 디더 대신 그대로 반투명 칸으로
+func _pellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
+	var q := _q()
+	rx = maxf(rx, q * 0.5)
+	ry = maxf(ry, q * 0.5)
+	for iy in range(floori((c.y - ry) / q), floori((c.y + ry) / q) + 1):
+		var cy := (iy + 0.5) * q - c.y
+		var t := 1.0 - (cy * cy) / (ry * ry)
+		if t < 0.0:
+			continue
+		var hx := rx * sqrt(t)
+		var x0 := roundi((c.x - hx) / q)
+		var x1 := roundi((c.x + hx) / q)
+		if x1 > x0:
+			draw_rect(Rect2(Vector2(x0, iy) * q, Vector2(x1 - x0, 1) * q), col)
+
+
+## 픽셀 글자: 갈무리 글꼴 크기를 10의 배수로, 테두리는 글자 픽셀 한 칸짜리 딱딱한 외곽선
+func _text_px(text: String, c: Vector2, sz: float, col: Color, edge: Color) -> void:
+	var fs := maxi(10, roundi(sz / 10.0) * 10)
+	var u := fs / 10.0
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var pos := (Vector2(c.x - w / 2.0, c.y + (font.get_ascent(fs) - font.get_descent(fs)) / 2.0) / u).round() * u
+	for d in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1), Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1), Vector2(0, 2), Vector2(1, 2), Vector2(-1, 2)]:
+		draw_string(font, pos + d * u, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, edge)
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
 static func _ease(t: float) -> float:
 	return 1.0 - pow(1.0 - t, 3.0)
 
@@ -545,6 +682,9 @@ func _ellipse_pts(c: Vector2, rx: float, ry: float, rot := 0.0, segs := 22) -> P
 
 
 func _ellipse(c: Vector2, rx: float, ry: float, col: Color, rot := 0.0) -> void:
+	if style == "octo" and rot == 0.0:
+		_pellipse(c, rx, ry, col)
+		return
 	if rx <= 0.0 or ry <= 0.0:
 		return
 	draw_colored_polygon(_ellipse_pts(c, rx, ry, rot), col)
@@ -623,7 +763,12 @@ func _draw() -> void:
 	if _shake > 0.0 and not reduce_motion:
 		shake_off = Vector2((_rng.randf() - 0.5) * _shake, (_rng.randf() - 0.5) * _shake)
 	shake_off += _kick
+	if style == "octo":
+		# 흔들림도 판 픽셀 단위로 (반 칸씩 어긋나면 픽셀이 뭉개져 보인다)
+		shake_off = (shake_off / _q()).round() * _q()
 	_base = Transform2D(0.0, _origin + shake_off)
+	if style == "octo":
+		_zoom = {}  # 픽셀 판은 비정수 확대를 하지 않는다 (픽셀 크기가 들쭉날쭉해짐)
 	if not _zoom.is_empty():
 		var zk: float = (ts - _zoom["start"]) / 340.0
 		if zk >= 1.0 or reduce_motion:
@@ -635,7 +780,7 @@ func _draw() -> void:
 	# 클리어: 배수구에 닿는 순간 짧게 "쿵" 당겼다가(펀치) 살짝만 남긴다.
 	# 줌 펀치는 50~150ms로 짧게 스냅하고 되돌아오는 게 정석이고, 세기는 "멋져 보이는" 값의 20% 정도에서 시작한다.
 	# (처음엔 0.56초 동안 1.85배로 부드럽게 들어가게 했는데 너무 느리고 크다는 피드백)
-	if _win_t >= 0.0 and not reduce_motion:
+	if _win_t >= 0.0 and not reduce_motion and style != "octo":
 		var wt := ts - (_win_t - 120.0)
 		var z := 1.0
 		if wt >= 0.0 and wt < 70.0:
@@ -959,7 +1104,16 @@ func _draw() -> void:
 	# 파티클
 	for p in _particles:
 		var col := Color(p["col"], clampf(1.0 - p["life"] / p["max"], 0.0, 1.0))
-		if pixel or octo:
+		if octo:
+			# 픽셀 파티클: 칸에 붙은 네모. 수명 따라 크기가 칸 단위로 줄고, 끝 30%는 깜빡이다 사라진다
+			var lf: float = p["life"] / p["max"]
+			if lf > 0.7 and (_fx_tick(ts) + int(p["r"] * 7.0)) % 2 == 1:
+				continue
+			var q := _q()
+			var n := maxi(1, roundi(p["r"] * 1.6 / q))
+			n = maxi(1, ceili(n * (1.0 - lf * 0.75)))
+			draw_rect(Rect2((p["p"] / q).floor() * q, Vector2(n, n) * q), Color(p["col"], 1.0))
+		elif pixel:
 			var q := S / 16.0
 			var sz := maxf(q, roundf(p["r"] * 1.6 / q) * q)
 			draw_rect(Rect2((p["p"] / q).round() * q, Vector2(sz, sz)), col)
@@ -969,13 +1123,27 @@ func _draw() -> void:
 	# 팝 글자
 	for p in _pops:
 		var pt: float = (ts - p["start"]) / p["dur"]
+		if octo:
+			# 픽셀 팝 글자: 크기 애니메이션 없이 처음 두 박자만 한 칸 위로 튀고, 네 칸까지 계단식으로 오른 뒤
+			# 끝 30%는 깜빡이며 사라진다
+			if pt > 0.7 and _fx_tick(ts) % 2 == 1:
+				continue
+			var q := _q()
+			var rise := floorf(minf(pt / 0.35, 1.0) * 4.0) * q
+			var hop := q * 2.0 if ts - p["start"] < FX_STEP * 2.0 else 0.0
+			_text_px(p["text"], p["p"] - Vector2(0, rise + hop), p["size"], p["col"], OCTO_INK)
+			continue
 		var sc := _ease(pt / 0.15) * 1.3 if pt < 0.15 else (1.3 - 0.3 * ((pt - 0.15) / 0.15) if pt < 0.3 else 1.0)
 		var al := 1.0 - (pt - 0.7) / 0.3 if pt > 0.7 else 1.0
 		_xf(p["p"] - Vector2(0, pt * S * 0.5), 0.0, Vector2(sc, sc))
 		_text(p["text"], Vector2.ZERO, p["size"], Color(p["col"], al), HORIZONTAL_ALIGNMENT_CENTER, maxf(3.0, p["size"] * 0.18), Color(paper, al))
 		_reset_xf()
 
-	if _flash > 0.0:
+	if _flash > 0.0 and octo:
+		# 번쩍임은 처음 1~2 프레임만, 단색으로 딱
+		if _flash > 0.3:
+			draw_rect(Rect2(Vector2(-20, -20), Vector2(L.w * S + 40, L.h * S + 40)), Color(pal["red"], 0.45))
+	elif _flash > 0.0:
 		draw_rect(Rect2(Vector2(-20, -20), Vector2(L.w * S + 40, L.h * S + 40)), Color(pal["red"], _flash))
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
@@ -1083,8 +1251,8 @@ func _draw_claw(prev_g, e_g: float, ts: float) -> void:
 				for k in 6:
 					var f := k / 5.0
 					pts.append(cc0 + Vector2(lerpf(-S * 0.35, S * 0.35, f), (S * 0.18) * (1 if k % 2 == 0 else -1) * (1.0 - st)))
-				draw_polyline(pts, Color(Color.WHITE, 1.0 - st), maxf(2.0, S * 0.06))
-				draw_polyline(pts, Color(yel, 1.0 - st), maxf(1.0, S * 0.03))
+				_ppoly(pts, Color(Color.WHITE, 1.0 - st), maxf(2.0, S * 0.06))
+				_ppoly(pts, Color(yel, 1.0 - st), maxf(1.0, S * 0.03))
 	_draw_boss_hp()
 	if alive:
 		var tp := Vector2(cur.btx * S, cur.bty * S)
@@ -1101,14 +1269,14 @@ func _draw_claw(prev_g, e_g: float, ts: float) -> void:
 		draw_rect(Rect2(tp + Vector2(2, 2), Vector2(S - 4, S - 4)), Color(red, 0.9), false, maxf(2.0, S * 0.06))
 		var q := S * 0.3
 		if not on_me:
-			draw_line(cc - Vector2(q, q) * 0.6, cc + Vector2(q, q) * 0.6, Color(red, 0.9), maxf(2.0, S * 0.05))
-			draw_line(cc + Vector2(-q, q) * 0.6, cc + Vector2(q, -q) * 0.6, Color(red, 0.9), maxf(2.0, S * 0.05))
+			_pline(cc - Vector2(q, q) * 0.6, cc + Vector2(q, q) * 0.6, Color(red, 0.9), maxf(2.0, S * 0.05))
+			_pline(cc + Vector2(-q, q) * 0.6, cc + Vector2(q, -q) * 0.6, Color(red, 0.9), maxf(2.0, S * 0.05))
 		# 물자국이 집게를 끌어당김: 자국에서 퍼지는 물결 고리
 		var water_c: Color = pal.get("water", pal["blue"])
 		if on_trail:
 			for i in 2:
 				var rk := 0.5 if reduce_motion else fmod(ts / 900.0 + i * 0.5, 1.0)
-				draw_arc(cc, S * (0.2 + 0.32 * rk), 0, TAU, 24, Color(water_c, 0.9 * (1.0 - rk)), maxf(2.0, S * 0.06), true)
+				_parc(cc, S * (0.2 + 0.32 * rk), 0, TAU, 24, Color(water_c, 0.9 * (1.0 - rk)), maxf(2.0, S * 0.06), true)
 		if on_me:
 			_reticle(cc - Vector2(0, S * 0.12), ts)
 		_claw_rail(tgt, water_c if on_trail else red, prev_g, e_g, ts)
@@ -1123,7 +1291,7 @@ func _draw_claw(prev_g, e_g: float, ts: float) -> void:
 		if int(ts / 60.0) % 2 == 0:
 			for k in 3:
 				var ang := ts / 90.0 + k * 2.1
-				draw_line(c, c + Vector2(cos(ang), sin(ang)) * S * 0.45, Color(yel, 1.0 - ht), maxf(1.5, S * 0.04))
+				_pline(c, c + Vector2(cos(ang), sin(ang)) * S * 0.45, Color(yel, 1.0 - ht), maxf(1.5, S * 0.04))
 	# 잡힘: 집게가 문어를 집어 들어 올린다
 	var close := 0.0
 	if _death.get("kind", "") == "grab":
@@ -1137,21 +1305,21 @@ func _draw_claw(prev_g, e_g: float, ts: float) -> void:
 	var metal := Color("#8a9499")
 	var dark := Color("#3b4448")
 	# 케이블: 판 위쪽 끝에서 집게까지
-	draw_line(Vector2(c.x, -S * 0.3), c + Vector2(0, -S * 0.2), dark, maxf(2.0, S * 0.06))
+	_pline(Vector2(c.x, -S * 0.3), c + Vector2(0, -S * 0.2), dark, maxf(2.0, S * 0.06))
 	if cur.bhp <= 0:
 		metal = Color("#5c6366")
 	# 몸통 + 집게 두 갈래
 	draw_rect(Rect2(c + Vector2(-S * 0.22, -S * 0.22), Vector2(S * 0.44, S * 0.26)), dark)
 	draw_rect(Rect2(c + Vector2(-S * 0.19, -S * 0.19), Vector2(S * 0.38, S * 0.2)), metal)
-	draw_circle(c + Vector2(0, -S * 0.09), S * 0.05, red if cur.bhp > 0 else dark)
+	_pdisc(c + Vector2(0, -S * 0.09), S * 0.05, red if cur.bhp > 0 else dark)
 	for sgn in [-1.0, 1.0]:
 		var a := c + Vector2(sgn * S * 0.16, S * 0.04)
 		var b := c + Vector2(sgn * S * lerpf(0.24, 0.3, close), S * 0.26)
 		var tip := c + Vector2(sgn * S * lerpf(0.1, 0.2, close), S * lerpf(0.38, 0.5, close))
-		draw_line(a, b, dark, maxf(3.0, S * 0.09))
-		draw_line(b, tip, dark, maxf(3.0, S * 0.09))
-		draw_line(a, b, metal, maxf(1.5, S * 0.05))
-		draw_line(b, tip, metal, maxf(1.5, S * 0.05))
+		_pline(a, b, dark, maxf(3.0, S * 0.09))
+		_pline(b, tip, dark, maxf(3.0, S * 0.09))
+		_pline(a, b, metal, maxf(1.5, S * 0.05))
+		_pline(b, tip, metal, maxf(1.5, S * 0.05))
 
 
 
@@ -1172,8 +1340,8 @@ func _claw_rail(tgt: Vector2i, col: Color, prev_g, e_g: float, ts: float) -> voi
 		if t < 0.12 or t > 0.85:
 			continue
 		var p := a + d * t
-		draw_circle(p, S * 0.055 + 1.5, Color(OCTO_INK, 0.6))
-		draw_circle(p, S * 0.055, col)
+		_pdisc(p, S * 0.055 + 1.5, Color(OCTO_INK, 0.6))
+		_pdisc(p, S * 0.055, col)
 	var dir := (1 if d.x > 0 else 3) if absf(d.x) > absf(d.y) else (2 if d.y > 0 else 0)
 	_chevron(a + d * 0.86, dir, S * 0.14, col)
 
@@ -1188,10 +1356,10 @@ func _reticle(c: Vector2, ts: float) -> void:
 	for sx in [-1.0, 1.0]:
 		for sy in [-1.0, 1.0]:
 			var corner := c + Vector2(sx * r, sy * r)
-			draw_line(corner, corner - Vector2(sx * l, 0), Color(OCTO_INK, 0.7), w + 2.0)
-			draw_line(corner, corner - Vector2(0, sy * l), Color(OCTO_INK, 0.7), w + 2.0)
-			draw_line(corner, corner - Vector2(sx * l, 0), red, w)
-			draw_line(corner, corner - Vector2(0, sy * l), red, w)
+			_pline(corner, corner - Vector2(sx * l, 0), Color(OCTO_INK, 0.7), w + 2.0)
+			_pline(corner, corner - Vector2(0, sy * l), Color(OCTO_INK, 0.7), w + 2.0)
+			_pline(corner, corner - Vector2(sx * l, 0), red, w)
+			_pline(corner, corner - Vector2(0, sy * l), red, w)
 
 
 ## 문어 경고·죽음 연출 값 (_octo_player 의 색, _riso_actors 의 들림 높이). 액터 그리기 전에 매 프레임
@@ -1246,9 +1414,9 @@ func _boss_overlay(ts: float) -> void:
 		if prog >= 1.0:
 			pts.append(_center(path[path.size() - 1]))
 		if pts.size() >= 2:
-			draw_polyline(pts, Color(OCTO_INK, 0.7), maxf(6.0, S * 0.18))
-			draw_polyline(pts, Color.WHITE, maxf(4.0, S * 0.11))
-			draw_polyline(pts, pal["yellow"], maxf(2.0, S * 0.05))
+			_ppoly(pts, Color(OCTO_INK, 0.7), maxf(6.0, S * 0.18))
+			_ppoly(pts, Color.WHITE, maxf(4.0, S * 0.11))
+			_ppoly(pts, pal["yellow"], maxf(2.0, S * 0.05))
 		if prog >= 1.0:
 			_bolt(head + Vector2(0, S * 0.1), S * 0.3, 1.0)
 		return
@@ -1270,9 +1438,9 @@ func _boss_overlay(ts: float) -> void:
 		spots.append(["!", at + Vector2(r * 1.05 if both else 0.0, 0)])
 	for sp in spots:
 		var bc: Vector2 = sp[1]
-		draw_circle(bc + Vector2(2, 3), r, Color(0, 0, 0, 0.35))
-		draw_circle(bc, r, pal["yellow"] if sp[0] == "bolt" else pal["red"])
-		draw_arc(bc, r, 0, TAU, 24, OCTO_INK, maxf(1.5, S * 0.04), true)
+		_pdisc(bc + Vector2(2, 3), r, Color(0, 0, 0, 0.35))
+		_pdisc(bc, r, pal["yellow"] if sp[0] == "bolt" else pal["red"])
+		_parc(bc, r, 0, TAU, 24, OCTO_INK, maxf(1.5, S * 0.04), true)
 		if sp[0] == "bolt":
 			_bolt(bc, r * 0.75, 1.0)
 		else:
@@ -1297,17 +1465,17 @@ func _draw_hint(ts: float) -> void:
 			var f := (k + fmod(ts / 400.0, 1.0)) / float(n)
 			if f > 1.0:
 				continue
-			draw_circle(from.lerp(c, f), S * 0.035, Color(yel, 0.7))
-	draw_arc(c, S * (0.38 + 0.06 * pulse), 0, TAU, 32, Color(yel, 0.95), maxf(2.0, S * 0.07), true)
-	draw_arc(c, S * (0.52 + 0.12 * pulse), 0, TAU, 32, Color(yel, 0.35 * (1.0 - pulse)), maxf(1.5, S * 0.04), true)
+			_pdisc(from.lerp(c, f), S * 0.035, Color(yel, 0.7))
+	_parc(c, S * (0.38 + 0.06 * pulse), 0, TAU, 32, Color(yel, 0.95), maxf(2.0, S * 0.07), true)
+	_parc(c, S * (0.52 + 0.12 * pulse), 0, TAU, 32, Color(yel, 0.35 * (1.0 - pulse)), maxf(1.5, S * 0.04), true)
 	var key: String = hint.get("key", "move")
 	var d: int = hint.get("dir", -1)
 	if key in ["ink", "push"] and d >= 0:
 		# 먹물을 쏠 방향 / 밀 방향 화살표
 		var dv := Vector2(Rules.DX[d], Rules.DY[d])
 		var tip := c + dv * S * 0.62
-		draw_line(c + dv * S * 0.3, tip, yel, maxf(3.0, S * 0.09))
-		draw_colored_polygon(PackedVector2Array([tip + dv * S * 0.14, tip + dv.orthogonal() * S * 0.12, tip - dv.orthogonal() * S * 0.12]), yel)
+		_pline(c + dv * S * 0.3, tip, yel, maxf(3.0, S * 0.09))
+		_pfill_poly(PackedVector2Array([tip + dv * S * 0.14, tip + dv.orthogonal() * S * 0.12, tip - dv.orthogonal() * S * 0.12]), yel)
 	var label: String = HINT_LABEL.get(key, "여기로")
 	var lp := c - Vector2(0, S * 0.72)
 	var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, int(S * 0.26)).x + S * 0.2
@@ -1324,17 +1492,28 @@ func _win_iris(ts: float) -> void:
 	if ik <= 0.0:
 		return
 	var at := _center(Vector2i(cur.px, cur.py))
-	var far: float = (L.w + L.h) * S * 2.0
+	var far: float = (L.w + L.h) * S
 	var e := 1.0 - pow(1.0 - ik, 3.0)
-	var r := lerpf(far * 0.5, S * 1.05, e)
-	var wid: float = far - r
-	draw_arc(at, r + wid / 2.0, 0, TAU, 72, Color(0.02, 0.05, 0.06, 0.9 * e), wid, true)
-	# 테두리 반짝임: 닫히는 원에 물빛 테
-	var water_c: Color = pal.get("water", pal["blue"])
-	draw_arc(at, r, 0, TAU, 72, Color(water_c, 0.8 * e), maxf(2.0, S * 0.06), true)
+	# 픽셀 아이리스: 반지름이 두 칸씩 계단으로 줄고, 가장자리도 칸 단위 계단 원
+	var q := _q()
+	var r := floorf(lerpf(far, S * 1.05, e) / (q * 2.0)) * q * 2.0
+	var dark := Color(0.02, 0.05, 0.06, 0.94)
+	# 화면 전체를 덮는다 (판 밖 UI 영역까지)
+	var left := -_origin.x - 1200.0
+	var right: float = size.x - _origin.x + 1200.0
+	for iy in range(floori((-_origin.y - 1200.0) / q), ceili((size.y - _origin.y + 1200.0) / q)):
+		var cy := (iy + 0.5) * q - at.y
+		var y := iy * q
+		if absf(cy) >= r:
+			draw_rect(Rect2(Vector2(left, y), Vector2(right - left, q)), dark)
+			continue
+		var hx := floorf(sqrt(r * r - cy * cy) / q) * q
+		draw_rect(Rect2(Vector2(left, y), Vector2(at.x - hx - left, q)), dark)
+		draw_rect(Rect2(Vector2(at.x + hx, y), Vector2(right - at.x - hx, q)), dark)
+	# 테두리: 물빛 한 칸 고리
+	_pring(at, r - q * 0.5, q, pal.get("water", pal["blue"]))
 
 
-## 액터 밑: 클리어 때 배수구 소용돌이
 func _juice_under(ts: float) -> void:
 	if _win_t < 0.0 or ts < _win_t - 120.0:
 		return
@@ -1345,7 +1524,7 @@ func _juice_under(ts: float) -> void:
 	# 소용돌이: 더 많은 물줄기가 점점 빨리 돈다
 	for i in 5:
 		var a0 := (0.0 if reduce_motion else ts / (90.0 - 40.0 * wk)) + i * TAU / 5.0
-		draw_arc(c, S * (0.14 + 0.08 * i), a0, a0 + PI * 1.2, 16, Color(water_c, 0.9 * al), maxf(2.0, S * 0.05), true)
+		_parc(c, S * (0.14 + 0.08 * i), a0, a0 + PI * 1.2, 16, Color(water_c, 0.9 * al), maxf(2.0, S * 0.05), true)
 
 
 ## 액터 위: 충격파 고리, 먹물 임팩트 프레임, 합선 스파크
@@ -1357,7 +1536,12 @@ func _juice_over(ts: float) -> void:
 		var ek := _ease(k)
 		var rad: float = lerpf(r["r0"], r["r1"], ek)
 		var col: Color = r["col"]
-		draw_arc(r["p"], rad, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), maxf(1.5, S * 0.09 * (1.0 - k)), true)
+		# 픽셀 고리: 반지름은 두 칸씩 계단, 두께 2칸→1칸, 뒤 40%는 깜빡이며 사라짐 (반투명 점선이 겹치면 지저분해서)
+		if k > 0.6 and _fx_tick(ts) % 2 == 1:
+			continue
+		var q2 := _q()
+		rad = floorf(rad / (q2 * 2.0)) * q2 * 2.0
+		_parc(r["p"], rad, 0, TAU, 32, Color(col, 1.0), q2 * (2.0 if k < 0.4 else 1.0))
 	if not _impact.is_empty():
 		# 임팩트 프레임 (약 0.1초): 흰 별 모양 + 짙은 테두리, 명중이면 더 크게
 		var k2: float = (ts - _impact["start"]) / 110.0
@@ -1373,9 +1557,9 @@ func _juice_over(ts: float) -> void:
 				star.append(p + Vector2(cos(a), sin(a)) * rr)
 			var ring := star.duplicate()
 			ring.append(star[0])
-			draw_colored_polygon(star, Color(1, 1, 1, 0.95 * (1.0 - k2)))
-			draw_polyline(ring, Color(OCTO_INK, 0.9 * (1.0 - k2)), maxf(2.0, S * 0.06), true)
-			draw_circle(p, S * 0.22 * big, Color(OCTO_INK, 0.95 * (1.0 - k2)))
+			_pfill_poly(star, Color(1, 1, 1, 0.95 * (1.0 - k2)))
+			_ppoly(ring, Color(OCTO_INK, 0.9 * (1.0 - k2)), maxf(2.0, S * 0.06), true)
+			_pdisc(p, S * 0.22 * big, Color(OCTO_INK, 0.95 * (1.0 - k2)))
 	var sk := (ts - _sparks) / 420.0
 	if sk >= 0.0 and sk < 1.0 and cur.has_boss:
 		# 합선: 집게에서 사방으로 튀는 큰 번개 10줄
@@ -1390,8 +1574,8 @@ func _juice_over(ts: float) -> void:
 			for q in 4:
 				var f := (q + 1) / 4.0
 				pts.append(c + dirv * len * f + side * S * 0.08 * (1.0 if (q + j + int(ts / 40.0)) % 2 == 0 else -1.0) * (1.0 if q < 3 else 0.0))
-			draw_polyline(pts, Color(Color.WHITE, 1.0 - sk), maxf(3.0, S * 0.08))
-			draw_polyline(pts, Color(yel, 1.0 - sk), maxf(1.5, S * 0.04))
+			_ppoly(pts, Color(Color.WHITE, 1.0 if sk < 0.5 or _fx_tick(ts) % 2 == 0 else 0.0), S * 0.13)
+			_ppoly(pts, Color(yel, 1.0 if sk < 0.5 or _fx_tick(ts) % 2 == 0 else 0.0), S * 0.06)
 
 
 ## 보스 체력바: 판 맨 윗줄(벽) 위에 크게
@@ -1846,7 +2030,10 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		shake.x = sin(ts / 35.0) * S * 0.012
 	if _p_scale <= 0.01:
 		return
-	_xf(foot - Vector2(0, hop) + shake, _p_spin, Vector2(1.0 / sqrt(sq), sq) * _p_scale)
+	# 픽셀 스프라이트는 비스듬히 돌리면 픽셀이 뭉개진다: 회전은 90도 단위, 크기는 1/4 단위 계단
+	var spin_px := snappedf(_p_spin, PI / 2.0)
+	var scale_px := ceilf(_p_scale * 4.0) / 4.0 if _p_scale < 1.0 else _p_scale
+	_xf(foot - Vector2(0, hop) + shake, spin_px, Vector2(1.0 / sqrt(sq), sq) * scale_px)
 	_tex_bottom(_sprite(spec[0]), Vector2.ZERO, h, tint, spec[1])
 	# 마른 몸: 미리 만든 허연 그림(_dry_sprite)을 마른 만큼 겹친다
 	var dryness := 1.0 - frac
@@ -1855,8 +2042,8 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	# 윤기: 머리 위 반짝임 두 점. 수분이 반 넘게 있을 때만
 	if frac > 0.5:
 		var a := (frac - 0.5) * 2.0 * 0.85
-		draw_circle(Vector2(-h * 0.16, -h * 0.78), S * 0.035, Color(1, 1, 1, a))
-		draw_circle(Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
+		_pdisc(Vector2(-h * 0.16, -h * 0.78), S * 0.035, Color(1, 1, 1, a))
+		_pdisc(Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
 	_reset_xf()
 	if _p_scale < 1.0:
 		return  # 빨려 들어가는 중엔 물방울 점을 숨긴다
@@ -1875,10 +2062,10 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	for i in mw:
 		var c := Vector2(x0 + gap * i, y)
 		if i < w:
-			draw_circle(c, r, Color(pal["red"] if low else water_c, blink))
-			draw_circle(c + Vector2(-r * 0.3, -r * 0.3), r * 0.3, Color(1, 1, 1, 0.6 * blink))
+			_pdisc(c, r, Color(pal["red"] if low else water_c, blink))
+			_pdisc(c + Vector2(-r * 0.3, -r * 0.3), r * 0.3, Color(1, 1, 1, 0.6 * blink))
 		else:
-			draw_arc(c, r * 0.75, 0, TAU, 16, Color(1, 1, 1, 0.35), 1.5, true)
+			_parc(c, r * 0.75, 0, TAU, 16, Color(1, 1, 1, 0.35), 1.5, true)
 
 
 # ---------- 문어: 규칙을 그림으로 보여 주는 표시 (2026-12-01 친구 테스트 피드백) ----------
@@ -2431,10 +2618,10 @@ func _drop(c: Vector2, r: float, col: Color, ta: float) -> void:
 func _bolt(c: Vector2, r: float, ta: float) -> void:
 	var pts := PackedVector2Array([c + Vector2(r * 0.2, -r), c + Vector2(-r * 0.45, r * 0.1), c + Vector2(-r * 0.02, r * 0.1),
 		c + Vector2(-r * 0.25, r), c + Vector2(r * 0.45, -r * 0.15), c + Vector2(r * 0.03, -r * 0.15)])
-	draw_colored_polygon(pts, Color(pal["yellow"], ta))
+	_pfill_poly(pts, Color(pal["yellow"], ta))
 	var ring := pts.duplicate()
 	ring.append(pts[0])
-	draw_polyline(ring, Color(OCTO_INK, ta), maxf(1.5, r * 0.12), true)
+	_ppoly(ring, Color(OCTO_INK, ta), maxf(1.5, r * 0.12), true)
 
 
 ## 반투명 유령 그림 (스프라이트를 옅고 푸르스름하게)
