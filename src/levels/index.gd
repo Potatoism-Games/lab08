@@ -3,9 +3,20 @@ extends RefCounted
 
 # octopus 브랜치는 문어 버전(실험체 08)만 보여 준다.
 const FILES := [
+	# 1구역 B1: 한 방에 하나씩 배운다 (이동 → 수분 → 물 두 번 → 시야 → 유인 → 카트 → 섞기)
+	preload("res://src/levels/o0a_first.gd"),
+	preload("res://src/levels/o0b_water.gd"),
 	preload("res://src/levels/o1_tank.gd"),
+	preload("res://src/levels/o0c_cross.gd"),
 	preload("res://src/levels/o2_observe.gd"),
+	preload("res://src/levels/o2b_cart_intro.gd"),
 	preload("res://src/levels/o3_cart.gd"),
+	preload("res://src/levels/o3b_two.gd"),
+	preload("res://src/levels/o3c_lure2.gd"),
+]
+
+# 풀이가 길고 왔다 갔다가 많아 초반에 너무 어려운 방. 나중 구역의 도전 방 후보로 남겨 둔다.
+const HARD_FILES := [
 	preload("res://src/levels/o4_pair.gd"),
 	preload("res://src/levels/o5_center.gd"),
 ]
@@ -25,6 +36,13 @@ const ART_FILES := [
 static func all() -> Array:
 	var out: Array = []
 	for f in FILES:
+		out.append(f.DEF)
+	return out
+
+
+static func hard() -> Array:
+	var out: Array = []
+	for f in HARD_FILES:
 		out.append(f.DEF)
 	return out
 

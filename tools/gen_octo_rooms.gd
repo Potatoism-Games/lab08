@@ -17,6 +17,7 @@ var W := 7
 var H := 9
 var PAR_MIN := 12
 var PAR_MAX := 26
+var EXTRA := {}  # 실험용 규칙 수치 (maxWater, trailTable, splash)
 
 
 func carve() -> Array:
@@ -112,6 +113,7 @@ func make(n_guards: int, n_carts: int) -> Dictionary:
 	for row in g:
 		m.append("".join(row))
 	var def := {"rules": "octopus", "map": m, "guards": guards}
+	def.merge(EXTRA, true)
 	# 시작하자마자 시야 안이면 불공평하니 버린다
 	var L = Rules.parse_level(def)
 	if Rules.seen_by(L, Rules.create_state(L)) >= 0:
@@ -149,7 +151,11 @@ static func variant(def: Dictionary, mech: String) -> Dictionary:
 		"lure":
 			v["trailOverride"] = 0
 		"dry_timing":
-			v["trailOverride"] = 4
+			# 늘 흠뻑: 수분표의 가장 긴 자국으로 고정
+			var mx := 4
+			for x in def.get("trailTable", []):
+				mx = maxi(mx, int(x))
+			v["trailOverride"] = mx
 		"statue":
 			repl = "O"
 		"water":
@@ -176,6 +182,20 @@ func _init() -> void:
 	PAR_MIN = int(args["parmin"])
 	PAR_MAX = int(args["parmax"])
 	var needs: PackedStringArray = String(args["need"]).split(",", false)
+	# 실험용 수치: maxw=6 trail=0,0,2,2,4,4,4 (수분 0..max 순서) splash=3
+	if args.has("maxw"):
+		EXTRA["maxWater"] = int(args["maxw"])
+	if args.has("trail"):
+		var tt: Array = []
+		for x in String(args["trail"]).split(",", false):
+			tt.append(int(x))
+		EXTRA["trailTable"] = tt
+	if args.has("splash"):
+		EXTRA["splash"] = int(args["splash"])
+	if args.has("tvis"):
+		EXTRA["trackVision"] = int(args["tvis"])
+	if args.has("tspeed"):
+		EXTRA["trackSpeed"] = int(args["tspeed"])
 	var n_guards := int(args["guards"])
 	var n_carts := int(args["carts"])
 	var t_start := Time.get_ticks_msec()
@@ -204,6 +224,7 @@ func _init() -> void:
 			var rv := solve(variant(def, mech))
 			if rv["ok"] or rv.get("overflow", false):
 				bad = true
+				stats["need_overflow" if not rv["ok"] else "need_ok"] = stats.get("need_overflow" if not rv["ok"] else "need_ok", 0) + 1
 				break
 		if bad:
 			stats["need"] += 1
@@ -230,6 +251,7 @@ func _init() -> void:
 		found += 1
 		if found >= int(args["n"]):
 			break
+	print("need 내역: 풀림 %d, 한도 초과 %d" % [stats.get("need_ok", 0), stats.get("need_overflow", 0)])
 	print("done %d  (후보 %d, 탈락: 걸어서 못 감 %d, 적 없어도 못 나감 %d, need 불필요 %d, 상한 안에 안 풀림 %d, par<%d %d)  %d ms" % [
 		found, tried, stats["walk"], stats["free"], stats["need"], stats["solve"], PAR_MIN, stats["par"], Time.get_ticks_msec() - t_start])
 	quit()

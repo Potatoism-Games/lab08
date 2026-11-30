@@ -1,0 +1,22 @@
+extends RefCounted
+
+# 문어 버전 두 번째 방: 물 칸에 한 번 들르기. 배수구까지 8칸이라 물 없이는 말라 버린다.
+const DEF := {
+	"id": "o0b-water",
+	"rules": "octopus",
+	"floor": "B1",
+	"title": "마르기 전에",
+	"tip": "움직이면 수분이 줄어요. 물에 들러요.",
+	"map": [
+		"#########",
+		"#S...~..#",
+		"#######.#",
+		"#######E#",
+		"#########",
+	],
+	"guards": [],
+	"requires": ["water"],
+	"par": 8,
+	"tutorial": true,
+	"solution": "→→→→→→↓↓",
+}

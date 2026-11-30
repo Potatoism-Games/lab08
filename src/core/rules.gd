@@ -71,6 +71,10 @@ class Level:
 	var octo := false  # 문어 규칙
 	var max_water := 0
 	var trail_override := -1  # 검증용: 0 이상이면 수분과 관계없이 물자국 지속 턴 고정
+	var trail_table: Array = []  # 실험용: 수분 w -> 물자국 지속 턴 (비면 trail_duration)
+	var track_vision := 0  # 실험용: 추적 중 시야 (0 = 기본 1)
+	var track_speed := 1  # 실험용: 추적 중 한 턴에 따라가는 칸 수
+	var splash := 0  # 실험용: 물 칸에 들어갈 때 상하좌우 바닥에 튀는 물자국 지속 턴 (0 = 없음)
 	var paths: Array = []  # 적마다 순찰 경로 Array[Vector2i] (조교만, 경비는 빈 배열). 매 턴 사전 조회를 피하려고 미리 바꿔 둔다
 
 
@@ -142,6 +146,10 @@ static func parse_level(def: Dictionary) -> Level:
 	if L.octo:
 		L.max_water = int(def.get("maxWater", DEFAULT_MAX_WATER))
 		L.trail_override = int(def.get("trailOverride", -1))
+		L.trail_table = def.get("trailTable", [])
+		L.splash = int(def.get("splash", 0))
+		L.track_vision = int(def.get("trackVision", 0))
+		L.track_speed = int(def.get("trackSpeed", 1))
 	return L
 
 
@@ -231,10 +239,12 @@ static func is_wet(s: State, k: Vector2i) -> bool:
 	return p != null and s.turn < p.d
 
 
-static func vision_range(g: Guard) -> int:
+static func vision_range(g: Guard, L: Level = null) -> int:
 	if g.mode == "lost":
 		return VISION["lost"]
 	if g.mode == "track":
+		if L != null and L.track_vision > 0:
+			return L.track_vision
 		return VISION["track"]
 	return VISION["guard"] if g.type == "guard" else VISION["aide"]
 
@@ -243,7 +253,7 @@ static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	if g.blind > 0:
 		return out
-	var r := vision_range(g)
+	var r := vision_range(g, L)
 	var x := g.x
 	var y := g.y
 	for i in r:
@@ -273,7 +283,7 @@ static func seen_by(L: Level, s: State) -> int:
 			continue
 		var x := g.x
 		var y := g.y
-		for k in vision_range(g):
+		for k in vision_range(g, L):
 			x += dx
 			y += dy
 			if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0:
@@ -347,6 +357,18 @@ static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 			g.facing = b["d"]
 			g.x = b["nx"]
 			g.y = b["ny"]
+			# 실험용: 신선한 자국이면 한 턴에 더 따라간다 (플레이어 칸에 닿으면 멈춤)
+			for extra in L.track_speed - 1:
+				g.last = b["t"]
+				if g.x == s.px and g.y == s.py:
+					break
+				var b2 := _best_trail(L, s, g, gi)
+				if b2.is_empty():
+					break
+				g.facing = b2["d"]
+				g.x = b2["nx"]
+				g.y = b2["ny"]
+				b = b2
 			g.last = b["t"]
 			return
 		g.mode = "lost"
@@ -467,7 +489,18 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		var t := tile_at(L, nx, ny)
 		if L.octo:
 			# 수분 단계로 물자국 (명세 4-3). 갱신 전 수분 s.water 를 쓴다
-			var dur := trail_duration(s.water) if L.trail_override < 0 else L.trail_override
+			var dur := trail_duration(s.water)
+			if not L.trail_table.is_empty():
+				dur = int(L.trail_table[clampi(s.water, 0, L.trail_table.size() - 1)])
+			if L.trail_override >= 0:
+				dur = L.trail_override
+			if t == WATER and L.splash > 0:
+				# 실험용: 물에 뛰어들면 사방으로 물이 튄다
+				for k in 4:
+					var sx := nx + DX[k]
+					var sy := ny + DY[k]
+					if tile_at(L, sx, sy) == "." and statue_at(n, sx, sy) < 0:
+						n.paint[Vector2i(sx, sy)] = Paint.new(WATER, n.turn, n.turn + L.splash)
 			if t == "." and dur > 0:
 				n.paint[Vector2i(nx, ny)] = Paint.new(WATER, n.turn, n.turn + dur)
 				if keep_art:
