@@ -254,6 +254,13 @@ trailOverride?: number  // 0 이상이면 수분과 관계없이 물자국 지�
 | --- | --- | --- | --- | --- |
 | 1 | `src/levels/o1_tank.gd` | B1 08번 수조 | 16 | 수분, 물 칸 (`water`) |
 | 2 | `src/levels/o2_observe.gd` | B1 관찰실 | 10 | 물자국으로 연구원 유인 (`water`, `lure`) |
+| 3 | `src/levels/o3_cart.gd` | B1 장비 보관실 | 15 | 카트로 시야 가리기 (`water`, `statue`) |
+| 4 | `src/levels/o4_pair.gd` | B1 야간 당직실 | 14 | 연구원 둘, 유인 (`water`, `lure`) |
+| 5 | `src/levels/o5_center.gd` | B1 중앙 수조실 | 20 | 1구역 섞기: 유인 + 카트 + 연구원 둘 (`water`, `lure`, `statue`) |
+
+생성기 사용 예 (`--` 뒤): `seed=5 need=statue carts=1`, `seed=9 need=lure guards=2 parmin=14`, `seed=21 need=lure,statue guards=2 carts=1 parmin=16 parmax=30`.
+
+**알려진 문제 (2026-11-30):** `need=dry_timing`(늘 흠뻑 젖어 있으면 못 풂)으로 후보 3921개를 돌렸는데 0개였다. 지금 수치(자국 4·4·2·2·0턴)에서는 "말라 갈 때 지나가기"가 필수가 되는 방이 사실상 안 나온다. 4절 수치 조정이 필요하다.
 
 방 후보는 `tools/gen_octo_rooms.gd`(무작위 생성 + 솔버 필터)로 뽑고 사람이 다듬는다. 필터는 싼 것부터 돈다: 적 없는 방이 26수 안에 안 풀리면 버림(적은 방해만 하므로) → 물자국 없는 변형이 풀리면 버림 → 원래 방을 26수까지만 풀어 par 12~26 확인. 같은 시드면 같은 후보가 나온다.
 

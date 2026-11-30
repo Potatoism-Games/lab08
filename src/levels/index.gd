@@ -5,6 +5,9 @@ extends RefCounted
 const FILES := [
 	preload("res://src/levels/o1_tank.gd"),
 	preload("res://src/levels/o2_observe.gd"),
+	preload("res://src/levels/o3_cart.gd"),
+	preload("res://src/levels/o4_pair.gd"),
+	preload("res://src/levels/o5_center.gd"),
 ]
 
 # 미대 버전 방 (main 브랜치의 게임). 규칙 코드가 미대 규칙도 계속 지원하므로
