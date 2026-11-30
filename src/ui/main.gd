@@ -20,6 +20,7 @@ const HudBar = preload("res://src/ui/hud_bar.gd")
 const LevelThumb = preload("res://src/ui/level_thumb.gd")
 const Icons = preload("res://src/ui/icons.gd")
 const PixelFrame = preload("res://src/ui/pixel_frame.gd")
+const GestureHint = preload("res://src/ui/gesture_hint.gd")
 
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
@@ -57,6 +58,8 @@ var room_sub: Label
 var hud: HudBar
 var board: Board
 var swipe_hint: Label
+var gesture: GestureHint  # 손가락 조작 안내 (레벨의 "hint": "swipe" | "tap")
+var _hint_done := false   # 이 방에서 힌트가 가르치는 동작을 한 번 했는지
 var pad_box: GridContainer
 var undo_btn: InkButton
 var wait_btn: InkButton
@@ -187,6 +190,9 @@ func _apply_theme() -> void:
 	hud.font = f_regular
 	hud.font_bold = f_black
 	ov_art.pal = board.pal
+	if gesture:
+		gesture.pal = pal
+		gesture.queue_redraw()
 	for b in _all_ink_buttons(self):
 		_paint_button(b)
 	toast.add_theme_stylebox_override("normal", _pill(pal["shade"] if not pal["dark"] else pal["blue"]))
@@ -461,10 +467,16 @@ func _build_game() -> void:
 	board.sfx = sfx
 	_full(board)
 	board.swiped.connect(_act)
+	board.tapped.connect(func(): _act(Rules.WAIT))
 	stage.add_child(board)
+	gesture = GestureHint.new()
+	gesture.font = f_black
+	gesture.visible = false
+	_full(gesture)
+	stage.add_child(gesture)
 	_build_tip(stage)
 
-	swipe_hint = _label("판을 밀어서 이동 · 옆 칸을 눌러도 돼요", 12, f_bold)
+	swipe_hint = _label("밀어서 이동 · 톡 치면 대기", 12, f_bold)
 	swipe_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	swipe_hint.modulate.a = 0.5
 	column.add_child(swipe_hint)
@@ -486,7 +498,8 @@ func _build_game() -> void:
 			pad_box.add_child(_round(item[0], "", "paper", func(): _act(a), 16.0))
 	bar.add_child(pad_box)
 	undo_btn = _round("undo", "되돌리기", "paper", _undo, 27.0)
-	wait_btn = _round("wait", "대기", "blue", func(): _act(Rules.WAIT), 33.0)
+	# 대기는 판을 톡 치면 된다. 버튼은 작게 남겨 둔다 (마우스·찾는 사람용)
+	wait_btn = _round("wait", "대기", "paper", func(): _act(Rules.WAIT), 22.0)
 	throw_btn = _round("ink", "먹물", "primary", func(): _set_aim(not aiming), 27.0)
 	var restart_btn := _round("restart", "다시", "paper", _restart, 27.0)
 	bar.add_child(undo_btn)
@@ -847,6 +860,7 @@ func _load(i: int) -> void:
 	room_label.text = d["title"]
 	room_sub.text = "%s 구역 · 방 %d / %d" % [d["floor"], i + 1, levels.size()]
 	tip_text.text = d["tip"]
+	_hint_done = false
 	board.set_level(session.level, session.cur)
 	_show_tip()
 	_update_hud()
@@ -868,7 +882,9 @@ func _update_hud() -> void:
 	undo_btn.disabled = not session.can_undo()
 	pad_box.visible = show_pad
 	# 조작 안내는 첫 방, 첫 수 전까지만
-	swipe_hint.visible = not show_pad and session.index == 0 and s.moves == 0
+	var hint := String(session.def.get("hint", ""))
+	swipe_hint.visible = not show_pad and hint == "swipe" and s.moves == 0
+	_update_gesture()
 	undo_btn.queue_redraw()
 	throw_btn.queue_redraw()
 	if s.tubes <= 0 and aiming:
@@ -904,6 +920,9 @@ func _act(a: int) -> void:
 				_toast("집게를 멈춰야 열려요")
 		return
 	board.play(r)
+	var hint := String(session.def.get("hint", ""))
+	if (hint == "swipe" and a < 4) or (hint == "tap" and a == Rules.WAIT):
+		_hint_done = true
 	var n = r["next"]
 	var g_delay := 320 if not n.last_throw.is_empty() else 0
 	if n.status == "caught":
@@ -913,6 +932,25 @@ func _act(a: int) -> void:
 	elif n.status == "win":
 		_after(650, _show_win)
 	_update_hud()
+
+
+## 손가락 안내: 그 방에서 가르치는 동작(스와이프 힌트는 이동, 톡 힌트는 대기)을 한 번 하면 사라진다.
+## 스와이프 힌트는 되돌리기로 첫 수 전으로 돌아가면 다시 보인다.
+func _update_gesture() -> void:
+	if gesture == null:
+		return
+	var hint := String(session.def.get("hint", ""))
+	var s = session.cur
+	var on: bool = hint != "" and s != null and s.status == "play" and not aiming
+	if hint == "swipe":
+		on = on and s.moves == 0
+	else:
+		on = on and not _hint_done
+	gesture.pal = pal
+	if on:
+		gesture.show_hint(hint)
+	else:
+		gesture.hide_hint()
 
 
 func _after(ms: int, fn: Callable) -> void:
@@ -949,8 +987,9 @@ func _set_aim(on: bool) -> void:
 		throw_btn.set_meta("role", "blue" if aiming else "primary")
 		_paint_button(throw_btn)
 		throw_btn.set_text("방향은?" if aiming else _ink_label())
+	_update_gesture()
 	if aiming:
-		_toast("먹물을 뿜을 방향으로 밀거나 누르세요")
+		_toast("먹물을 뿜을 방향으로 밀거나 옆 칸을 누르세요")
 
 
 func _ink_label() -> String:

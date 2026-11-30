@@ -3,6 +3,7 @@
 extends Control
 
 signal swiped(dir: int)
+signal tapped  # 판을 짧게 한 번 톡: 대기 (먹물 조준 중엔 옆 칸이면 그쪽으로 뿜기)
 
 const Rules = preload("res://src/core/rules.gd")
 const Palette = preload("res://src/render/palette.gd")
@@ -323,7 +324,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-# ---------- 입력 (스와이프, 인접 칸 탭) ----------
+# ---------- 입력 (스와이프 = 이동, 탭 = 대기) ----------
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -337,12 +338,17 @@ func _gui_input(event: InputEvent) -> void:
 			_drag_from = null
 			if maxf(absf(d.x), absf(d.y)) >= SWIPE_MIN:
 				swiped.emit((1 if d.x > 0 else 3) if absf(d.x) > absf(d.y) else (2 if d.y > 0 else 0))
-			elif L and cur:
-				# 탭: 플레이어 상하좌우 칸을 누르면 그쪽으로
-				var cell := ((start - _origin) / S).floor()
-				var rel := Vector2i(cell) - Vector2i(cur.px, cur.py)
-				if absi(rel.x) + absi(rel.y) == 1:
-					swiped.emit(Rules.DX.find(rel.x) if rel.x != 0 else (0 if rel.y < 0 else 2))
+			else:
+				# 탭은 무조건 대기. 이동은 스와이프(PC는 방향키)만.
+				# 단, 먹물 조준 중에는 문어 옆 칸을 누르면 그쪽으로 뿜는다 (그 밖은 조준 취소)
+				if aiming and L and cur:
+					var cell := ((start - _origin) / S).floor()
+					var rel := Vector2i(cell) - Vector2i(cur.px, cur.py)
+					if absi(rel.x) + absi(rel.y) == 1:
+						swiped.emit(Rules.DX.find(rel.x) if rel.x != 0 else (0 if rel.y < 0 else 2))
+						accept_event()
+						return
+				tapped.emit()
 		accept_event()
 
 
