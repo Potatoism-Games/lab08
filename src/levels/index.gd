@@ -13,6 +13,12 @@ const FILES := [
 	preload("res://src/levels/o3_cart.gd"),
 	preload("res://src/levels/o3b_two.gd"),
 	preload("res://src/levels/o3c_lure2.gd"),
+	# 2구역 B2 화학 실험실: 감시 카메라 → 카메라 둘 → 먹물 → 카메라에 먹물 → 순찰에 먹물
+	preload("res://src/levels/o6a_camera.gd"),
+	preload("res://src/levels/o6b_cameras.gd"),
+	preload("res://src/levels/o6c_ink.gd"),
+	preload("res://src/levels/o6d_ink_cam.gd"),
+	preload("res://src/levels/o6e_ink_patrol.gd"),
 ]
 
 # 풀이가 길고 왔다 갔다가 많아 초반에 너무 어려운 방. 나중 구역의 도전 방 후보로 남겨 둔다.

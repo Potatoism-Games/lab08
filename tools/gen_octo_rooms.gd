@@ -6,7 +6,8 @@ extends SceneTree
 #     dry_timing  늘 흠뻑 젖어 있으면 못 풂 (말라 갈 때 지나가기 필수)
 #     statue      카트를 빼면 못 풂
 #     water       물 칸을 바닥으로 바꾸면 못 풂 (거의 항상 참이라 기본으로는 안 씀)
-#   guards: 연구원 수, carts: 카트 수
+#   guards: 연구원 수, carts: 카트 수, cams: 감시 카메라 수, ink: 먹물 수
+#     tube        먹물이 없으면 못 풂
 # 출력된 방은 사람이 보고 다듬은 뒤 levels_check 로 다시 검증한다.
 # 속도: 싼 검사부터 한다. 출구까지 걸어서 못 가는 방은 솔버 전에 버리고,
 # 적을 뺀 방(상태가 위치·수분뿐)이 par 상한 안에 안 풀리면 버린다. 그다음 need 변형, 마지막에 원래 방.
@@ -64,11 +65,11 @@ func shuffle(a: Array) -> void:
 		a[j] = t
 
 
-func make(n_guards: int, n_carts: int) -> Dictionary:
+func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 	var g := carve()
 	var fl := floors(g)
 	shuffle(fl)
-	if fl.size() < 12 + n_guards * 2 + n_carts:
+	if fl.size() < 12 + n_guards * 2 + n_carts + n_cams:
 		return {}
 	var s: Vector2i = fl[0]
 	var e: Vector2i = fl[1]
@@ -109,10 +110,19 @@ func make(n_guards: int, n_carts: int) -> Dictionary:
 		if path.size() == 1:
 			gd["facing"] = rng.randi() % 4
 		guards.append(gd)
+	for ci in n_cams:
+		# 감시 카메라: 제자리에서 매 턴 시계방향으로 돈다
+		var cp: Vector2i = fl[k]
+		k += 1
+		if g[cp.y][cp.x] != ".":
+			return {}
+		guards.append({"type": "guard", "x": cp.x, "y": cp.y, "facing": rng.randi() % 4})
 	var m: Array = []
 	for row in g:
 		m.append("".join(row))
 	var def := {"rules": "octopus", "map": m, "guards": guards}
+	if n_ink > 0:
+		def["tubes"] = n_ink
 	def.merge(EXTRA, true)
 	# 시작하자마자 시야 안이면 불공평하니 버린다
 	var L = Rules.parse_level(def)
@@ -158,6 +168,8 @@ static func variant(def: Dictionary, mech: String) -> Dictionary:
 			v["trailOverride"] = mx
 		"statue":
 			repl = "O"
+		"tube":  # 먹물 없이
+			v["tubes"] = 0
 		"water":
 			repl = "~"
 	if repl != "":
@@ -198,12 +210,14 @@ func _init() -> void:
 		EXTRA["trackSpeed"] = int(args["tspeed"])
 	var n_guards := int(args["guards"])
 	var n_carts := int(args["carts"])
+	var n_cams := int(args.get("cams", "0"))
+	var n_ink := int(args.get("ink", "0"))
 	var t_start := Time.get_ticks_msec()
 	var found := 0
 	var tried := 0
 	var stats := {"walk": 0, "free": 0, "need": 0, "solve": 0, "par": 0}
 	for it in int(args["iters"]):
-		var def := make(n_guards, n_carts)
+		var def := make(n_guards, n_carts, n_cams, n_ink)
 		if def.is_empty():
 			continue
 		tried += 1
@@ -239,8 +253,8 @@ func _init() -> void:
 			continue
 		# 참고 정보: 다른 메카닉도 필수인지
 		var also: PackedStringArray = []
-		for mech in ["lure", "dry_timing", "statue", "water"]:
-			if needs.has(mech) or (mech == "statue" and n_carts == 0):
+		for mech in ["lure", "dry_timing", "statue", "water", "tube"]:
+			if needs.has(mech) or (mech == "statue" and n_carts == 0) or (mech == "tube" and n_ink == 0):
 				continue
 			if not solve(variant(def, mech))["ok"]:
 				also.append(mech)

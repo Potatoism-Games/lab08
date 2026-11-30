@@ -1155,18 +1155,24 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		draw_circle(Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
 	_reset_xf()
 	# 물방울 점 줄: 발밑 칸 아래 끝
-	var gap := S * 0.14
-	var r := S * 0.055
-	var y := foot.y + S * 0.08
+	# 크게: 작은 폰에서도 한눈에 보이도록 (2026-11-30 사용자 요청)
+	var gap := S * 0.2
+	var r := S * 0.1
+	var y := foot.y + S * 0.17
 	var x0 := foot.x - gap * (mw - 1) / 2.0
-	var blink := 0.8 + 0.2 * sin(ts / 140.0) if low else 1.0
+	var blink := 0.75 + 0.25 * sin(ts / 140.0) if low else 1.0
+	# 받침: 어두운 알약 모양 띠 위에 점을 올려 바닥 무늬와 섞이지 않게
+	var half := gap * (mw - 1) / 2.0 + r + S * 0.04
+	var band := Rect2(Vector2(foot.x - half, y - r - S * 0.035), Vector2(half * 2.0, r * 2.0 + S * 0.07))
+	draw_rect(band, Color(0, 0, 0, 0.55))
+	draw_rect(band, Color(1, 1, 1, 0.25), false, 1.0)
 	for i in mw:
 		var c := Vector2(x0 + gap * i, y)
-		draw_circle(c, r + 1.5, Color(0, 0, 0, 0.45))
 		if i < w:
 			draw_circle(c, r, Color(pal["red"] if low else water_c, blink))
+			draw_circle(c + Vector2(-r * 0.3, -r * 0.3), r * 0.3, Color(1, 1, 1, 0.6 * blink))
 		else:
-			draw_circle(c, r * 0.55, Color(1, 1, 1, 0.18))
+			draw_arc(c, r * 0.75, 0, TAU, 16, Color(1, 1, 1, 0.35), 1.5, true)
 
 
 var _dry_cache := {}
