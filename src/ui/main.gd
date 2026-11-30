@@ -41,6 +41,15 @@ var wallet  # HintWallet: 힌트 토큰·광고·다이아 자리 (docs/octopus/
 var hint_panel: Control
 var hint_box: VBoxContainer
 var _hint_until := -1  # 1단계 힌트 표시를 지울 이동 수
+# 힌트 권하기: 오래 멈춰 있거나 같은 방에서 여러 번 실패하면 힌트 버튼을 흔든다
+const HINT_IDLE_SEC := 30.0
+const HINT_FAILS := 2
+const HINT_NUDGE_EVERY := 4.0
+var hint_btn: InkButton
+var _idle_t := 0.0
+var _room_fails := 0
+var _fails_room := -1
+var _nudge_t := 0.0
 var sfx: Node
 var pal: Dictionary
 var theme_mode := "auto"
@@ -470,7 +479,8 @@ func _build_game() -> void:
 	room_sub = _label("", 13, f_bold)
 	room_sub.modulate.a = 0.6
 	names.add_child(room_sub)
-	head.add_child(_round("hint", "", "paper", func(): _show_hint(), 20.0))
+	hint_btn = _round("hint", "", "paper", func(): _show_hint(), 20.0)
+	head.add_child(hint_btn)
 	head.add_child(_round("help", "", "paper", func(): _show_tip(), 20.0))
 	head.add_child(_round("menu", "", "paper", _show_menu, 20.0))
 
@@ -784,6 +794,30 @@ func _draw_ov_stars() -> void:
 
 # ---------- 힌트 ----------
 
+## 오래 멈춰 있거나(30초) 이 방에서 두 번 넘게 실패하면 힌트 버튼을 4초마다 흔든다
+func _hint_nudge(delta: float) -> void:
+	if hint_btn == null or session.cur == null:
+		return
+	var busy: bool = overlay.visible or menu.visible or (hint_panel and hint_panel.visible) or session.cur.status != "play"
+	if not busy:
+		_idle_t += delta
+	var want := not busy and (_idle_t >= HINT_IDLE_SEC or _room_fails >= HINT_FAILS)
+	if not want:
+		_nudge_t = 0.0
+		return
+	_nudge_t -= delta
+	if _nudge_t > 0.0:
+		return
+	_nudge_t = HINT_NUDGE_EVERY
+	hint_btn.pivot_offset = hint_btn.size / 2
+	var tw := create_tween()
+	for r in [0.35, -0.3, 0.22, -0.14, 0.0]:
+		tw.tween_property(hint_btn, "rotation", r, 0.07)
+	var sc := create_tween()
+	sc.tween_property(hint_btn, "scale", Vector2(1.2, 1.2), 0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	sc.tween_property(hint_btn, "scale", Vector2.ONE, 0.25)
+	sfx.play("tap", 2)
+
 func _build_hint_panel() -> void:
 	hint_panel = Control.new()
 	_full(hint_panel)
@@ -810,6 +844,8 @@ func _build_hint_panel() -> void:
 func _show_hint() -> void:
 	if session.cur == null or session.cur.status != "play" or overlay.visible:
 		return
+	_idle_t = 0.0
+	_room_fails = 0
 	for c in hint_box.get_children():
 		c.queue_free()
 	var t := _label("힌트", 24, f_black)
@@ -973,6 +1009,7 @@ func _process(delta: float) -> void:
 		ov_stars.queue_redraw()
 	if game_screen and game_screen.visible and guide_ov:
 		_update_guide()
+		_hint_nudge(delta)
 		if throw_btn.get_meta("pulse", false):
 			_pulse_t += delta
 			var p := absf(sin(_pulse_t * 4.0))
@@ -1032,6 +1069,10 @@ func _start(i: int) -> void:
 
 func _load(i: int) -> void:
 	_set_aim(false)
+	_idle_t = 0.0
+	if i != _fails_room:  # 다른 방으로 가면 실패 횟수를 새로 센다 (다시 하기는 이어서 셈)
+		_room_fails = 0
+		_fails_room = i
 	if board:
 		board.hint = {}
 	if hint_panel:
@@ -1131,9 +1172,12 @@ func _act(a: int) -> void:
 	sfx.set_turn(r, session.level.max_water)
 	board.play(r)
 	_acts.append(a)
+	_idle_t = 0.0
 	_feel_turn(r)
 	var n = r["next"]
 	var g_delay := 320 if not n.last_throw.is_empty() else 0
+	if n.status == "caught" or n.status == "dried":
+		_room_fails += 1
 	if n.status == "caught":
 		_after(650 + g_delay, _show_caught)
 	elif n.status == "dried":
