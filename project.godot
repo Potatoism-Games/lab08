@@ -1,10 +1,10 @@
-; Engine configuration file.
+﻿; Engine configuration file.
 
 config_version=5
 
 [application]
 
-config/name="미대 탈출"
+config/name="실험체 08"
 config/description="물감 발자국을 관리하며 미대 건물을 빠져나가는 턴제 잠입 퍼즐"
 run/main_scene="res://src/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
@@ -28,4 +28,5 @@ pointing/emulate_mouse_from_touch=true
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.85, 0.84, 0.81, 1)
