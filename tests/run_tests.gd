@@ -198,8 +198,16 @@ func test_boss() -> void:
 	s2.by = 1
 	s2.btx = 5
 	s2.bty = 1
-	var b = Rules.step(L, s2, 2, false)  # 아래(3,2)? 아니고 (2,2)는 바닥 → 수조는 (3,2)
+	var b = Rules.step(L, s2, 2, false)  # (2,2)는 바닥
 	check(b != null and b.broken.is_empty(), "보스: 바닥으로는 그냥 이동")
+	var s5 = Rules.create_state(L)
+	s5.px = 3
+	s5.py = 1
+	s5.bx = 5
+	s5.by = 3
+	s5.btx = 5
+	s5.bty = 3
+	check(Rules.step(L, s5, 2, false) == null, "보스: 집게가 옆에 없으면 수조가 안 깨짐")
 	var s3 = Rules.create_state(L)
 	s3.px = 3
 	s3.py = 1

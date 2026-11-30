@@ -251,6 +251,11 @@ static func tank_intact(L: Level, s: State, x: int, y: int) -> bool:
 	return tile_at(L, x, y) == TANK and not s.broken.has(Vector2i(x, y))
 
 
+## 집게가 (x, y) 칸의 바로 상하좌우에 있는가
+static func claw_next_to(s: State, x: int, y: int) -> bool:
+	return s.has_boss and s.bhp > 0 and absi(s.bx - x) + absi(s.by - y) == 1
+
+
 ## 물 칸인가: 원래 물 칸 + 깨진 수조 칸 + 깨진 수조 상하좌우의 바닥 (명세 9-B)
 static func is_water(L: Level, s: State, x: int, y: int) -> bool:
 	var t := tile_at(L, x, y)
@@ -485,6 +490,8 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			return null
 		if mt == "E" and s.has_boss and s.bhp > 0:
 			return null  # 보스가 남아 있으면 배수구가 잠겨 있다
+		if tank_intact(L, s, mx, my) and not claw_next_to(s, mx, my):
+			return null  # 수조는 집게가 바로 옆에 있을 때만 깨진다 (헛되이 깨서 막히는 일 방지)
 		if statue_at(s, mx, my) >= 0:
 			var qx := mx + DX[a]
 			var qy := my + DY[a]
@@ -546,11 +553,10 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		n.last_splash = splash
 		n.last_throw = {"from": Vector2i(n.px, n.py), "to": Vector2i(lx, ly), "hit": hit}
 	elif a < 4 and tank_intact(L, n, n.px + DX[a], n.py + DY[a]):
-		# 수조 깨기 (명세 9-B): 움직이지 않고 수조를 깬다. 집게가 바로 옆이면 합선
+		# 수조 깨기 (명세 9-B): 움직이지 않고 수조를 깬다. 집게가 바로 옆일 때만 가능하고 늘 합선
 		var tk := Vector2i(n.px + DX[a], n.py + DY[a])
 		n.broken.append(tk)
-		if n.has_boss and absi(n.bx - tk.x) + absi(n.by - tk.y) == 1:
-			n.bhp -= 1
+		n.bhp -= 1
 	elif a < 4:
 		var nx := n.px + DX[a]
 		var ny := n.py + DY[a]

@@ -894,6 +894,14 @@ func _act(a: int) -> void:
 		board.nudge()
 		if a >= 5:
 			_toast("거기로는 먹물을 못 뿜어요")
+		elif a < 4 and session.cur != null:
+			var c = session.cur
+			var tx: int = c.px + Rules.DX[a]
+			var ty: int = c.py + Rules.DY[a]
+			if Rules.tank_intact(session.level, c, tx, ty):
+				_toast("집게가 수조 옆에 있을 때 깨져요")
+			elif Rules.tile_at(session.level, tx, ty) == "E" and c.has_boss and c.bhp > 0:
+				_toast("집게를 멈춰야 열려요")
 		return
 	board.play(r)
 	var n = r["next"]
