@@ -77,8 +77,8 @@ func _draw() -> void:
 	var blue: Color = pal["blue"]
 	var gap := 8.0
 	if compact:
-		# 칩 하나: "시도 횟수  7". 최소 수(par)는 플레이 중에 보여 주지 않는다 (결과 창 별로만)
-		var t1 := "시도 횟수"
+		# 칩 하나: "이동  7" (대기·먹물도 한 수로 센다. 히트맨 GO의 MOVES, 캔디크러시 한국어판 "이동"과 같은 말). 최소 수(par)는 플레이 중에 보여 주지 않는다 (결과 창 별로만)
+		var t1 := "이동"
 		var t2 := str(moves)
 		var wc := font_bold.get_string_size(t1, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + font_bold.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 44
 		_chip(Rect2(0, 0, wc, h))

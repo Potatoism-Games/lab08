@@ -20,7 +20,7 @@ const HudBar = preload("res://src/ui/hud_bar.gd")
 const LevelThumb = preload("res://src/ui/level_thumb.gd")
 const Icons = preload("res://src/ui/icons.gd")
 const PixelFrame = preload("res://src/ui/pixel_frame.gd")
-const GestureHint = preload("res://src/ui/gesture_hint.gd")
+const GuideArrows = preload("res://src/ui/guide_arrows.gd")
 
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
@@ -58,8 +58,12 @@ var room_sub: Label
 var hud: HudBar
 var board: Board
 var swipe_hint: Label
-var gesture: GestureHint  # 손가락 조작 안내 (레벨의 "hint": "swipe" | "tap")
-var _hint_done := false   # 이 방에서 힌트가 가르치는 동작을 한 번 했는지
+var guide_ov: GuideArrows  # 다음 행동 안내 화살표 (레벨의 "guide": 풀이와 같은 행동 문자열)
+var _guide: Array[int] = []  # 이 방의 안내 행동 (Rules.parse_path, 먹물은 5~8)
+var _acts: Array[int] = []   # 이 방에서 실제로 한 행동 (되돌리기와 같이 줄어든다)
+var _guide_k := -1           # 지금 안내 중인 칸 번호 (바뀌면 화살표를 다시 띄운다)
+var _guide_override = null   # 개발용 --guide=… (레벨 값 대신)
+var _pulse_t := 0.0
 var pad_box: GridContainer
 var undo_btn: InkButton
 var wait_btn: InkButton
@@ -190,9 +194,6 @@ func _apply_theme() -> void:
 	hud.font = f_regular
 	hud.font_bold = f_black
 	ov_art.pal = board.pal
-	if gesture:
-		gesture.pal = pal
-		gesture.queue_redraw()
 	for b in _all_ink_buttons(self):
 		_paint_button(b)
 	toast.add_theme_stylebox_override("normal", _pill(pal["shade"] if not pal["dark"] else pal["blue"]))
@@ -469,11 +470,10 @@ func _build_game() -> void:
 	board.swiped.connect(_act)
 	board.tapped.connect(func(): _act(Rules.WAIT))
 	stage.add_child(board)
-	gesture = GestureHint.new()
-	gesture.font = f_black
-	gesture.visible = false
-	_full(gesture)
-	stage.add_child(gesture)
+	guide_ov = GuideArrows.new()
+	guide_ov.visible = false
+	_full(guide_ov)
+	stage.add_child(guide_ov)
 	_build_tip(stage)
 
 	swipe_hint = _label("밀어서 이동 · 톡 치면 대기", 12, f_bold)
@@ -803,7 +803,15 @@ func _layout() -> void:
 	rc.size = Vector2(w, _want_h)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if game_screen and game_screen.visible and guide_ov:
+		_update_guide()
+		if throw_btn.get_meta("pulse", false):
+			_pulse_t += delta
+			var p := absf(sin(_pulse_t * 4.0))
+			throw_btn.pivot_offset = throw_btn.size / 2
+			throw_btn.scale = Vector2.ONE * (1.0 + 0.12 * p)
+			throw_btn.modulate = Color(1.0 + 0.35 * p, 1.0 + 0.35 * p, 1.0 + 0.35 * p)
 	# 자동 줄바꿈 라벨 때문에 열이 커지면 다시 맞춘다
 	var want := Vector2(_want_w, _want_h)
 	if column and _want_h > 0 and not column.size.is_equal_approx(want):
@@ -860,7 +868,9 @@ func _load(i: int) -> void:
 	room_label.text = d["title"]
 	room_sub.text = "%s 구역 · 방 %d / %d" % [d["floor"], i + 1, levels.size()]
 	tip_text.text = d["tip"]
-	_hint_done = false
+	_guide = Rules.parse_path(String(_guide_override if _guide_override != null else d.get("guide", "")))
+	_acts.clear()
+	_guide_k = -1
 	board.set_level(session.level, session.cur)
 	_show_tip()
 	_update_hud()
@@ -882,9 +892,9 @@ func _update_hud() -> void:
 	undo_btn.disabled = not session.can_undo()
 	pad_box.visible = show_pad
 	# 조작 안내는 첫 방, 첫 수 전까지만
-	var hint := String(session.def.get("hint", ""))
-	swipe_hint.visible = not show_pad and hint == "swipe" and s.moves == 0
-	_update_gesture()
+	# 글 안내는 첫 방, 첫 수 전까지만 (나머지는 화살표가 보여 준다)
+	swipe_hint.visible = not show_pad and session.index == 0 and not _guide.is_empty() and _acts.is_empty()
+	_update_guide()
 	undo_btn.queue_redraw()
 	throw_btn.queue_redraw()
 	if s.tubes <= 0 and aiming:
@@ -920,9 +930,7 @@ func _act(a: int) -> void:
 				_toast("집게를 멈춰야 열려요")
 		return
 	board.play(r)
-	var hint := String(session.def.get("hint", ""))
-	if (hint == "swipe" and a < 4) or (hint == "tap" and a == Rules.WAIT):
-		_hint_done = true
+	_acts.append(a)
 	var n = r["next"]
 	var g_delay := 320 if not n.last_throw.is_empty() else 0
 	if n.status == "caught":
@@ -934,23 +942,44 @@ func _act(a: int) -> void:
 	_update_hud()
 
 
-## 손가락 안내: 그 방에서 가르치는 동작(스와이프 힌트는 이동, 톡 힌트는 대기)을 한 번 하면 사라진다.
-## 스와이프 힌트는 되돌리기로 첫 수 전으로 돌아가면 다시 보인다.
-func _update_gesture() -> void:
-	if gesture == null:
+## 다음 행동 안내. 지금까지 한 행동이 guide의 앞부분과 같을 때만 다음 칸을 보여 준다.
+## 다르게 움직이면 멈추고, 되돌리기로 갈림길에 돌아오면 다시 보인다. 끝까지 따라가면 사라진다.
+func _guide_next() -> int:
+	var k := _acts.size()
+	if _guide.is_empty() or k >= _guide.size() or session.cur == null or session.cur.status != "play":
+		return -1
+	for i in k:
+		if _acts[i] != _guide[i]:
+			return -1
+	return _guide[k]
+
+
+func _update_guide() -> void:
+	if guide_ov == null:
 		return
-	var hint := String(session.def.get("hint", ""))
+	var g := _guide_next()
+	if g < 0 or overlay.visible:
+		guide_ov.clear()
+		_guide_k = -1
+		_set_ink_pulse(false)
+		return
 	var s = session.cur
-	var on: bool = hint != "" and s != null and s.status == "play" and not aiming
-	if hint == "swipe":
-		on = on and s.moves == 0
-	else:
-		on = on and not _hint_done
-	gesture.pal = pal
-	if on:
-		gesture.show_hint(hint)
-	else:
-		gesture.hide_hint()
+	var r := board.board_rect()
+	var pos := r.position + (Vector2(s.px, s.py) + Vector2(0.5, 0.5)) * board.S
+	var k := _acts.size()
+	guide_ov.show_action(g, pos, board.S, aiming, k != _guide_k)
+	_guide_k = k
+	# 먹물 차례인데 아직 조준 전이면 먹물 버튼을 깜빡여 누르게 한다
+	_set_ink_pulse(g >= 5 and not aiming)
+
+
+func _set_ink_pulse(on: bool) -> void:
+	if throw_btn == null:
+		return
+	throw_btn.set_meta("pulse", on)
+	if not on:
+		throw_btn.scale = Vector2.ONE
+		throw_btn.modulate = Color.WHITE
 
 
 func _after(ms: int, fn: Callable) -> void:
@@ -967,6 +996,8 @@ func _undo() -> void:
 		_overlay_gen += 1
 		_replay_gen += 1
 		overlay.visible = false
+		if not _acts.is_empty():
+			_acts.pop_back()
 		_set_aim(false)
 		board.set_state(session.cur)
 		_update_hud()
@@ -987,7 +1018,7 @@ func _set_aim(on: bool) -> void:
 		throw_btn.set_meta("role", "blue" if aiming else "primary")
 		_paint_button(throw_btn)
 		throw_btn.set_text("방향은?" if aiming else _ink_label())
-	_update_gesture()
+	_update_guide()
 	if aiming:
 		_toast("먹물을 뿜을 방향으로 밀거나 옆 칸을 누르세요")
 
@@ -1075,7 +1106,7 @@ func _show_win() -> void:
 	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
 	ov_title.text = session.def["title"]
 	# 최소 수는 숫자로 알려 주지 않는다. 별을 다 못 받았을 때만 더 줄일 수 있다는 것만
-	ov_line.text = "시도 횟수 %d · 실험체 08의 탈출 기록" % s.moves
+	ov_line.text = "%d번 움직여 탈출 · 실험체 08의 기록" % s.moves
 	if st < 3:
 		ov_line.text += "
 더 적은 시도로 탈출하면 별 3개"
@@ -1200,7 +1231,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 # ---------- 개발용: 명령줄 ----------
-# godot --path . -- --level=4 --theme=dark --play=solution --rooms --menu --tip --pad --shot=out.png
+# godot --path . -- --level=4 --theme=dark --play=solution --guide=→→· --aim --rooms --menu --tip --pad --shot=out.png
 
 func _handle_cmdline() -> void:
 	var args := {}
@@ -1216,6 +1247,8 @@ func _handle_cmdline() -> void:
 	if args.has("pad"):
 		show_pad = true
 	_apply_theme()
+	if args.has("guide"):
+		_guide_override = args["guide"]
 	if args.has("level"):
 		_start(int(args["level"]) - 1)
 		if not args.has("tip"):
@@ -1225,6 +1258,8 @@ func _handle_cmdline() -> void:
 		for a in path:
 			_act(a)
 			await get_tree().create_timer(0.05).timeout
+	if args.has("aim") and game_screen.visible:
+		_set_aim(true)
 	if args.has("rooms"):
 		_show_rooms()
 	if args.has("menu"):
