@@ -987,6 +987,10 @@ func _show_caught() -> void:
 	ov_title.text = "감시 카메라에 찍혔다" if kind == "guard" else "연구원에게 들켰다"
 	var arr: Array = LINES.get(kind, LINES["aide"])
 	ov_line.text = arr[(s.moves + session.index) % arr.size()]
+	if s.caught_by == Rules.CAUGHT_BY_BOSS:
+		ov_stamp.text = "잡혔다!"
+		ov_title.text = "집게에 잡혔다"
+		ov_line.text = "빨간 칸이 다음에 내려칠 곳이에요."
 	ov_art.visible = false
 	ov_stars.visible = false
 	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)

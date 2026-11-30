@@ -236,6 +236,26 @@ func play(result: Dictionary) -> void:
 					_flash = 0.35
 					_burst(pc, pal["ink_soft"], 18, 120, S * 0.06, -60)
 					pop("말라 버렸다", pc - Vector2(0, S * 0.7), pal["red"], S * 0.5, 1200))
+			"boss_slam":
+				var sp2 := _center(e["pos"])
+				_later(180 + g_delay, func():
+					_sfx("push")
+					_shake = maxf(_shake, 5.0)
+					_burst(sp2 + Vector2(0, S * 0.2), pal["ink_soft"], 12, 180, S * 0.06, 400))
+			"tank_break":
+				var tb := _center(e["pos"])
+				var hit2: bool = e["hit"]
+				_later(100, func():
+					_sfx("splash")
+					_shake = maxf(_shake, 7.0)
+					_burst(tb, pal.get("water", pal["blue"]), 30, 320, S * 0.09)
+					pop("합선!" if hit2 else "와장창", tb - Vector2(0, S * 0.6), pal["yellow"] if hit2 else pal["blue"], S * 0.5, 1100))
+			"boss_down":
+				var bd := _center(e["pos"])
+				_later(500, func():
+					_sfx("win")
+					_flash = 0.3
+					pop("집게 정지! 배수구 열림", bd - Vector2(0, S * 0.8), pal["yellow"], S * 0.42, 1600))
 			"caught":
 				var cg: int = e["guard"]
 				_later(150 + g_delay, func():
@@ -579,6 +599,8 @@ func _draw() -> void:
 
 	if riso or octo:
 		_riso_actors(prev, e, prev_g, e_g, g_raw, raw, ts)
+	if cur.has_boss:
+		_draw_claw(prev_g, e_g, ts)
 
 	# 석고상
 	for i in cur.statues.size():
@@ -787,6 +809,53 @@ func _riso_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
 		_tex_bottom(_sprite("door"), c + Vector2(0, S * 0.5), S * 1.2, Color.WHITE)
 
 
+# ---------- 보스: 포획 로봇팔 ----------
+
+## 집게(위에 매달림)와 다음에 내려칠 칸(빨간 예고), 남은 체력
+func _draw_claw(prev_g, e_g: float, ts: float) -> void:
+	var red: Color = pal["red"]
+	if cur.bhp > 0:
+		# 예고 칸: 깜빡이는 빨간 테두리 + 가운데 X
+		var tp := Vector2(cur.btx * S, cur.bty * S)
+		var pulse := 0.55 + 0.45 * sin(ts / 160.0)
+		draw_rect(Rect2(tp, Vector2(S, S)), Color(red, 0.22 * pulse))
+		draw_rect(Rect2(tp + Vector2(2, 2), Vector2(S - 4, S - 4)), Color(red, 0.9), false, maxf(2.0, S * 0.06))
+		var q := S * 0.3
+		var cc := tp + Vector2(S / 2, S / 2)
+		draw_line(cc - Vector2(q, q) * 0.6, cc + Vector2(q, q) * 0.6, Color(red, 0.9), maxf(2.0, S * 0.05))
+		draw_line(cc + Vector2(-q, q) * 0.6, cc + Vector2(q, -q) * 0.6, Color(red, 0.9), maxf(2.0, S * 0.05))
+	var bp := Vector2(cur.bx, cur.by)
+	if prev_g != null and prev_g.has_boss:
+		bp = Vector2(prev_g.bx, prev_g.by).lerp(bp, e_g)
+	var c := bp * S + Vector2(S / 2, S * 0.18)
+	var metal := Color("#8a9499")
+	var dark := Color("#3b4448")
+	# 케이블: 판 위쪽 끝에서 집게까지
+	draw_line(Vector2(c.x, -S * 0.3), c + Vector2(0, -S * 0.2), dark, maxf(2.0, S * 0.06))
+	if cur.bhp <= 0:
+		metal = Color("#5c6366")
+	# 몸통 + 집게 두 갈래
+	draw_rect(Rect2(c + Vector2(-S * 0.22, -S * 0.22), Vector2(S * 0.44, S * 0.26)), dark)
+	draw_rect(Rect2(c + Vector2(-S * 0.19, -S * 0.19), Vector2(S * 0.38, S * 0.2)), metal)
+	draw_circle(c + Vector2(0, -S * 0.09), S * 0.05, red if cur.bhp > 0 else dark)
+	for sgn in [-1.0, 1.0]:
+		var a := c + Vector2(sgn * S * 0.16, S * 0.04)
+		var b := c + Vector2(sgn * S * 0.24, S * 0.26)
+		var tip := c + Vector2(sgn * S * 0.1, S * 0.38)
+		draw_line(a, b, dark, maxf(3.0, S * 0.09))
+		draw_line(b, tip, dark, maxf(3.0, S * 0.09))
+		draw_line(a, b, metal, maxf(1.5, S * 0.05))
+		draw_line(b, tip, metal, maxf(1.5, S * 0.05))
+	# 체력: 집게 위 빨간 칸
+	var hp_max := int(L.def["boss"].get("hp", 3))
+	for i in hp_max:
+		var hx := c.x - (hp_max - 1) * S * 0.09 + i * S * 0.18
+		var r := Rect2(Vector2(hx - S * 0.07, c.y - S * 0.42), Vector2(S * 0.14, S * 0.1))
+		draw_rect(r, Color(0, 0, 0, 0.6))
+		if i < cur.bhp:
+			draw_rect(r.grow(-1.5), red)
+
+
 # ---------- 문어 버전 픽셀 스타일 ----------
 # 바닥·벽은 픽셀 단위로 직접 그리고, 인물·소품은 assets/sprites/octo/ 스프라이트를 쓴다.
 
@@ -819,11 +888,19 @@ func _octo_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
 	if Rules.tile_at(L, x, y - 1) == "#":
 		_px_rect(p0, 0, 0, 16, 3, Color(0, 0, 0, 0.18))  # 위쪽 벽 그림자
 	var c := p0 + Vector2(S / 2, S / 2)
-	if t == Rules.WATER:
+	if t == Rules.WATER or (cur != null and t != "#" and Rules.is_water(L, cur, x, y)):
 		var bob := 1.0 + sin(ts / 600.0 + x + y) * 0.03
 		_tex_c(_sprite("octo/puddle"), c, S * 0.96 * bob, Color.WHITE)
+	elif t == Rules.TANK:
+		# 안 깨진 유리 수조 (보스 방). 깨지면 위에서 물 칸으로 그린다
+		_tex_bottom(_sprite("octo/tank"), c + Vector2(0, S * 0.48), S * 1.05, Color.WHITE)
 	elif t == "E":
 		_tex_c(_sprite("octo/drain"), c, S * 0.92, Color.WHITE)
+		if cur != null and cur.has_boss and cur.bhp > 0:
+			# 잠긴 배수구: 빨간 띠 두 줄
+			var lc: Color = pal["red"]
+			draw_line(p0 + Vector2(S * 0.2, S * 0.2), p0 + Vector2(S * 0.8, S * 0.8), lc, maxf(2.0, S * 0.08))
+			draw_line(p0 + Vector2(S * 0.8, S * 0.2), p0 + Vector2(S * 0.2, S * 0.8), lc, maxf(2.0, S * 0.08))
 
 
 ## 문어 규칙의 수조·물웅덩이 칸: 파란 물 + 물결 두 줄

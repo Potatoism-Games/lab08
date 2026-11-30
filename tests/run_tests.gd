@@ -32,6 +32,7 @@ func play(L, actions: Array):
 func _init() -> void:
 	test_rules()
 	test_octopus()
+	test_boss()
 	test_events()
 	test_levels()
 	print("")
@@ -169,6 +170,58 @@ func test_octopus() -> void:
 	check(Events.has(ev, "stamp") and Events.has(ev, "water_low"), "문어 이벤트: 자국 + 수분 경고")
 	var m = Rules.step(L, n, 1, true)
 	check(Events.has(Events.diff(L, n, m), "refill"), "문어 이벤트: 수분 회복")
+
+
+# 보스: 포획 로봇팔 (docs/octopus/02-RULES-SPEC.md 9-B)
+func test_boss() -> void:
+	var base := {"rules": "octopus", "guards": [], "boss": {"x": 1, "y": 1, "hp": 1}, "map": [
+		"#######",
+		"#.....#",
+		"#..T..#",
+		"#S....#",
+		"#~...E#",
+		"#######"]}
+	var L = Rules.parse_level(base)
+	var s = Rules.create_state(L)
+	check(s.has_boss and s.btx == 1 and s.bty == 3, "보스: 자국이 없으면 문어 칸을 노림")
+	var w = Rules.step(L, s, Rules.WAIT, false)
+	check(w.status == "caught" and w.caught_by == Rules.CAUGHT_BY_BOSS, "보스: 노린 칸에서 대기하면 잡힘")
+	# 물자국이 있으면 그쪽을 노린다 (문어가 (2,3)으로 가며 자국을 남김)
+	var m = Rules.step(L, s, 1, false)
+	check(m.status == "play" and m.bx == 1 and m.by == 3, "보스: 예고 칸을 내려침")
+	check(m.btx == 2 and m.bty == 3, "보스: 가장 신선한 자국을 노림 (got %d,%d)" % [m.btx, m.bty])
+	# 수조 깨기: 집게가 옆에 있으면 체력 -1, 수조와 주변이 물 칸
+	var s2 = Rules.create_state(L)
+	s2.px = 2
+	s2.py = 1
+	s2.bx = 3
+	s2.by = 1
+	s2.btx = 5
+	s2.bty = 1
+	var b = Rules.step(L, s2, 2, false)  # 아래(3,2)? 아니고 (2,2)는 바닥 → 수조는 (3,2)
+	check(b != null and b.broken.is_empty(), "보스: 바닥으로는 그냥 이동")
+	var s3 = Rules.create_state(L)
+	s3.px = 3
+	s3.py = 1
+	s3.bx = 2
+	s3.by = 2
+	s3.btx = 5
+	s3.bty = 3
+	var k = Rules.step(L, s3, 2, false)  # 아래가 수조 (3,2)
+	check(k != null and k.px == 3 and k.py == 1 and k.broken.size() == 1, "보스: 수조 쪽으로 움직이면 제자리에서 깸")
+	check(k.bhp == 0, "보스: 집게가 수조 옆이면 합선 (hp %d)" % k.bhp)
+	check(Rules.is_water(L, k, 3, 2) and Rules.is_water(L, k, 3, 1) and Rules.is_water(L, k, 4, 2), "보스: 깨진 수조와 주변이 물 칸")
+	check(k.water == L.max_water, "보스: 물 칸이 된 자리에서 수분 회복")
+	# 배수구 잠금
+	var s4 = Rules.create_state(L)
+	s4.px = 4
+	s4.py = 4
+	s4.btx = 1
+	s4.bty = 1
+	check(Rules.step(L, s4, 1, false) == null, "보스: 체력이 남으면 배수구 잠김")
+	s4.bhp = 0
+	var e = Rules.step(L, s4, 1, false)
+	check(e != null and e.status == "win", "보스: 쓰러뜨리면 배수구로 탈출")
 
 
 func test_events() -> void:

@@ -12,6 +12,8 @@ const POOLS := "YRB"
 const WATER := "~"
 const DEFAULT_MAX_WATER := 6
 const INK_DRY := 8
+const TANK := "T"  # 보스 방의 유리 수조 (명세 9-B)
+const CAUGHT_BY_BOSS := -2
 
 # 행동 번호: 0~3 이동, 4 대기, 5~8 튜브 던지기 (a - 5 = 방향)
 const WAIT := 4
@@ -96,6 +98,15 @@ class State:
 	var caught_by := -1
 	var last_throw := {}
 	var last_splash: Array = []
+	# 보스: 포획 로봇팔 (명세 9-B). has_boss 가 false 면 나머지는 의미 없음
+	var has_boss := false
+	var bx := 0  # 집게가 지금 있는 칸
+	var by := 0
+	var btx := 0  # 다음에 내려칠 칸
+	var bty := 0
+	var bhp := 0
+	var blast := -1  # 마지막으로 노린 물자국의 t
+	var broken: Array[Vector2i] = []  # 깨진 수조
 
 	func clone():
 		var n := State.new()
@@ -114,6 +125,14 @@ class State:
 		n.art = art
 		n.status = status
 		n.moves = moves
+		n.has_boss = has_boss
+		n.bx = bx
+		n.by = by
+		n.btx = btx
+		n.bty = bty
+		n.bhp = bhp
+		n.blast = blast
+		n.broken = broken.duplicate()
 		return n
 
 
@@ -202,6 +221,13 @@ static func create_state(L: Level) -> State:
 	s.statues = L.statues.duplicate()
 	s.art = [{"x": L.start.x, "y": L.start.y, "c": "", "t": -1, "d": 0}]
 	s.tubes = int(L.def.get("tubes", 0))
+	if L.def.has("boss"):
+		var bd: Dictionary = L.def["boss"]
+		s.has_boss = true
+		s.bx = int(bd["x"])
+		s.by = int(bd["y"])
+		s.bhp = int(bd.get("hp", 3))
+		_boss_pick(s)
 	return s
 
 
@@ -218,6 +244,50 @@ static func tile_at(L: Level, x: int, y: int) -> String:
 	if x < 0 or y < 0 or x >= L.w or y >= L.h:
 		return "#"
 	return L.rows[y][x]
+
+
+## 안 깨진 유리 수조 칸인가 (벽처럼 막고 시야도 가림)
+static func tank_intact(L: Level, s: State, x: int, y: int) -> bool:
+	return tile_at(L, x, y) == TANK and not s.broken.has(Vector2i(x, y))
+
+
+## 물 칸인가: 원래 물 칸 + 깨진 수조 칸 + 깨진 수조 상하좌우의 바닥 (명세 9-B)
+static func is_water(L: Level, s: State, x: int, y: int) -> bool:
+	var t := tile_at(L, x, y)
+	if t == WATER:
+		return true
+	if s.broken.is_empty():
+		return false
+	if t == TANK:
+		return s.broken.has(Vector2i(x, y))
+	if t != ".":
+		return false
+	for b in s.broken:
+		if absi(b.x - x) + absi(b.y - y) == 1:
+			return true
+	return false
+
+
+## 집게의 다음 목표: 문어 칸을 뺀 가장 신선한 젖은 자국 (t > blast), 없으면 문어 칸
+static func _boss_pick(s: State) -> void:
+	var best_t := -1
+	var best := Vector2i(-1, -1)
+	for c in s.paint:
+		var p: Paint = s.paint[c]
+		if s.turn >= p.d or p.t <= s.blast:
+			continue
+		if c.x == s.px and c.y == s.py:
+			continue  # 문어가 서 있는 칸의 자국은 빼고 (뒤에 남긴 자국을 노림)
+		if p.t > best_t or (p.t == best_t and (c.y < best.y or (c.y == best.y and c.x < best.x))):
+			best_t = p.t
+			best = c
+	if best_t >= 0:
+		s.btx = best.x
+		s.bty = best.y
+		s.blast = best_t
+	else:
+		s.btx = s.px
+		s.bty = s.py
 
 
 static func statue_at(s: State, x: int, y: int) -> int:
@@ -259,7 +329,7 @@ static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
 	for i in r:
 		x += DX[g.facing]
 		y += DY[g.facing]
-		if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0:
+		if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0 or tank_intact(L, s, x, y):
 			break
 		out.append(Vector2i(x, y))
 	return out
@@ -286,7 +356,7 @@ static func seen_by(L: Level, s: State) -> int:
 		for k in vision_range(g, L):
 			x += dx
 			y += dy
-			if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0:
+			if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0 or tank_intact(L, s, x, y):
 				break
 			if x == s.px and y == s.py:
 				return i
@@ -294,7 +364,7 @@ static func seen_by(L: Level, s: State) -> int:
 
 
 static func passable_for_guard(L: Level, s: State, x: int, y: int, gi: int) -> bool:
-	if tile_at(L, x, y) == "#":
+	if tile_at(L, x, y) == "#" or tank_intact(L, s, x, y):
 		return false
 	if statue_at(s, x, y) >= 0:
 		return false
@@ -410,8 +480,11 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 	if a < 4:
 		var mx := s.px + DX[a]
 		var my := s.py + DY[a]
-		if tile_at(L, mx, my) == "#":
+		var mt := tile_at(L, mx, my)
+		if mt == "#":
 			return null
+		if mt == "E" and s.has_boss and s.bhp > 0:
+			return null  # 보스가 남아 있으면 배수구가 잠겨 있다
 		if statue_at(s, mx, my) >= 0:
 			var qx := mx + DX[a]
 			var qy := my + DY[a]
@@ -430,7 +503,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		for i in 3:
 			var tx := lx + DX[d]
 			var ty := ly + DY[d]
-			if tile_at(L, tx, ty) == "#" or statue_at(n, tx, ty) >= 0:
+			if tile_at(L, tx, ty) == "#" or statue_at(n, tx, ty) >= 0 or tank_intact(L, n, tx, ty):
 				break
 			lx = tx
 			ly = ty
@@ -447,7 +520,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			var sx := lx + DX[k]
 			var sy := ly + DY[k]
 			var st := tile_at(L, sx, sy)
-			if st == "#" or "YRBW~".contains(st) or statue_at(n, sx, sy) >= 0:
+			if st == "#" or "YRBW~".contains(st) or statue_at(n, sx, sy) >= 0 or tank_intact(L, n, sx, sy) or is_water(L, n, sx, sy):
 				continue
 			if sx == n.px and sy == n.py:
 				continue
@@ -472,6 +545,12 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			splash.append(Vector2i(tt[0], tt[1]))
 		n.last_splash = splash
 		n.last_throw = {"from": Vector2i(n.px, n.py), "to": Vector2i(lx, ly), "hit": hit}
+	elif a < 4 and tank_intact(L, n, n.px + DX[a], n.py + DY[a]):
+		# 수조 깨기 (명세 9-B): 움직이지 않고 수조를 깬다. 집게가 바로 옆이면 합선
+		var tk := Vector2i(n.px + DX[a], n.py + DY[a])
+		n.broken.append(tk)
+		if n.has_boss and absi(n.bx - tk.x) + absi(n.by - tk.y) == 1:
+			n.bhp -= 1
 	elif a < 4:
 		var nx := n.px + DX[a]
 		var ny := n.py + DY[a]
@@ -501,7 +580,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 					var sy := ny + DY[k]
 					if tile_at(L, sx, sy) == "." and statue_at(n, sx, sy) < 0:
 						n.paint[Vector2i(sx, sy)] = Paint.new(WATER, n.turn, n.turn + L.splash)
-			if t == "." and dur > 0:
+			if t == "." and dur > 0 and not is_water(L, n, nx, ny):
 				n.paint[Vector2i(nx, ny)] = Paint.new(WATER, n.turn, n.turn + dur)
 				if keep_art:
 					n.art = n.art + [{"x": nx, "y": ny, "c": WATER, "t": n.turn, "d": a}]
@@ -521,7 +600,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 	n.moves += 1
 	if L.octo:
 		# 수분 갱신 (명세 4-2)
-		if tile_at(L, n.px, n.py) == WATER:
+		if is_water(L, n, n.px, n.py):
 			n.water = L.max_water
 		else:
 			n.water -= 1
@@ -545,6 +624,15 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			_aide_act(L, n, g, i)
 		else:
 			g.facing = (g.facing + 1) % 4
+	if n.has_boss and n.bhp > 0:
+		# 집게: 예고한 칸을 내려치고 다음 목표를 고른다 (명세 9-B)
+		n.bx = n.btx
+		n.by = n.bty
+		if n.px == n.bx and n.py == n.by:
+			n.status = "caught"
+			n.caught_by = CAUGHT_BY_BOSS
+			return n
+		_boss_pick(n)
 	n.turn += 1
 	who = seen_by(L, n)
 	if who >= 0:
@@ -577,6 +665,14 @@ static func state_key(s: State) -> PackedInt32Array:
 				g.tx if appr else -1, g.ty if appr else -1, g.blind])
 		else:
 			k.append_array([0, g.x, g.y, g.facing, g.blind])
+	if s.has_boss:
+		k.append_array([7, s.bx, s.by, s.btx, s.bty, s.bhp, s.blast - s.turn if s.blast >= 0 else _NO_LAST])
+		var bk := PackedInt32Array()
+		for b in s.broken:
+			bk.append((b.x << 8) | b.y)
+		bk.sort()
+		k.append_array(bk)
+		k.append(-7)
 	var wet := PackedInt32Array()
 	for c in s.paint:
 		var p: Paint = s.paint[c]

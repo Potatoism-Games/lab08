@@ -19,6 +19,9 @@ const FILES := [
 	preload("res://src/levels/o6c_ink.gd"),
 	preload("res://src/levels/o6d_ink_cam.gd"),
 	preload("res://src/levels/o6e_ink_patrol.gd"),
+	# 2구역 보스: 연습(수조 하나) → 포획 로봇팔 (명세 9-B)
+	preload("res://src/levels/o7a_claw.gd"),
+	preload("res://src/levels/o7b_boss.gd"),
 ]
 
 # 풀이가 길고 왔다 갔다가 많아 초반에 너무 어려운 방. 나중 구역의 도전 방 후보로 남겨 둔다.

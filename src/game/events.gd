@@ -51,6 +51,16 @@ static func diff(L, prev, next) -> Array:
 			ev.append({"type": "refill", "pos": Vector2i(next.px, next.py)})
 		elif next.water <= 2 and prev.water > 2 and next.water > 0:
 			ev.append({"type": "water_low", "water": next.water})
+	if next.has_boss:
+		for b in next.broken:
+			if not prev.broken.has(b):
+				ev.append({"type": "tank_break", "pos": b, "hit": next.bhp < prev.bhp})
+		if next.bhp < prev.bhp:
+			ev.append({"type": "boss_hit", "pos": Vector2i(next.bx, next.by), "hp": next.bhp})
+			if next.bhp == 0:
+				ev.append({"type": "boss_down", "pos": Vector2i(next.bx, next.by)})
+		elif prev.bhp > 0 and (next.bx != prev.bx or next.by != prev.by or next.status == "caught"):
+			ev.append({"type": "boss_slam", "pos": Vector2i(next.bx, next.by)})
 	if next.status == "caught":
 		ev.append({"type": "caught", "guard": next.caught_by})
 	elif next.status == "dried":
