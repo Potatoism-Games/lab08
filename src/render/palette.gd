@@ -96,11 +96,60 @@ const RISO_DARK := {
 }
 
 
+# 문어 버전 픽셀 스타일 (docs/octopus/art-concepts/f-pixel-evening-*.png 기준):
+# 따뜻한 베이지 회색 타일, 청록 벽, 노란 조명, 청록 물. 다크는 같은 방의 더 늦은 밤.
+const OCTO_LIGHT := {
+	"bg": Color("#2a3438"),
+	"card": Color("#e9e0cf"),
+	"paper": Color("#cfc3ab"),
+	"ink": Color("#1f2a2e"),
+	"ink_soft": Color("#5d6b6c"),
+	"line": Color(31 / 255.0, 42 / 255.0, 46 / 255.0, 0.22),
+	"wall": Color("#3f6b6a"),
+	"wall_top": Color("#5f9290"),
+	"wall_dark": Color("#24403f"),
+	"floor_a": Color("#c9bc9f"),
+	"floor_b": Color("#bfb193"),
+	"grout": Color("#9c8f74"),
+	"blue": Color("#2fa8c9"),
+	"water": Color("#45c3e0"),
+	"red": Color("#e0453b"),
+	"yellow": Color("#f2c14e"),
+	"exit": Color("#3f6b6a"),
+	"sight_px": Color(242 / 255.0, 193 / 255.0, 78 / 255.0, 0.55),
+	"sight": Color(242 / 255.0, 193 / 255.0, 78 / 255.0, 0.55),
+}
+
+const OCTO_DARK := {
+	"bg": Color("#12191c"),
+	"card": Color("#2a3236"),
+	"paper": Color("#3a4246"),
+	"ink": Color("#e8e4da"),
+	"ink_soft": Color("#9aa6a8"),
+	"line": Color(1, 1, 1, 0.1),
+	"wall": Color("#24403f"),
+	"wall_top": Color("#3a6463"),
+	"wall_dark": Color("#132423"),
+	"floor_a": Color("#6f6858"),
+	"floor_b": Color("#655e4f"),
+	"grout": Color("#4c4639"),
+	"blue": Color("#3cc4e6"),
+	"water": Color("#5ad6f2"),
+	"red": Color("#ff5a54"),
+	"yellow": Color("#ffd166"),
+	"exit": Color("#3a6463"),
+	"sight_px": Color(1.0, 209 / 255.0, 102 / 255.0, 0.5),
+	"sight": Color(1.0, 209 / 255.0, 102 / 255.0, 0.5),
+}
+
+
 static func make(dark: bool, style := "sketch") -> Dictionary:
 	var p := COMMON.duplicate()
 	p.merge(DARK if dark else LIGHT)
 	if style == "riso":
 		p.merge(RISO_DARK if dark else RISO_LIGHT, true)
+	elif style == "octo":
+		p.merge(OCTO_DARK if dark else OCTO_LIGHT, true)
 	p["dark"] = dark
 	p["style"] = style
 	return p

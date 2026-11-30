@@ -64,7 +64,7 @@ func set_state(state) -> void:
 func set_style(s: String) -> void:
 	style = s
 	_layout()
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if s == "pixel" else CanvasItem.TEXTURE_FILTER_LINEAR
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if s == "pixel" or s == "octo" else CanvasItem.TEXTURE_FILTER_LINEAR
 	queue_redraw()
 
 
@@ -84,7 +84,7 @@ func clear_fx() -> void:
 func _layout() -> void:
 	if L == null:
 		return
-	var pad := 32.0 if style == "riso" else 0.0  # 리소: 종이 여백과 맞춤표 자리
+	var pad := 32.0 if style == "riso" else (20.0 if style == "octo" else 0.0)  # 리소: 종이 여백과 맞춤표 자리
 	S = floorf(minf(minf((size.x - pad) / L.w, (size.y - pad) / L.h), 64.0))
 	S = maxf(S, 8.0)
 	_origin = ((size - Vector2(L.w, L.h) * S) / 2.0).floor()
@@ -404,6 +404,7 @@ func _draw() -> void:
 	_reset_xf()
 	var pixel := style == "pixel"
 	var riso := style == "riso"
+	var octo := style == "octo"  # 문어 버전 픽셀 (스프라이트 + 절차 타일)
 	var ink: Color = pal["ink"]
 	var paper: Color = pal["paper"]
 
@@ -425,6 +426,8 @@ func _draw() -> void:
 	# 종이 그림자 (판 뒤)
 	if riso:
 		_riso_sheet()
+	elif octo:
+		_octo_sheet()
 	elif not pixel:
 		draw_rect(Rect2(Vector2(-6, -6), Vector2(L.w * S + 12, L.h * S + 12)), pal["card"])
 
@@ -435,6 +438,9 @@ func _draw() -> void:
 			var p0 := Vector2(x * S, y * S)
 			if riso:
 				_riso_tile(x, y, t, p0, ts)
+				continue
+			if octo:
+				_octo_tile(x, y, t, p0, ts)
 				continue
 			if pixel:
 				if t == "#":
@@ -501,7 +507,10 @@ func _draw() -> void:
 		if a.get("small", false):
 			sc *= 0.65
 		var col := paint_col(a["c"])
-		if pixel:
+		if octo:
+			var spr := "octo/ink" if a["c"] == "K" else ("octo/trail_big" if frac > 0.5 else "octo/trail_small")
+			_tex_c(_sprite(spr), c, S * 0.8 * sc, Color(1, 1, 1, al))
+		elif pixel:
 			var sz := S * sc
 			var tex: Texture2D = _px.splat_tex() if splat else _px.foot_tex(a["d"])
 			_tex(tex, c - Vector2(sz, sz) / 2.0, sz, Color(col, al))
@@ -518,7 +527,7 @@ func _draw() -> void:
 		else:
 			_foot(c, a["d"], col, al, sc)
 		if wet:
-			if not pixel and not riso:
+			if not pixel and not riso and not octo:
 				var sh := 0.35 + 0.3 * sin(ts / 260.0 + a["x"] * 2 + a["y"])
 				_ellipse(c + Vector2(-S * 0.12, -S * 0.12), S * 0.07, S * 0.035, Color(1, 1, 1, sh), -0.6)
 			_text(str(p.d - cur.turn), Vector2(k.x * S + S - 4, k.y * S + S - 5 - S * 0.08), S * 0.22, ink, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -527,7 +536,7 @@ func _draw() -> void:
 	var v_alpha := g_raw if prev_g != null else 1.0
 	for g in cur.guards:
 		for v in Rules.vision_tiles(L, cur, g):
-			if pixel:
+			if pixel or octo:
 				var q := S / 8.0
 				var col: Color = pal["sight_px"]
 				col.a *= v_alpha
@@ -567,7 +576,7 @@ func _draw() -> void:
 			draw_dashed_line(r.end, r.position + Vector2(0, r.size.y), red, 2.0, 4.0)
 			draw_dashed_line(r.position + Vector2(0, r.size.y), r.position, red, 2.0, 4.0)
 
-	if riso:
+	if riso or octo:
 		_riso_actors(prev, e, prev_g, e_g, g_raw, raw, ts)
 
 	# 석고상
@@ -579,7 +588,7 @@ func _draw() -> void:
 		if pixel:
 			_tex(_px.statue_tex(), c - Vector2(S, S) / 2, S)
 			continue
-		if riso:
+		if riso or octo:
 			continue
 		_ellipse(c + Vector2(0, S * 0.37), S * 0.3, S * 0.07, Color(0, 0, 0, 0.12))
 		var base := PackedVector2Array([c + Vector2(-S * 0.28, S * 0.36), c + Vector2(S * 0.28, S * 0.36), c + Vector2(S * 0.18, S * 0.08), c + Vector2(-S * 0.18, S * 0.08)])
@@ -592,7 +601,7 @@ func _draw() -> void:
 
 	# 적
 	for i in cur.guards.size():
-		if riso:
+		if riso or octo:
 			break
 		var g = cur.guards[i]
 		var gp := Vector2(g.x, g.y)
@@ -656,7 +665,7 @@ func _draw() -> void:
 		var top := Vector2(bx - S / 2, roundf((by - phop) / q) * q - S / 2)
 		_tex(_px.player_tex(), top, S)
 		_tex(_px.shoe_tex(), top, S, paint_col(cur.color) if cur.color != "" else Color("#f4f1ea"))
-	elif riso:
+	elif riso or octo:
 		pass
 	else:
 		var r := S * 0.3
@@ -689,7 +698,7 @@ func _draw() -> void:
 	# 파티클
 	for p in _particles:
 		var col := Color(p["col"], clampf(1.0 - p["life"] / p["max"], 0.0, 1.0))
-		if pixel:
+		if pixel or octo:
 			var q := S / 16.0
 			var sz := maxf(q, roundf(p["r"] * 1.6 / q) * q)
 			draw_rect(Rect2((p["p"] / q).round() * q, Vector2(sz, sz)), col)
@@ -775,6 +784,45 @@ func _riso_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
 	elif t == "E":
 		draw_rect(Rect2(p0 + Vector2(S * 0.12, S * 0.55), Vector2(S * 0.76, S * 0.45)), Color(pal["yellow"], 0.35))
 		_tex_bottom(_sprite("door"), c + Vector2(0, S * 0.5), S * 1.2, Color.WHITE)
+
+
+# ---------- 문어 버전 픽셀 스타일 ----------
+# 바닥·벽은 픽셀 단위로 직접 그리고, 인물·소품은 assets/sprites/octo/ 스프라이트를 쓴다.
+
+func _octo_sheet() -> void:
+	var m := 8.0
+	draw_rect(Rect2(Vector2(-m, -m), Vector2(L.w * S + m * 2, L.h * S + m * 2)), pal["wall_dark"])
+
+
+func _px_rect(p0: Vector2, x: int, y: int, w: int, h: int, col: Color) -> void:
+	var q := S / 16.0
+	draw_rect(Rect2(p0 + Vector2(x * q, y * q), Vector2(w * q, h * q)).abs(), col)
+
+
+func _octo_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
+	if t == "#":
+		var below_floor := Rules.tile_at(L, x, y + 1) != "#"
+		draw_rect(Rect2(p0, Vector2(S, S)), pal["wall"])
+		_px_rect(p0, 0, 0, 16, 2, pal["wall_top"])
+		_px_rect(p0, 0, 15, 16, 1, pal["wall_dark"])
+		if (x * 7 + y * 3) % 4 == 0:
+			_px_rect(p0, 3, 6, 4, 3, pal["wall_dark"])  # 패널 볼트·환기구 느낌
+		if below_floor:
+			_px_rect(p0, 0, 12, 16, 4, pal["wall_dark"])  # 바닥 쪽 벽면
+		return
+	draw_rect(Rect2(p0, Vector2(S, S)), pal["floor_a"] if (x + y) % 2 == 0 else pal["floor_b"])
+	_px_rect(p0, 0, 15, 16, 1, pal["grout"])
+	_px_rect(p0, 15, 0, 1, 16, pal["grout"])
+	if (x * 5 + y * 11) % 7 == 0:
+		_px_rect(p0, 4, 9, 2, 1, pal["grout"])  # 바닥 흠집
+	if Rules.tile_at(L, x, y - 1) == "#":
+		_px_rect(p0, 0, 0, 16, 3, Color(0, 0, 0, 0.18))  # 위쪽 벽 그림자
+	var c := p0 + Vector2(S / 2, S / 2)
+	if t == Rules.WATER:
+		var bob := 1.0 + sin(ts / 600.0 + x + y) * 0.03
+		_tex_c(_sprite("octo/puddle"), c, S * 0.96 * bob, Color.WHITE)
+	elif t == "E":
+		_tex_c(_sprite("octo/drain"), c, S * 0.92, Color.WHITE)
 
 
 ## 문어 규칙의 수조·물웅덩이 칸: 파란 물 + 물결 두 줄
@@ -1026,18 +1074,27 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 	items.sort_custom(func(a, b): return a["y"] < b["y"])
 
 	var blue: Color = pal["blue"]
+	var octo := style == "octo"
+	var shadow: Color = Color(0, 0, 0, 0.25) if octo else Color(blue, 0.3)
 	for it in items:
 		var foot: Vector2 = it["foot"]
 		match it["kind"]:
 			"statue":
-				_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, Color(blue, 0.25))
-				_tex_bottom(_sprite("statue"), foot + Vector2(0, S * 0.02), S * 1.12, Color.WHITE)
+				_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, Color(shadow, 0.25) if not octo else shadow)
+				_tex_bottom(_sprite("octo/cart" if octo else "statue"), foot + Vector2(0, S * 0.02), S * (0.95 if octo else 1.12), Color.WHITE)
 			"guard":
 				var g = it["g"]
 				var kind := "aide" if g.type == "aide" else "guard"
-				var spec := _facing_sprite(kind, g.facing)
-				var h := S * (1.42 if kind == "aide" else 1.3)
-				_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, Color(blue, 0.3))
+				if octo and kind == "guard":
+					# 감시 카메라: 위·오른쪽·아래 세 장, 왼쪽은 오른쪽을 뒤집어서
+					var cam: String = ["octo/camera_up", "octo/camera_right", "octo/camera_down", "octo/camera_right"][g.facing]
+					var cc: Vector2 = foot - Vector2(0, S * 0.36)
+					_tex_c(_sprite(cam), cc, S * 0.78, Color.WHITE, g.facing == 3)
+					_badge(it["i"], g, cc + Vector2(S * 0.32, -S * 0.3), ts)
+					continue
+				var spec := _facing_sprite("octo/researcher" if octo else kind, g.facing)
+				var h := S * (1.08 if octo else (1.42 if kind == "aide" else 1.3))
+				_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, shadow)
 				var body_foot := foot - Vector2(0, it["hop"])
 				_tex_bottom(_sprite(spec[0]), body_foot, h, Color.WHITE, spec[1])
 				var head := body_foot - Vector2(0, h * 0.82)
@@ -1045,15 +1102,15 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 					_tex_c(_sprite("splat"), head + Vector2(0, h * 0.06), S * 0.62, Color(1, 1, 1, 0.95))
 				_badge(it["i"], g, head + Vector2(S * 0.32, -S * 0.08), ts)
 			"player":
-				var spec2 := _facing_sprite("hero", _player_facing)
-				var h2 := S * 1.3
+				var spec2 := _facing_sprite("octo/octo" if octo else "hero", _player_facing)
+				var h2 := S * (0.82 if octo else 1.3)
 				# 신발 물감: 발밑에 젖은 물감 자국으로 보여 준다
 				if cur.color != "":
 					var pc := paint_col(cur.color)
 					_ellipse(foot + Vector2(2, 1), S * 0.32, S * 0.11, Color(pc, 0.45))
 					_ellipse(foot, S * 0.28, S * 0.09, Color(pc, 0.95))
 				else:
-					_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, Color(blue, 0.3))
+					_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, shadow)
 				var sq2: float = it["sq"]
 				_xf(foot - Vector2(0, it["hop"]), 0.0, Vector2(1.0 / sqrt(sq2), sq2))
 				_tex_bottom(_sprite(spec2[0]), Vector2.ZERO, h2, Color.WHITE, spec2[1])

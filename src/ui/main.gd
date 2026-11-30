@@ -152,6 +152,19 @@ func _card_box(fill: Color, border: Color, shadow: Color, radius := 18) -> Style
 
 
 ## UI는 아트 스타일과 상관없이 리소 잉크 팔레트를 쓴다 (화면 하나의 인상)
+## 판은 고른 아트 스타일의 팔레트로. 문어 규칙 방은 항상 문어 픽셀 스타일
+func _apply_board_style() -> void:
+	var octo: bool = session != null and session.level != null and session.level.octo
+	var st := "octo" if octo else style
+	var riso := st == "riso"
+	board.pal = Palette.make(false, "riso") if riso else Palette.make(_is_dark(), st)
+	board.self_modulate = Color(0.85, 0.83, 0.8) if riso and pal["dark"] else Color.WHITE
+	board.font = f_bold
+	board.set_style(st)
+	if ov_art:
+		ov_art.pal = board.pal
+
+
 func _apply_theme() -> void:
 	pal = Palette.make(_is_dark(), "riso")
 	var th := Theme.new()
@@ -168,12 +181,7 @@ func _apply_theme() -> void:
 	bg.color = pal["bg"] if pal["dark"] else pal["paper"]
 	grain.modulate = Color(pal["blue"], 0.07)
 	RenderingServer.set_default_clear_color(bg.color)
-	# 판은 고른 아트 스타일의 팔레트로
-	var riso := style == "riso"
-	board.pal = Palette.make(false, "riso") if riso else Palette.make(_is_dark(), style)
-	board.self_modulate = Color(0.85, 0.83, 0.8) if riso and pal["dark"] else Color.WHITE
-	board.font = f_bold
-	board.set_style(style)
+	_apply_board_style()
 	hud.pal = pal
 	hud.font = f_regular
 	hud.font_bold = f_black
@@ -818,6 +826,7 @@ func _load(i: int) -> void:
 	overlay.visible = false
 	var d: Dictionary = levels[i]
 	session.load_level(i, d)
+	_apply_board_style()
 	store.set_setting("last", i)
 	floor_badge.set_text(String(d["floor"]).replace("층", "F"))
 	room_label.text = d["title"]
