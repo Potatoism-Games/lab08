@@ -17,7 +17,7 @@
 
 TypeScript + Vite + Canvas 2D + Capacitor 안이 있었다. 웹 링크로 플레이테스트를 돌리고 싶으면 Godot 웹 내보내기를 먼저 검토한다.
 
-프로토타입(`reference/prototype/logic.js`)은 그대로 두고 규칙의 기준으로 삼는다. GDScript 이식이 같은지는 6개 방에서 솔버 최소 수와 해답 경로가 문서(`03-LEVELS.md`)와 글자 하나까지 같은 것으로 확인했다. Node가 설치되면 `logic.js`와 `rules.gd`의 `stateKey`를 같은 무작위 행동열로 비교하는 차분 테스트를 추가할 수 있다 (두 함수는 같은 문자열을 만들도록 짜여 있다).
+프로토타입(`reference/prototype/logic.js`)은 그대로 두고 규칙의 기준으로 삼는다. GDScript 이식이 같은지는 6개 방에서 솔버 최소 수와 해답 경로가 문서(`03-LEVELS.md`)와 글자 하나까지 같은 것으로 확인했다. Node가 설치되면 `logic.js`의 `stateKey`와 `rules.gd`의 `state_key_text`를 같은 무작위 행동열로 비교하는 차분 테스트를 추가할 수 있다 (두 함수는 같은 문자열을 만들도록 짜여 있다).
 
 ## 2. 폴더 구조
 
@@ -28,7 +28,7 @@ CLAUDE.md
 docs/
 reference/prototype/          # 원본 프로토타입 (수정하지 않음)
 src/
-  core/rules.gd               # 규칙 전부: parse_level, create_state, step, vision_tiles, state_key, solve
+  core/rules.gd               # 규칙 전부: parse_level, create_state, step, vision_tiles, state_key, prune_dry, solve
   levels/
     index.gd                  # 레벨 목록과 순서
     f5_painting.gd ...        # 방 하나에 파일 하나 (const DEF)
@@ -93,8 +93,12 @@ tests/run_tests.gd            # 단위·회귀 테스트 (./run.ps1 test)
 ## 4. 솔버
 
 - BFS, 행동 `0~4` (+ 튜브가 남아 있으면 `5~8`)
-- 상태 키는 `02-RULES-SPEC.md` 10절. `rules.gd`의 `state_key`는 `logic.js`의 `stateKey`와 같은 문자열을 만든다
-- 6개 방 모두 1초 이내 (GDScript, 판화실이 가장 느림 ~0.8초)
+- BFS라서 처음 찾은 해가 곧 최소 수(par)다. 최소를 따로 찾는 단계는 없다
+- 상태 키는 `02-RULES-SPEC.md` 10절. `state_key`는 같은 정보를 `PackedInt32Array`로 만든다 (문자열보다 빠르고, Dictionary 키로 내용 비교됨). `logic.js`의 `stateKey`와 같은 문자열이 필요하면 `state_key_text`
+- 솔버는 상태마다 `prune_dry`로 마른 자국을 지운다. 규칙은 마른 자국을 보지 않는데, 예외인 접근 중 조교의 목표 칸만 남긴다. 게임 화면용 상태에는 쓰지 않는다
+- `step`은 벽·못 미는 석고상 쪽 이동을 상태 복제 전에 거르고, `seen_by`는 배열을 만들지 않고 시선을 본다. 순찰 경로는 `parse_level`에서 `Vector2i` 배열로 미리 바꿔 둔다
+- 시간 대부분은 '안 풀림' 증명(변형 검사)에 든다. 풀리는 방은 해를 찾는 순간 멈추지만 안 풀리는 방은 상태를 다 돌아야 한다
+- 8개 방 검증 전체 약 1.5초 (판화실이 가장 느림 ~0.7초, 상태 5687개). 2026-11-30 최적화 전에는 약 2.4초·1.2초였고 상태 수와 해답은 같다
 - 회귀 테스트: 6개 방의 par `[22, 11, 5, 22, 13, 16]`, 문서 해답 경로 재생 → `win`
 
 ## 5. 빌드와 배포

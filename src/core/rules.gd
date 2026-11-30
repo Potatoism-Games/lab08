@@ -45,7 +45,7 @@ class Guard:
 	var blind := 0
 
 	func copy():
-		var g = get_script().new()
+		var g := Guard.new()
 		g.type = type
 		g.x = x
 		g.y = y
@@ -71,6 +71,7 @@ class Level:
 	var octo := false  # 문어 규칙
 	var max_water := 0
 	var trail_override := -1  # 검증용: 0 이상이면 수분과 관계없이 물자국 지속 턴 고정
+	var paths: Array = []  # 적마다 순찰 경로 Array[Vector2i] (조교만, 경비는 빈 배열). 매 턴 사전 조회를 피하려고 미리 바꿔 둔다
 
 
 class State:
@@ -93,7 +94,7 @@ class State:
 	var last_splash: Array = []
 
 	func clone():
-		var n = get_script().new()
+		var n := State.new()
 		n.turn = turn
 		n.px = px
 		n.py = py
@@ -131,6 +132,12 @@ static func parse_level(def: Dictionary) -> Level:
 				ch = "."
 			out += ch
 		L.rows.append(out)
+	for gd in def.get("guards", []):
+		var pv: Array[Vector2i] = []
+		if gd["type"] == "aide":
+			for q in gd["path"]:
+				pv.append(Vector2i(int(q[0]), int(q[1])))
+		L.paths.append(pv)
 	L.octo = String(def.get("rules", "")) == "octopus"
 	if L.octo:
 		L.max_water = int(def.get("maxWater", DEFAULT_MAX_WATER))
@@ -141,6 +148,13 @@ static func parse_level(def: Dictionary) -> Level:
 static func dir_to(a: Array, b: Array) -> int:
 	for d in 4:
 		if int(a[0]) + DX[d] == int(b[0]) and int(a[1]) + DY[d] == int(b[1]):
+			return d
+	return 2
+
+
+static func dir_to_v(a: Vector2i, b: Vector2i) -> int:
+	for d in 4:
+		if a.x + DX[d] == b.x and a.y + DY[d] == b.y:
 			return d
 	return 2
 
@@ -242,12 +256,29 @@ static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
 
 
 static func seen_by(L: Level, s: State) -> int:
+	# vision_tiles 와 같은 판정을 배열 없이 한다 (매 step 마다 불려서)
 	for i in s.guards.size():
 		var g: Guard = s.guards[i]
 		if g.x == s.px and g.y == s.py:
 			return i
-		for t in vision_tiles(L, s, g):
-			if t.x == s.px and t.y == s.py:
+		if g.blind > 0:
+			continue
+		var dx := DX[g.facing]
+		var dy := DY[g.facing]
+		# 플레이어가 시선 직선 위에 없으면 볼 필요 없음
+		if dx == 0:
+			if s.px != g.x or (s.py - g.y) * dy <= 0:
+				continue
+		elif s.py != g.y or (s.px - g.x) * dx <= 0:
+			continue
+		var x := g.x
+		var y := g.y
+		for k in vision_range(g):
+			x += dx
+			y += dy
+			if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0:
+				break
+			if x == s.px and y == s.py:
 				return i
 	return -1
 
@@ -325,20 +356,20 @@ static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 		g.facing = (g.facing + 1) % 4
 		return
 	# patrol
-	var path: Array = L.def["guards"][gi]["path"]
+	var path: Array[Vector2i] = L.paths[gi]
 	if path.size() < 2:
 		return
 	var ni := g.idx + g.step_dir
 	if ni < 0 or ni >= path.size():
 		g.step_dir = -g.step_dir
 		ni = g.idx + g.step_dir
-	var tx := int(path[ni][0])
-	var ty := int(path[ni][1])
+	var tx := path[ni].x
+	var ty := path[ni].y
 	if not passable_for_guard(L, s, tx, ty, gi):
 		g.step_dir = -g.step_dir
 		var bi := g.idx + g.step_dir
 		if bi >= 0 and bi < path.size():
-			g.facing = dir_to(path[g.idx], path[bi])
+			g.facing = dir_to_v(path[g.idx], path[bi])
 		return
 	g.x = tx
 	g.y = ty
@@ -346,12 +377,25 @@ static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 	var nn := ni + g.step_dir
 	if nn < 0 or nn >= path.size():
 		nn = ni - g.step_dir
-	g.facing = dir_to(path[ni], path[nn])
+	g.facing = dir_to_v(path[ni], path[nn])
 
 
 ## 행동 a 를 적용한 새 상태를 돌려준다. 불가능한 행동이면 null.
 static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 	if s.status != "play":
+		return null
+	# 불가능한 이동은 복제 전에 거른다 (솔버에서 벽 쪽 이동이 많아 복제 비용이 큼)
+	if a < 4:
+		var mx := s.px + DX[a]
+		var my := s.py + DY[a]
+		if tile_at(L, mx, my) == "#":
+			return null
+		if statue_at(s, mx, my) >= 0:
+			var qx := mx + DX[a]
+			var qy := my + DY[a]
+			if tile_at(L, qx, qy) != "." or statue_at(s, qx, qy) >= 0 or guard_at(s, qx, qy, -1) >= 0:
+				return null
+	elif a >= 5 and s.tubes <= 0:
 		return null
 	var n: State = s.clone()
 	if a >= 5 and a <= 8:
@@ -476,8 +520,63 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 	return n
 
 
-## 솔버용 상태 키 (02-RULES-SPEC 10절). logic.js 의 stateKey 와 같은 문자열을 만든다.
-static func state_key(s: State) -> String:
+const _COLOR_ID := {"": 0, "Y": 1, "R": 2, "B": 3}
+const _MODE_ID := {"patrol": 0, "approach": 1, "track": 2, "lost": 3}
+const _NO_LAST := -1000000
+
+
+## 솔버용 상태 키 (02-RULES-SPEC 10절). state_key_text 와 같은 정보를 정수 배열로 담는다.
+## 문자열을 만들고 정렬하는 것보다 빠르고, Dictionary 키로 내용 비교된다.
+## 석고상·적 수는 레벨마다 고정이라 칸 구분 없이 이어 붙여도 겹치지 않는다.
+static func state_key(s: State) -> PackedInt32Array:
+	var k := PackedInt32Array([s.px, s.py, _COLOR_ID.get(s.color, 4), s.tubes, s.water])
+	if s.statues.size() > 0:
+		var st := PackedInt32Array()
+		for a in s.statues:
+			st.append((a.x << 8) | a.y)
+		st.sort()
+		k.append_array(st)
+	for g in s.guards:
+		if g.type == "aide":
+			var appr: bool = g.mode == "approach"
+			k.append_array([1, g.x, g.y, g.facing, _MODE_ID[g.mode], g.idx, g.step_dir,
+				g.last - s.turn if g.last >= 0 else _NO_LAST,
+				g.tx if appr else -1, g.ty if appr else -1, g.blind])
+		else:
+			k.append_array([0, g.x, g.y, g.facing, g.blind])
+	var wet := PackedInt32Array()
+	for c in s.paint:
+		var p: Paint = s.paint[c]
+		if s.turn < p.d:
+			# 칸(x,y) + t-turn(-8~0) + d-turn(1~8). 젖은 자국은 지속이 8턴 이하라 5비트씩이면 충분
+			wet.append((c.x << 18) | (c.y << 10) | ((p.t - s.turn + 16) << 5) | (p.d - s.turn))
+	wet.sort()
+	k.append_array(wet)
+	return k
+
+
+## 솔버가 마른 자국을 지운다. 규칙은 마른 자국을 보지 않는데(is_wet), 예외는 접근 중인
+## 조교의 목표 칸뿐이라(도착하면 그 자국의 t 로 last 를 맞춤) 그 칸만 남긴다.
+## 사전이 계속 커지면 복제·키 계산이 느려진다. 게임 화면용 상태에는 쓰지 않는다.
+static func prune_dry(s: State) -> void:
+	var drop: Array = []
+	for c in s.paint:
+		if s.turn >= s.paint[c].d:
+			drop.append(c)
+	if drop.is_empty():
+		return
+	for c in drop:
+		var keep := false
+		for g in s.guards:
+			if g.mode == "approach" and g.tx == c.x and g.ty == c.y:
+				keep = true
+				break
+		if not keep:
+			s.paint.erase(c)
+
+
+## 사람이 읽는 상태 키 (예전 문자열 형식, 디버그용). logic.js 의 stateKey 와 같은 문자열.
+static func state_key_text(s: State) -> String:
 	var parts := PackedStringArray([str(s.px), str(s.py), s.color if s.color != "" else "-", str(s.tubes)])
 	if s.water != 0:
 		parts.append("w%d" % s.water)
@@ -510,7 +609,7 @@ static func solve(L: Level, max_depth := 80, max_states := 3000000) -> Dictionar
 	var s0 := create_state(L)
 	var k0 := state_key(s0)
 	var seen := {k0: true}
-	var parent := {}
+	var parent := {}  # 키 -> [부모 키, 행동]
 	var frontier: Array = [[s0, k0]]
 	for depth in max_depth:
 		var next: Array = []
@@ -523,13 +622,14 @@ static func solve(L: Level, max_depth := 80, max_states := 3000000) -> Dictionar
 					continue
 				if ns.status == "win":
 					var actions: Array[int] = [a]
-					var cur: String = node[1]
+					var cur: PackedInt32Array = node[1]
 					while parent.has(cur):
 						var p: Array = parent[cur]
 						actions.append(p[1])
 						cur = p[0]
 					actions.reverse()
 					return {"ok": true, "path": actions, "states": seen.size()}
+				prune_dry(ns)
 				var k := state_key(ns)
 				if seen.has(k):
 					continue

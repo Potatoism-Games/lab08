@@ -52,9 +52,9 @@ func test_rules() -> void:
 	check(not Rules.is_wet(s, Vector2i(2, 1)), "4턴째에 마름")
 	check(s.moves == 4 and s.turn == 4, "moves/turn 증가")
 	check(Rules.step(L, s, 0, true) == null, "벽 이동 불가")
-	var before: String = Rules.state_key(s)
+	var before: String = Rules.state_key_text(s)
 	Rules.step(L, s, 2, true)
-	check(Rules.state_key(s) == before, "step 은 이전 상태를 바꾸지 않음")
+	check(Rules.state_key_text(s) == before, "step 은 이전 상태를 바꾸지 않음")
 	# 석고상 밀기: 너머가 바닥일 때만
 	L = Rules.parse_level({"map": ["######", "#SO..#", "#...E#", "######"], "guards": [], "startColor": null})
 	s = Rules.create_state(L)
