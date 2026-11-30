@@ -367,6 +367,22 @@ func _build() -> void:
 		b.tone(f, 0.35, "triangle", 0.1, 0, 0.02)
 		b.tone(f * 2, 0.25, "sine", 0.05, 0, 0.03)
 		b.tone(f * 3, 0.15, "sine", 0.02, 0, 0.03), 3)
+	_add("tick", 0.06, func(b: Buf, v: int):
+		# 이동 수 세기: 셀수록 높아지는 째깍
+		b.tone(880 + v * 70, 0.03, "square", 0.025, 0)
+		b.tone(1760 + v * 140, 0.02, "sine", 0.02, 0), 8)
+	_add("perfect", 1.4, func(b: Buf, _v: int):
+		# 별 3개: 팡! 하고 위로 치솟는 화음 + 반짝이 소나기
+		b.noise(0.12, 0.25, 3000)
+		var fs := [784, 988, 1175, 1568]
+		for i in fs.size():
+			b.tone(fs[i], 0.5, "triangle", 0.07, 0, i * 0.05)
+			b.tone(fs[i] * 2, 0.3, "sine", 0.025, 0, i * 0.05)
+		for f in [1047, 1319, 1568, 2093]:
+			b.tone(f, 0.8, "triangle", 0.04, 0, 0.3, 0.02)
+		b.tone(196, 0.6, "sine", 0.14, 0, 0.25)
+		for k in 10:
+			b.tone(2600 + b.rng.randf() * 1800, 0.06, "sine", 0.02, 0, 0.35 + k * 0.06))
 	_add("sting_in", 0.25, func(b: Buf, _v: int):
 		# 결과 카드가 들어오는 쉭
 		b.noise(0.18, 0.08, 600, 0.0, 3500, 0.12))

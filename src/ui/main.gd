@@ -21,6 +21,7 @@ const LevelThumb = preload("res://src/ui/level_thumb.gd")
 const Icons = preload("res://src/ui/icons.gd")
 const PixelFrame = preload("res://src/ui/pixel_frame.gd")
 const GuideArrows = preload("res://src/ui/guide_arrows.gd")
+const Confetti = preload("res://src/ui/confetti.gd")
 
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
@@ -100,6 +101,10 @@ var _px := PixelArt.new()
 var _ri := RisoArt.new()
 var _stars_shown := 0
 var _stars_got := 0
+var confetti: Control  # 클리어 꽃가루 (결과 창 맨 위)
+var _perfect_t := -100.0  # 별 3개를 다 찍은 시각 (마스코트 점프)
+var _pulse_tw: Tween  # "다음 방" 버튼 숨쉬기
+var _mascot: Texture2D
 var _star_t: Array[float] = [0.0, 0.0, 0.0]  # 별마다 찍힌 시각 (쾅 애니메이션)
 var vibrate_on := true
 
@@ -722,6 +727,9 @@ func _build_overlay() -> void:
 	ov_alt.custom_minimum_size = Vector2(0, 50)
 	v.add_child(ov_main)
 	v.add_child(ov_alt)
+	confetti = Confetti.new()
+	overlay.add_child(confetti)
+	_mascot = load("res://assets/sprites/octo/octo_front.png")
 
 
 func _draw_ov_stars() -> void:
@@ -736,6 +744,8 @@ func _draw_ov_stars() -> void:
 		if not got:
 			Icons.draw_star(ov_stars, c, 23.0, Color(pal["blue"], 0.3))
 			continue
+		# 마지막(세 번째) 별은 더 크게 찍힌다
+		var big := 1.25 if k == 2 else 1.0
 		# 쾅: 크게 떠 있다가 0.14초 만에 내려 찍히고, 찍힌 자리에서 고리가 퍼진다
 		var u := clampf((now - _star_t[k]) / 0.14, 0.0, 1.0)
 		var ring := clampf((now - _star_t[k] - 0.14) / 0.35, 0.0, 1.0)
@@ -743,7 +753,20 @@ func _draw_ov_stars() -> void:
 			ov_stars.draw_arc(c, 23.0 + ring * 26.0, 0, TAU, 32, Color(pal["yellow"], 1.0 - ring), 4.0 * (1.0 - ring) + 1.0, true)
 		var col: Color = pal["yellow"]
 		col.a = minf(1.0, u * 3.0)
-		Icons.draw_star(ov_stars, c, 23.0 * lerpf(2.6, 1.0, u * u), col)
+		Icons.draw_star(ov_stars, c, 23.0 * big * lerpf(2.6, 1.0, u * u), col)
+	# 마스코트: 별 옆에서 통통 튄다. 별 3개면 높이 뛰며 빙글
+	if _mascot and _stars_got > 0 and _stars_shown > 0:
+		var hop := absf(sin(now * 7.0)) * 5.0
+		var spin := 0.0
+		var pt := now - _perfect_t
+		if pt >= 0.0 and pt < 0.7:
+			hop = sin(pt / 0.7 * PI) * 30.0
+			spin = pt / 0.7 * TAU
+		var mc := Vector2(w / 2 + 128, 30 - hop)
+		var ms := 40.0
+		ov_stars.draw_set_transform(mc, spin, Vector2.ONE)
+		ov_stars.draw_texture_rect(_mascot, Rect2(Vector2(-ms / 2, -ms / 2), Vector2(ms, ms * _mascot.get_height() / _mascot.get_width())), false)
+		ov_stars.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 # ---------- 메뉴 (일시정지) ----------
@@ -992,7 +1015,7 @@ func _act(a: int) -> void:
 	elif n.status == "dried":
 		_after(700, _show_dried)
 	elif n.status == "win":
-		_after(650, _show_win)
+		_after(1050, _show_win)  # 판 위 물기둥·"탈출!"을 볼 틈
 	_update_hud()
 
 
@@ -1241,6 +1264,10 @@ func _show_win() -> void:
 	ov_stars.visible = true
 	_stars_shown = 0
 	_stars_got = st
+	_perfect_t = -100.0
+	confetti.clear_all()
+	var full_line := ov_line.text
+	ov_line.text = "이동 0"
 	ov_stars.queue_redraw()
 	var last := session.index >= levels.size() - 1
 	var next_i := 0 if last else session.index + 1
@@ -1260,7 +1287,12 @@ func _show_win() -> void:
 			var a: Dictionary = s.art[kk - 1]
 			if a["c"] != "":
 				sfx.play("paint")
+			# 이동 수를 한 칸씩 세어 올린다 (숫자가 그냥 뜨지 않고 째깍째깍)
+			ov_line.text = "이동 %d" % mini(kk - 1, s.moves)
+			if kk > 1:
+				sfx.play("tick", mini(kk - 2, 7))
 			if kk == total:
+				ov_line.text = full_line
 				for i in 3:
 					var idx := i
 					get_tree().create_timer((180 + i * 260) / 1000.0).timeout.connect(func():
@@ -1271,10 +1303,41 @@ func _show_win() -> void:
 						if idx < st:
 							sfx.play("star", idx)
 							_nudge_card(3.0 + idx * 2.0)
-							_vibrate(20 + idx * 10)))
+							_vibrate(20 + idx * 10)
+							var sp := ov_stars.global_position + Vector2(ov_stars.size.x / 2 + (idx - 1) * 60, 27) - overlay.global_position
+							confetti.burst(sp, 10 + idx * 6, 380.0 + idx * 60.0, TAU)
+						if idx == 2:
+							_after_stars(st)))
+
+
+## 별을 다 찍은 뒤: 별 3개면 큰 꽃가루·"완벽!"·마스코트 점프, 그리고 "다음 방" 버튼이 숨쉰다
+func _after_stars(st: int) -> void:
+	if st == 3:
+		_perfect_t = Time.get_ticks_msec() / 1000.0 + 0.15
+		var sz := overlay.size
+		confetti.burst(Vector2(sz.x * 0.08, sz.y * 0.95), 75, 1050.0, 0.8, -PI / 2 + 0.45)
+		confetti.burst(Vector2(sz.x * 0.92, sz.y * 0.95), 75, 1050.0, 0.8, -PI / 2 - 0.45)
+		sfx.play("perfect")
+		_vibrate(70)
+		_nudge_card(10.0)
+		ov_stamp.text = "완벽!"
+		ov_stamp.add_theme_color_override("font_color", pal["yellow"])
+		ov_stamp.scale = Vector2(1.8, 1.8)
+		var tw := create_tween()
+		tw.tween_property(ov_stamp, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if _pulse_tw:
+		_pulse_tw.kill()
+	ov_main.pivot_offset = ov_main.size / 2
+	_pulse_tw = create_tween().set_loops()
+	_pulse_tw.tween_property(ov_main, "scale", Vector2(1.05, 1.05), 0.45).set_trans(Tween.TRANS_SINE)
+	_pulse_tw.tween_property(ov_main, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE)
 
 
 func _set_ov_buttons(main_text: String, main_icon: String, main_cb: Callable, alt_text: String, alt_cb: Callable) -> void:
+	if _pulse_tw:
+		_pulse_tw.kill()
+		_pulse_tw = null
+	ov_main.scale = Vector2.ONE
 	for b in [ov_main, ov_alt]:
 		for c in b.pressed.get_connections():
 			b.pressed.disconnect(c["callable"])

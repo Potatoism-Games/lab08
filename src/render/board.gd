@@ -437,11 +437,23 @@ func play(result: Dictionary) -> void:
 			"win":
 				_win_t = t + 120.0
 				_ring(pc, pal.get("water", pal["blue"]), S * 0.9, S * 0.1, 450)  # 안쪽으로 모이는 고리
+				var wc: Color = pal.get("water", pal["blue"])
 				_later(150, func():
 					_sfx("win")
 					_burst(pc, pal["yellow"], 30, 300, S * 0.08)
 					_burst(pc, pal["red"], 16, 260, S * 0.07)
 					_burst(pc, pal["blue"], 16, 260, S * 0.07))
+				# 쏙 빨려 들어간 뒤: 잠깐 멈췄다가 배수구에서 물기둥이 솟고 고리가 퍼진다
+				_later(430, func():
+					_freeze = maxf(_freeze, 110.0)
+					_flash = maxf(_flash, 0.18)
+					_shake = maxf(_shake, 7.0)
+					for k in 4:
+						_burst(pc + Vector2((k - 1.5) * S * 0.12, 0), wc, 14, 520, S * 0.07, 1300)
+					_burst(pc, Color.WHITE, 18, 420, S * 0.05, 1100)
+					_ring(pc, wc, S * 0.2, S * 2.2, 600)
+					_ring(pc, pal["yellow"], S * 0.1, S * 1.6, 450)
+					pop("탈출!", pc - Vector2(0, S * 0.9), pal["yellow"], S * 0.75, 1100))
 	queue_redraw()
 
 
