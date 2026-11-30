@@ -77,6 +77,10 @@ static func variant(def: Dictionary, mech: String) -> Dictionary:
 			repl = "O"
 		"water":  # 문어 규칙: 물 칸을 바닥으로
 			repl = "~"
+		"lure":  # 문어 규칙: 물자국이 전혀 안 남으면 못 풀어야 함
+			v["trailOverride"] = 0
+		"dry_timing":  # 문어 규칙: 늘 흠뻑 젖어 있으면(자국 4턴) 못 풀어야 함
+			v["trailOverride"] = 4
 	if repl != "":
 		var m: Array = []
 		for row in v["map"]:

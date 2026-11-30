@@ -10,6 +10,7 @@ const FILES := [
 	preload("res://src/levels/f1_lobby.gd"),
 	# 문어 버전 (rules: octopus)
 	preload("res://src/levels/o1_tank.gd"),
+	preload("res://src/levels/o2_observe.gd"),
 ]
 
 

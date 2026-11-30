@@ -70,6 +70,7 @@ class Level:
 	var statues: Array[Vector2i] = []
 	var octo := false  # 문어 규칙
 	var max_water := 0
+	var trail_override := -1  # 검증용: 0 이상이면 수분과 관계없이 물자국 지속 턴 고정
 
 
 class State:
@@ -133,6 +134,7 @@ static func parse_level(def: Dictionary) -> Level:
 	L.octo = String(def.get("rules", "")) == "octopus"
 	if L.octo:
 		L.max_water = int(def.get("maxWater", DEFAULT_MAX_WATER))
+		L.trail_override = int(def.get("trailOverride", -1))
 	return L
 
 
@@ -421,7 +423,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		var t := tile_at(L, nx, ny)
 		if L.octo:
 			# 수분 단계로 물자국 (명세 4-3). 갱신 전 수분 s.water 를 쓴다
-			var dur := trail_duration(s.water)
+			var dur := trail_duration(s.water) if L.trail_override < 0 else L.trail_override
 			if t == "." and dur > 0:
 				n.paint[Vector2i(nx, ny)] = Paint.new(WATER, n.turn, n.turn + dur)
 				if keep_art:

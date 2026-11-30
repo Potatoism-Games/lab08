@@ -234,6 +234,29 @@ ink?: number          // 기본 0
 
 `startColor`는 없다.
 
+검증용 항목 (실제 레벨에는 쓰지 않음):
+
+```
+trailOverride?: number  // 0 이상이면 수분과 관계없이 물자국 지속 턴을 이 값으로 고정
+```
+
+`tools/levels_check.gd`의 변형 검사가 쓴다:
+
+| `requires` 값 | 변형 | 뜻 |
+| --- | --- | --- |
+| `water` | `~`를 바닥으로 | 물 칸 없이는 못 풀어야 함 |
+| `lure` | `trailOverride = 0` | 물자국이 안 남으면 못 풀어야 함 (유인이 필수) |
+| `dry_timing` | `trailOverride = 4` | 늘 흠뻑 젖어 있으면 못 풀어야 함 (말라 갈 때 지나가기가 필수) |
+
+## 12-1. 현재 방
+
+| # | 파일 | 이름 | par | 가르치는 것 |
+| --- | --- | --- | --- | --- |
+| 1 | `src/levels/o1_tank.gd` | B1 08번 수조 | 16 | 수분, 물 칸 (`water`) |
+| 2 | `src/levels/o2_observe.gd` | B1 관찰실 | 10 | 물자국으로 연구원 유인 (`water`, `lure`) |
+
+방 후보는 `tools/gen_octo_rooms.gd`(무작위 생성 + 솔버 필터)로 뽑고 사람이 다듬는다.
+
 ## 13. 렌더러·이벤트에 주는 정보 (규칙 아님)
 
 규칙에는 영향이 없지만 `events`가 만들어야 할 것:
