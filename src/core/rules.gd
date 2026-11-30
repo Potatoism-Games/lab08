@@ -487,7 +487,13 @@ static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 	if not passable_for_guard(L, s, tx, ty, gi):
 		g.step_dir = -g.step_dir
 		var bi := g.idx + g.step_dir
-		if bi >= 0 and bi < path.size():
+		var back_ok := bi >= 0 and bi < path.size()
+		if L.octo and not (back_ok and passable_for_guard(L, s, path[bi].x, path[bi].y, gi)):
+			# 문어 규칙 9-5: 앞뒤 경로가 다 막혔다 (짧은 순찰로가 카트에 막힘 등).
+			# 제자리에서 멈춰 서 있지 않고 시계방향으로 두리번거린다. 길이 열리면 다시 순찰한다.
+			g.facing = (g.facing + 1) % 4
+			return
+		if back_ok:
 			g.facing = dir_to_v(path[g.idx], path[bi])
 		return
 	g.x = tx

@@ -145,6 +145,25 @@ func test_octopus() -> void:
 		"guards": [{"type": "guard", "x": 4, "y": 1, "facing": 3}]})
 	s = Rules.step(L, Rules.create_state(L), 1, true)
 	check(s.status == "caught", "문어: 들킴이 마름보다 먼저")
+	# 9-5: 짧은 순찰로가 카트에 막히면 제자리에서 두리번 (시계방향 회전), 카트가 비키면 다시 순찰
+	L = Rules.parse_level({"rules": "octopus", "map": ["#######", "#S...E#", "###O###", "##...##", "#######"],
+		"guards": [{"type": "aide", "path": [[3, 3], [3, 2]]}]})
+	s = Rules.create_state(L)
+	var faces: Array = []
+	for i in 4:
+		s = Rules.step(L, s, Rules.WAIT, true)
+		faces.append(s.guards[0].facing)
+	check(faces == [1, 2, 3, 0], "문어: 앞뒤가 막힌 순찰 연구원은 두리번 (got %s)" % str(faces))
+	check(s.guards[0].x == 3 and s.guards[0].y == 3 and s.guards[0].mode == "patrol", "문어: 두리번 중에도 순찰 모드, 제자리")
+	# 길이 3 경로 중간이 막히면 예전처럼 뒤로 돌아서 다음 턴에 되돌아간다
+	L = Rules.parse_level({"rules": "octopus", "map": ["########", "#S....E#", "########", "#..O...#", "########"],
+		"guards": [{"type": "aide", "path": [[1, 3], [2, 3], [3, 3]]}]})
+	s = Rules.create_state(L)
+	s = Rules.step(L, s, Rules.WAIT, true)  # (2,3)으로 이동
+	s = Rules.step(L, s, Rules.WAIT, true)  # (3,3) 카트에 막힘 → 뒤돌기
+	check(s.guards[0].x == 2 and s.guards[0].facing == 3, "문어: 한쪽만 막히면 뒤돌기 (got x=%d f=%d)" % [s.guards[0].x, s.guards[0].facing])
+	s = Rules.step(L, s, Rules.WAIT, true)
+	check(s.guards[0].x == 1, "문어: 뒤돈 다음 턴에 되돌아감")
 	# 미대 규칙 레벨은 수분 0 그대로
 	var art = Rules.create_state(Rules.parse_level({"map": ["####", "#SE#", "####"], "guards": []}))
 	check(art.water == 0, "미대 규칙은 수분 없음")

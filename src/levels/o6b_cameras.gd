@@ -1,11 +1,11 @@
 extends RefCounted
 
-# 문어 버전 2구역(B2 화학 실험실): 카메라 둘. 두 시야가 비는 때를 맞춘다.
+# 문어 버전 1구역(B1): 카메라 둘. 두 시야가 비는 때를 맞춘다.
 # 생성기(tools/gen_octo_rooms.gd)로 뽑고 풀이가 깔끔한 것을 골랐다.
 const DEF := {
 	"id": "o6b-cameras",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B1",
 	"title": "카메라 두 대",
 	"tip": "두 카메라가 다른 데를 볼 때 가요.",
 	"map": [
