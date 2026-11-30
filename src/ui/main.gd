@@ -1,0 +1,1137 @@
+# 화면 구성과 입력. 규칙은 src/core, 연출은 src/render 에 맡긴다.
+# UI 방향 (docs/05-ART-AUDIO.md 4절): 판이 주인공. 글자 버튼 대신 큰 원형 잉크 버튼,
+# 상태는 칩 세 개, 첫 화면은 키 아트 한 장 위에 로고. 리소 인쇄물처럼 판 어긋난 그림자.
+extends Control
+
+const Rules = preload("res://src/core/rules.gd")
+const Levels = preload("res://src/levels/index.gd")
+const Session = preload("res://src/game/session.gd")
+const Palette = preload("res://src/render/palette.gd")
+const PixelArt = preload("res://src/render/pixel_art.gd")
+const RisoArt = preload("res://src/render/riso_art.gd")
+const Board = preload("res://src/render/board.gd")
+const ArtView = preload("res://src/render/art_view.gd")
+const Sfx = preload("res://src/audio/sfx.gd")
+const SaveStore = preload("res://src/ui/save_store.gd")
+const InkButton = preload("res://src/ui/ink_button.gd")
+const HudBar = preload("res://src/ui/hud_bar.gd")
+const LevelThumb = preload("res://src/ui/level_thumb.gd")
+const Icons = preload("res://src/ui/icons.gd")
+
+const NAMES := {"Y": "노랑", "R": "빨강", "B": "파랑"}
+const LINES := {
+	"aide": ["\"과제 다 했어요?\"", "\"여기 발자국 누구 거예요?\"", "\"교수님이 찾으세요.\""],
+	"guard": ["\"학생, 지금 몇 시인 줄 알아?\"", "\"건물 문 닫았어요.\""],
+}
+const COL_MAX := 520.0
+
+var levels: Array = Levels.all()
+var session := Session.new()
+var store := SaveStore.new()
+var sfx: Node
+var pal: Dictionary
+var theme_mode := "auto"
+var style := "riso"
+var sound_on := true
+var show_pad := false
+var aiming := false
+
+var f_regular: Font
+var f_bold: Font
+var f_black: Font
+
+var bg: ColorRect
+var grain: TextureRect
+var title_screen: Control
+var game_screen: Control
+var rooms_screen: Control
+var column: VBoxContainer
+# 게임 화면
+var floor_badge: InkButton
+var room_label: Label
+var room_sub: Label
+var hud: HudBar
+var board: Board
+var swipe_hint: Label
+var pad_box: GridContainer
+var undo_btn: InkButton
+var wait_btn: InkButton
+var throw_btn: InkButton
+var tip_card: PanelContainer
+var tip_text: Label
+var toast: Label
+var toast_tw: Tween
+# 덧창
+var overlay: Control
+var ov_card: PanelContainer
+var ov_stamp: Label
+var ov_title: Label
+var ov_line: Label
+var ov_art: ArtView
+var ov_stars: Control
+var ov_main: InkButton
+var ov_alt: InkButton
+var menu: Control
+var menu_box: VBoxContainer
+# 첫 화면
+var continue_btn: InkButton
+var title_settings: HBoxContainer
+var rooms_list: VBoxContainer
+
+var _want_h := 0.0
+var _want_w := 0.0
+var _replay_gen := 0
+var _overlay_gen := 0
+var _px := PixelArt.new()
+var _ri := RisoArt.new()
+var _stars_shown := 0
+var _stars_got := 0
+
+
+func _ready() -> void:
+	sound_on = store.get_setting("sound", true)
+	style = store.get_setting("style", "riso")
+	theme_mode = store.get_setting("theme", "auto")
+	show_pad = store.get_setting("pad", false)
+	sfx = Sfx.new()
+	sfx.enabled = sound_on
+	add_child(sfx)
+	_make_fonts()
+	pal = Palette.make(_is_dark(), "riso")
+	_build()
+	_apply_theme()
+	resized.connect(_layout)
+	_layout()
+	_show_title()
+	_handle_cmdline.call_deferred()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and theme_mode == "auto" and pal and pal["dark"] != DisplayServer.is_dark_mode():
+		_apply_theme()
+
+
+# ---------- 글꼴과 색 ----------
+
+func _make_fonts() -> void:
+	var base: FontFile = load("res://assets/fonts/NotoSansKR-VF.ttf")
+	var fb := SystemFont.new()
+	fb.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "sans-serif"])
+	base.fallbacks = [fb]
+	var tag := TextServerManager.get_primary_interface().name_to_tag("wght")
+	f_regular = _weight(base, tag, 500)
+	f_bold = _weight(base, tag, 700)
+	f_black = _weight(base, tag, 900)
+
+
+static func _weight(base: Font, tag: int, w: int) -> FontVariation:
+	var fv := FontVariation.new()
+	fv.base_font = base
+	fv.variation_opentype = {tag: w}
+	return fv
+
+
+func _is_dark() -> bool:
+	if theme_mode == "auto":
+		return DisplayServer.is_dark_mode()
+	return theme_mode == "dark"
+
+
+func _card_box(fill: Color, border: Color, shadow: Color, radius := 18) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(radius)
+	sb.shadow_color = shadow
+	sb.shadow_size = 1
+	sb.shadow_offset = Vector2(5, 6)
+	sb.set_content_margin_all(18)
+	sb.anti_aliasing = true
+	return sb
+
+
+## UI는 아트 스타일과 상관없이 리소 잉크 팔레트를 쓴다 (화면 하나의 인상)
+func _apply_theme() -> void:
+	pal = Palette.make(_is_dark(), "riso")
+	var th := Theme.new()
+	th.default_font = f_regular
+	th.default_font_size = 15
+	th.set_color("font_color", "Label", pal["ink"])
+	th.set_stylebox("panel", "PanelContainer", _card_box(pal["paper"], pal["blue"], Color(pal["red"], 0.8)))
+	var sb_v := StyleBoxFlat.new()
+	sb_v.bg_color = Color(pal["blue"], 0.25)
+	sb_v.set_corner_radius_all(3)
+	th.set_stylebox("grabber", "VScrollBar", sb_v)
+	th.set_stylebox("scroll", "VScrollBar", StyleBoxEmpty.new())
+	theme = th
+	bg.color = pal["bg"] if pal["dark"] else pal["paper"]
+	grain.modulate = Color(pal["blue"], 0.07)
+	RenderingServer.set_default_clear_color(bg.color)
+	# 판은 고른 아트 스타일의 팔레트로
+	var riso := style == "riso"
+	board.pal = Palette.make(false, "riso") if riso else Palette.make(_is_dark(), style)
+	board.self_modulate = Color(0.85, 0.83, 0.8) if riso and pal["dark"] else Color.WHITE
+	board.font = f_bold
+	board.set_style(style)
+	hud.pal = pal
+	hud.font = f_regular
+	hud.font_bold = f_black
+	ov_art.pal = board.pal
+	for b in _all_ink_buttons(self):
+		_paint_button(b)
+	toast.add_theme_stylebox_override("normal", _pill(pal["blue"]))
+	toast.add_theme_color_override("font_color", Color("#f5efe1"))
+	_style_tip()
+	_update_hud()
+	_refresh_settings()
+	queue_redraw()
+
+
+func _pill(col: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(20)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	return sb
+
+
+func _all_ink_buttons(n: Node) -> Array:
+	var out: Array = []
+	for c in n.get_children():
+		if c is InkButton:
+			out.append(c)
+		out.append_array(_all_ink_buttons(c))
+	return out
+
+
+## 버튼 역할(meta "role")에 따라 잉크를 입힌다
+func _paint_button(b: InkButton) -> void:
+	var role: String = b.get_meta("role", "primary")
+	var light := Color("#f5efe1")
+	b.font = f_bold
+	b.outline = Color(0, 0, 0, 0)
+	match role:
+		"primary":
+			b.fill = pal["red"]
+			b.shade = pal["blue"]
+			b.fg = light
+		"blue":
+			b.fill = pal["blue"]
+			b.shade = pal["red"]
+			b.fg = light
+		"paper":
+			b.fill = pal["paper"]
+			b.shade = pal["blue"]
+			b.fg = pal["blue"] if not pal["dark"] else pal["ink"]
+			b.outline = pal["blue"]
+		"badge":
+			b.fill = pal["red"]
+			b.shade = pal["yellow"]
+			b.fg = light
+			b.font = f_black
+		"ghost":
+			b.fill = Color(pal["paper"], 0.0)
+			b.shade = Color(0, 0, 0, 0)
+			b.fg = pal["blue"] if not pal["dark"] else pal["ink"]
+	b.update_minimum_size()
+	b.queue_redraw()
+
+
+# ---------- 만들기 도우미 ----------
+
+func _label(text: String, sz := 15, f: Font = null) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", sz)
+	if f:
+		l.add_theme_font_override("font", f)
+	return l
+
+
+func _ink(text: String, icon: String, role: String, cb: Callable, fs := 17, icon_size := 22.0) -> InkButton:
+	var b := InkButton.new()
+	b.text = text
+	b.icon_name = icon
+	b.font_size = fs
+	b.icon_size = icon_size
+	b.font = f_bold
+	b.set_meta("role", role)
+	b.pressed.connect(func():
+		sfx.play("tap")
+		cb.call())
+	return b
+
+
+func _round(icon: String, label: String, role: String, cb: Callable, r := 30.0) -> InkButton:
+	var b := _ink(label, icon, role, cb, 13, r)
+	b.is_round = true
+	b.label_below = label != ""
+	return b
+
+
+func _full(c: Control) -> void:
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.offset_left = 0
+	c.offset_top = 0
+	c.offset_right = 0
+	c.offset_bottom = 0
+
+
+func _gap(h: float, w := 0.0) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(w, h)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+
+func _build() -> void:
+	bg = ColorRect.new()
+	_full(bg)
+	add_child(bg)
+	grain = TextureRect.new()
+	grain.texture = _ri.grain()
+	grain.stretch_mode = TextureRect.STRETCH_TILE
+	grain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_full(grain)
+	add_child(grain)
+
+	_build_title()
+	_build_game()
+	_build_rooms()
+	_build_overlay()
+	_build_menu()
+
+	toast = Label.new()
+	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast.add_theme_font_override("font", f_bold)
+	toast.add_theme_font_size_override("font_size", 14)
+	toast.modulate.a = 0.0
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(toast)
+
+
+# ---------- 첫 화면: 키 아트 + 로고 ----------
+
+func _build_title() -> void:
+	title_screen = Control.new()
+	_full(title_screen)
+	add_child(title_screen)
+	var art := TextureRect.new()
+	art.texture = load("res://assets/art/keyart.jpg")
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_full(art)
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_screen.add_child(art)
+	# 아래쪽을 종이색으로 덮어 버튼이 읽히게
+	var fade := TextureRect.new()
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.96, 0.94, 0.88, 0.0))
+	grad.set_color(1, Color(0.96, 0.94, 0.88, 0.97))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0, 1)
+	fade.texture = gt
+	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fade.anchor_left = 0
+	fade.anchor_right = 1
+	fade.anchor_top = 0.55
+	fade.anchor_bottom = 1
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_screen.add_child(fade)
+
+	var v := VBoxContainer.new()
+	v.name = "TitleColumn"
+	v.add_theme_constant_override("separation", 2)
+	title_screen.add_child(v)
+	var logo := _label("미대 탈출", 68, f_black)
+	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	logo.add_theme_color_override("font_color", Color("#f5efe1"))
+	logo.add_theme_color_override("font_shadow_color", Color("#f2425f"))
+	logo.add_theme_constant_override("shadow_offset_x", 5)
+	logo.add_theme_constant_override("shadow_offset_y", 5)
+	logo.add_theme_constant_override("shadow_outline_size", 0)
+	v.add_child(logo)
+	var sub := _label("ART  SCHOOL  ESCAPE", 14, f_black)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_color_override("font_color", Color("#ffc21a"))
+	v.add_child(sub)
+
+	var bottom := VBoxContainer.new()
+	bottom.name = "TitleBottom"
+	bottom.add_theme_constant_override("separation", 12)
+	title_screen.add_child(bottom)
+	continue_btn = _ink("시작하기", "play", "primary", func(): _start(int(store.get_setting("last", 0))), 20, 20)
+	continue_btn.custom_minimum_size = Vector2(0, 62)
+	bottom.add_child(continue_btn)
+	var rooms_btn := _ink("방 고르기", "grid", "paper", _show_rooms, 17, 18)
+	rooms_btn.custom_minimum_size = Vector2(0, 54)
+	bottom.add_child(rooms_btn)
+	title_settings = HBoxContainer.new()
+	title_settings.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_settings.add_theme_constant_override("separation", 8)
+	bottom.add_child(title_settings)
+
+
+func _refresh_settings() -> void:
+	if title_settings == null:
+		return
+	for c in title_settings.get_children():
+		c.queue_free()
+	for item in _setting_items():
+		var b := _ink(item[0], "", "paper", item[1], 13)
+		b.custom_minimum_size = Vector2(0, 42)
+		title_settings.add_child(b)
+		_paint_button(b)
+	if menu_box and menu.visible:
+		_fill_menu()
+
+
+func _setting_items() -> Array:
+	return [
+		["소리 " + ("켬" if sound_on else "끔"), _toggle_sound],
+		["아트: " + {"riso": "리소", "sketch": "스케치북", "pixel": "픽셀"}.get(style, style), _toggle_style],
+		[{"auto": "테마: 자동", "light": "테마: 밝게", "dark": "테마: 어둡게"}[theme_mode], _toggle_theme],
+	]
+
+
+# ---------- 게임 화면 ----------
+
+func _build_game() -> void:
+	game_screen = Control.new()
+	_full(game_screen)
+	add_child(game_screen)
+	column = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	game_screen.add_child(column)
+
+	# 머리: 층 도장 + 방 이름 + 아이콘
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	column.add_child(head)
+	floor_badge = _round("", "", "badge", func(): pass, 24.0)
+	floor_badge.font_size = 17
+	floor_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(floor_badge)
+	var names := VBoxContainer.new()
+	names.add_theme_constant_override("separation", -4)
+	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	names.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_child(names)
+	room_label = _label("", 26, f_black)
+	room_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	names.add_child(room_label)
+	room_sub = _label("", 13, f_bold)
+	room_sub.modulate.a = 0.6
+	names.add_child(room_sub)
+	head.add_child(_round("help", "", "paper", func(): _show_tip(), 20.0))
+	head.add_child(_round("menu", "", "paper", _show_menu, 20.0))
+
+	hud = HudBar.new()
+	column.add_child(hud)
+
+	# 판 + 팁 카드
+	var stage := Control.new()
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.custom_minimum_size = Vector2(0, 260)
+	column.add_child(stage)
+	board = Board.new()
+	board.sfx = sfx
+	_full(board)
+	board.swiped.connect(_act)
+	stage.add_child(board)
+	_build_tip(stage)
+
+	swipe_hint = _label("판을 밀어서 이동 · 옆 칸을 눌러도 돼요", 12, f_bold)
+	swipe_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	swipe_hint.modulate.a = 0.5
+	column.add_child(swipe_hint)
+
+	# 아래: 원형 버튼 줄 (+ 선택: 방향 버튼)
+	var bar := HBoxContainer.new()
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_theme_constant_override("separation", 16)
+	column.add_child(bar)
+	pad_box = GridContainer.new()
+	pad_box.columns = 3
+	pad_box.add_theme_constant_override("h_separation", 2)
+	pad_box.add_theme_constant_override("v_separation", 2)
+	for item in [["", -1], ["up", 0], ["", -1], ["left", 3], ["", -1], ["right", 1], ["", -1], ["down", 2], ["", -1]]:
+		if item[1] < 0:
+			pad_box.add_child(_gap(34, 34))
+		else:
+			var a: int = item[1]
+			pad_box.add_child(_round(item[0], "", "paper", func(): _act(a), 16.0))
+	bar.add_child(pad_box)
+	undo_btn = _round("undo", "되돌리기", "paper", _undo, 27.0)
+	wait_btn = _round("wait", "대기", "blue", func(): _act(Rules.WAIT), 33.0)
+	throw_btn = _round("throw", "던지기", "primary", func(): _set_aim(not aiming), 27.0)
+	var restart_btn := _round("restart", "다시", "paper", _restart, 27.0)
+	bar.add_child(undo_btn)
+	bar.add_child(wait_btn)
+	bar.add_child(throw_btn)
+	bar.add_child(restart_btn)
+
+
+func _build_tip(stage: Control) -> void:
+	tip_card = PanelContainer.new()
+	tip_card.anchor_left = 0
+	tip_card.anchor_right = 1
+	tip_card.anchor_top = 1
+	tip_card.anchor_bottom = 1
+	tip_card.offset_left = 6
+	tip_card.offset_right = -10
+	tip_card.offset_top = 0
+	tip_card.offset_bottom = -8
+	tip_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	tip_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	stage.add_child(tip_card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tip_card.add_child(v)
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(h)
+	var tag := _label("TIP", 13, f_black)
+	tag.set_meta("tag", true)
+	h.add_child(tag)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(sp)
+	var ok := _label("탭해서 닫기", 12, f_bold)
+	ok.modulate.a = 0.5
+	h.add_child(ok)
+	tip_text = _label("", 15, f_regular)
+	tip_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(tip_text)
+	tip_card.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed:
+			tip_card.visible = false)
+
+
+func _style_tip() -> void:
+	if tip_card == null:
+		return
+	tip_card.add_theme_stylebox_override("panel", _card_box(pal["paper"], pal["blue"], Color(pal["yellow"], 0.95), 14))
+	for c in tip_card.get_child(0).get_child(0).get_children():
+		if c is Label and c.has_meta("tag"):
+			c.add_theme_color_override("font_color", pal["red"])
+
+
+func _show_tip() -> void:
+	tip_card.visible = true
+	tip_card.modulate.a = 0.0
+	create_tween().tween_property(tip_card, "modulate:a", 1.0, 0.2)
+
+
+# ---------- 방 고르기: 층별 인쇄물 카드 ----------
+
+func _build_rooms() -> void:
+	rooms_screen = Control.new()
+	_full(rooms_screen)
+	add_child(rooms_screen)
+	var v := VBoxContainer.new()
+	v.name = "RoomsColumn"
+	v.add_theme_constant_override("separation", 14)
+	rooms_screen.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	v.add_child(head)
+	head.add_child(_round("left", "", "paper", _show_title, 20.0))
+	var t := _label("층 안내도", 28, f_black)
+	head.add_child(t)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
+	rooms_list = VBoxContainer.new()
+	rooms_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rooms_list.add_theme_constant_override("separation", 10)
+	scroll.add_child(rooms_list)
+
+
+func _fill_rooms() -> void:
+	for c in rooms_list.get_children():
+		c.queue_free()
+	var by_floor := {}
+	var order: Array = []
+	for i in levels.size():
+		var fl: String = levels[i]["floor"]
+		if not by_floor.has(fl):
+			by_floor[fl] = []
+			order.append(fl)
+		by_floor[fl].append(i)
+	for fl in order:
+		var fh := HBoxContainer.new()
+		fh.add_theme_constant_override("separation", 10)
+		rooms_list.add_child(fh)
+		var badge := _round("", "", "badge", func(): pass, 17.0)
+		badge.text = String(fl).replace("층", "F")
+		badge.font_size = 13
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fh.add_child(badge)
+		_paint_button(badge)
+		var fl_label := _label(fl, 17, f_black)
+		fl_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		fh.add_child(fl_label)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 14)
+		grid.add_theme_constant_override("v_separation", 14)
+		rooms_list.add_child(grid)
+		for i in by_floor[fl]:
+			grid.add_child(_room_card(i))
+		rooms_list.add_child(_gap(6))
+
+
+func _room_card(i: int) -> Control:
+	var d: Dictionary = levels[i]
+	var st := store.best(d["id"])
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var cur_i := int(store.get_setting("last", 0))
+	var box := _card_box(pal["paper"], pal["blue"], Color(pal["red"] if i == cur_i else pal["blue"], 0.6), 14)
+	box.set_content_margin_all(12)
+	card.add_theme_stylebox_override("panel", box)
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(v)
+	var thumb := LevelThumb.new()
+	thumb.custom_minimum_size = Vector2(0, 84)
+	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	thumb.setup(Rules.parse_level(d), pal)
+	v.add_child(thumb)
+	var t := _label("%d. %s" % [i + 1, d["title"]], 15, f_black)
+	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(t)
+	var stars := Control.new()
+	stars.custom_minimum_size = Vector2(0, 16)
+	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stars.draw.connect(func():
+		for k in 3:
+			Icons.draw_star(stars, Vector2(8 + k * 18, 8), 8.0, pal["yellow"] if k < st else Color(pal["blue"], 0.2)))
+	v.add_child(stars)
+	card.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			sfx.play("tap")
+			_start(i))
+	return card
+
+
+# ---------- 결과 창 ----------
+
+func _dim() -> ColorRect:
+	var dim := ColorRect.new()
+	dim.color = Color(0.11, 0.16, 0.42, 0.55)
+	_full(dim)
+	return dim
+
+
+func _build_overlay() -> void:
+	overlay = Control.new()
+	_full(overlay)
+	overlay.visible = false
+	add_child(overlay)
+	overlay.add_child(_dim())
+	var center := CenterContainer.new()
+	_full(center)
+	overlay.add_child(center)
+	ov_card = PanelContainer.new()
+	ov_card.custom_minimum_size = Vector2(330, 0)
+	center.add_child(ov_card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	ov_card.add_child(v)
+	ov_stamp = _label("", 44, f_black)
+	ov_stamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ov_stamp.add_theme_constant_override("shadow_offset_x", 4)
+	ov_stamp.add_theme_constant_override("shadow_offset_y", 4)
+	ov_stamp.add_theme_constant_override("shadow_outline_size", 0)
+	v.add_child(ov_stamp)
+	ov_title = _label("", 17, f_black)
+	ov_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(ov_title)
+	ov_line = _label("", 14, f_regular)
+	ov_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ov_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ov_line.modulate.a = 0.75
+	v.add_child(ov_line)
+	ov_art = ArtView.new()
+	ov_art.custom_minimum_size = Vector2(280, 230)
+	v.add_child(ov_art)
+	ov_stars = Control.new()
+	ov_stars.custom_minimum_size = Vector2(0, 54)
+	ov_stars.draw.connect(_draw_ov_stars)
+	v.add_child(ov_stars)
+	ov_main = _ink("", "", "primary", func(): pass, 18)
+	ov_main.custom_minimum_size = Vector2(0, 58)
+	ov_alt = _ink("", "", "paper", func(): pass, 16)
+	ov_alt.custom_minimum_size = Vector2(0, 50)
+	v.add_child(ov_main)
+	v.add_child(ov_alt)
+
+
+func _draw_ov_stars() -> void:
+	var w := ov_stars.size.x
+	for k in 3:
+		var c := Vector2(w / 2 + (k - 1) * 60, 27)
+		Icons.draw_star(ov_stars, c + Vector2(3, 4), 23.0, Color(pal["blue"], 0.22))
+		if k < _stars_shown:
+			Icons.draw_star(ov_stars, c, 23.0, pal["yellow"] if k < _stars_got else Color(pal["blue"], 0.3))
+
+
+# ---------- 메뉴 (일시정지) ----------
+
+func _build_menu() -> void:
+	menu = Control.new()
+	_full(menu)
+	menu.visible = false
+	add_child(menu)
+	var dim := _dim()
+	dim.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed:
+			menu.visible = false)
+	menu.add_child(dim)
+	var center := CenterContainer.new()
+	_full(center)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(300, 0)
+	center.add_child(card)
+	menu_box = VBoxContainer.new()
+	menu_box.add_theme_constant_override("separation", 10)
+	card.add_child(menu_box)
+
+
+func _fill_menu() -> void:
+	for c in menu_box.get_children():
+		c.queue_free()
+	var t := _label("잠깐 멈춤", 24, f_black)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	menu_box.add_child(t)
+	var items: Array = [
+		_ink("계속하기", "play", "primary", func(): menu.visible = false, 17, 18),
+		_ink("방 고르기", "grid", "paper", func():
+			menu.visible = false
+			_show_rooms(), 16, 18),
+		_ink("첫 화면", "", "paper", func():
+			menu.visible = false
+			_show_title(), 16),
+	]
+	for b in items:
+		b.custom_minimum_size = Vector2(0, 52)
+		menu_box.add_child(b)
+	menu_box.add_child(_gap(4))
+	var settings: Array = _setting_items()
+	settings.append(["방향 버튼 " + ("보임" if show_pad else "숨김"), _toggle_pad])
+	for item in settings:
+		var b2 := _ink(item[0], "", "ghost", item[1], 15)
+		b2.custom_minimum_size = Vector2(0, 38)
+		menu_box.add_child(b2)
+	for b in _all_ink_buttons(menu_box):
+		_paint_button(b)
+
+
+func _show_menu() -> void:
+	_fill_menu()
+	menu.visible = true
+
+
+# ---------- 배치 ----------
+
+func _layout() -> void:
+	var margin := 16.0
+	var top := margin
+	var safe := DisplayServer.get_display_safe_area()
+	if safe.size.x > 0 and safe.position.y > 0 and DisplayServer.window_get_size().y > 0:
+		top += safe.position.y * size.y / DisplayServer.window_get_size().y
+	var w := minf(size.x - margin * 2, COL_MAX)
+	var x := floorf((size.x - w) / 2)
+	_want_h = size.y - top - margin
+	_want_w = w
+	column.position = Vector2(x, top)
+	column.size = Vector2(w, _want_h)
+	var tc: Control = title_screen.get_node("TitleColumn")
+	tc.position = Vector2(x, size.y * 0.06)
+	tc.size = Vector2(w, 0)
+	var tb: Control = title_screen.get_node("TitleBottom")
+	tb.size = Vector2(minf(w, 360), 0)
+	tb.position = Vector2(floorf((size.x - tb.size.x) / 2), size.y - 196 - margin)
+	var rc: Control = rooms_screen.get_node("RoomsColumn")
+	rc.position = Vector2(x, top)
+	rc.size = Vector2(w, _want_h)
+
+
+func _process(_delta: float) -> void:
+	# 자동 줄바꿈 라벨 때문에 열이 커지면 다시 맞춘다
+	var want := Vector2(_want_w, _want_h)
+	if column and _want_h > 0 and not column.size.is_equal_approx(want):
+		column.size = want
+		var rc: Control = rooms_screen.get_node("RoomsColumn")
+		rc.size = want
+
+
+# ---------- 화면 전환 ----------
+
+func _show_only(c: Control) -> void:
+	for s in [title_screen, game_screen, rooms_screen]:
+		s.visible = s == c
+	overlay.visible = false
+	menu.visible = false
+
+
+func _show_title() -> void:
+	_set_aim(false)
+	_overlay_gen += 1
+	_show_only(title_screen)
+	var last := int(store.get_setting("last", 0))
+	continue_btn.set_text("이어하기 · %d. %s" % [last + 1, levels[last]["title"]] if last > 0 else "시작하기")
+	_refresh_settings()
+
+
+func _show_rooms() -> void:
+	_overlay_gen += 1
+	_fill_rooms()
+	_show_only(rooms_screen)
+
+
+func _start(i: int) -> void:
+	_show_only(game_screen)
+	_load(clampi(i, 0, levels.size() - 1))
+
+
+func _load(i: int) -> void:
+	_set_aim(false)
+	_overlay_gen += 1
+	_replay_gen += 1
+	overlay.visible = false
+	var d: Dictionary = levels[i]
+	session.load_level(i, d)
+	store.set_setting("last", i)
+	floor_badge.set_text(String(d["floor"]).replace("층", "F"))
+	room_label.text = d["title"]
+	room_sub.text = "%s · 방 %d / %d" % [d["floor"], i + 1, levels.size()]
+	tip_text.text = d["tip"]
+	board.set_level(session.level, session.cur)
+	_show_tip()
+	_update_hud()
+
+
+func _update_hud() -> void:
+	if session.cur == null or hud == null:
+		return
+	var s = session.cur
+	var has_tubes := int(session.def.get("tubes", 0)) > 0
+	hud.set_data(s.moves, session.par(), s.color, int(Rules.DRY.get(s.color, 0)), s.tubes, has_tubes)
+	throw_btn.visible = has_tubes
+	throw_btn.disabled = s.tubes <= 0 or s.status != "play"
+	undo_btn.disabled = not session.can_undo()
+	pad_box.visible = show_pad
+	swipe_hint.visible = not show_pad
+	undo_btn.queue_redraw()
+	throw_btn.queue_redraw()
+	if s.tubes <= 0 and aiming:
+		_set_aim(false)
+
+
+# ---------- 행동 ----------
+
+func _act(a: int) -> void:
+	if not game_screen.visible or overlay.visible or menu.visible:
+		return
+	if session.cur == null or session.cur.status != "play":
+		return
+	tip_card.visible = false
+	if aiming and a < 4:
+		a += 5
+		_set_aim(false)
+	elif aiming and a == 4:
+		_set_aim(false)
+		return
+	var r := session.act(a)
+	if r.is_empty():
+		board.nudge()
+		if a >= 5:
+			_toast("거기로는 못 던져요")
+		return
+	board.play(r)
+	var n = r["next"]
+	var g_delay := 320 if not n.last_throw.is_empty() else 0
+	for e in r["events"]:
+		if e["type"] == "color":
+			_toast("신발에 %s 물감 · %d턴 뒤 마름" % [NAMES[n.color], Rules.DRY[n.color]] if n.color != "" else "신발을 씻었다 · 발자국 안 남음")
+	if n.status == "caught":
+		_after(650 + g_delay, _show_caught)
+	elif n.status == "win":
+		_after(650, _show_win)
+	_update_hud()
+
+
+func _after(ms: int, fn: Callable) -> void:
+	var g := _overlay_gen
+	get_tree().create_timer(ms / 1000.0).timeout.connect(func():
+		if g == _overlay_gen:
+			fn.call())
+
+
+func _undo() -> void:
+	if not game_screen.visible:
+		return
+	if session.undo():
+		_overlay_gen += 1
+		_replay_gen += 1
+		overlay.visible = false
+		_set_aim(false)
+		board.set_state(session.cur)
+		_update_hud()
+
+
+func _restart() -> void:
+	if game_screen.visible:
+		_load(session.index)
+		tip_card.visible = false
+
+
+func _set_aim(on: bool) -> void:
+	aiming = on and session.cur != null and session.cur.tubes > 0 and session.cur.status == "play"
+	if board:
+		board.aiming = aiming
+		board.queue_redraw()
+	if throw_btn:
+		throw_btn.set_meta("role", "blue" if aiming else "primary")
+		_paint_button(throw_btn)
+		throw_btn.set_text("방향은?" if aiming else "던지기")
+	if aiming:
+		_toast("던질 방향으로 밀거나 누르세요")
+
+
+func _toast(msg: String) -> void:
+	toast.text = msg
+	toast.reset_size()
+	toast.position = Vector2((size.x - toast.size.x) / 2, column.position.y + 116)
+	if toast_tw:
+		toast_tw.kill()
+	toast.modulate.a = 1.0
+	toast_tw = create_tween()
+	toast_tw.tween_interval(1.6)
+	toast_tw.tween_property(toast, "modulate:a", 0.0, 0.25)
+
+
+# ---------- 결과 창 ----------
+
+func _open_overlay() -> void:
+	overlay.visible = true
+	ov_card.modulate.a = 0.0
+	await get_tree().process_frame
+	ov_card.pivot_offset = ov_card.size / 2
+	ov_card.scale = Vector2(0.9, 0.9)
+	var tw := create_tween().set_parallel()
+	tw.tween_property(ov_card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ov_card, "modulate:a", 1.0, 0.15)
+
+
+func _show_caught() -> void:
+	var s = session.cur
+	if s.status != "caught":
+		return
+	var g = s.guards[s.caught_by] if s.caught_by >= 0 else null
+	var kind: String = g.type if g else "aide"
+	ov_stamp.text = "들켰다!"
+	ov_stamp.add_theme_color_override("font_color", pal["red"])
+	ov_stamp.add_theme_color_override("font_shadow_color", Color(pal["blue"], 0.8))
+	ov_title.text = "경비에게 걸렸다" if kind == "guard" else "조교에게 걸렸다"
+	var arr: Array = LINES[kind]
+	ov_line.text = arr[(s.moves + session.index) % arr.size()]
+	ov_art.visible = false
+	ov_stars.visible = false
+	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)
+	_open_overlay()
+
+
+func _show_win() -> void:
+	var s = session.cur
+	if s.status != "win":
+		return
+	var st := Session.stars_for(s.moves, session.par())
+	store.set_best(session.def["id"], st)
+	ov_stamp.text = "탈출!"
+	ov_stamp.add_theme_color_override("font_color", pal["blue"])
+	ov_stamp.add_theme_color_override("font_shadow_color", Color(pal["yellow"], 0.95))
+	ov_title.text = session.def["title"]
+	ov_line.text = "%d수 · 최소 %d수 · 당신의 동선이 남긴 작품" % [s.moves, session.par()]
+	ov_art.visible = true
+	ov_art.setup(session.level, s.art, style, board.pal, _px)
+	ov_stars.visible = true
+	_stars_shown = 0
+	_stars_got = st
+	ov_stars.queue_redraw()
+	var last := session.index >= levels.size() - 1
+	var next_i := 0 if last else session.index + 1
+	_set_ov_buttons("처음 방부터" if last else "다음 방", "next", func(): _load(next_i), "이 방 다시", _restart)
+	_open_overlay()
+	# 리플레이: 발자국을 순서대로 다시 찍고 별을 하나씩
+	_replay_gen += 1
+	var gen := _replay_gen
+	var total: int = s.art.size()
+	var step_ms := clampf(1500.0 / total, 45.0, 110.0)
+	for k in range(1, total + 1):
+		var kk := k
+		get_tree().create_timer(step_ms * k / 1000.0).timeout.connect(func():
+			if gen != _replay_gen:
+				return
+			ov_art.set_count(kk)
+			var a: Dictionary = s.art[kk - 1]
+			if a["c"] != "":
+				sfx.play("paint")
+			if kk == total:
+				for i in 3:
+					var idx := i
+					get_tree().create_timer((180 + i * 260) / 1000.0).timeout.connect(func():
+						if gen != _replay_gen:
+							return
+						_stars_shown = idx + 1
+						ov_stars.queue_redraw()
+						if idx < st:
+							sfx.play("star", idx)))
+
+
+func _set_ov_buttons(main_text: String, main_icon: String, main_cb: Callable, alt_text: String, alt_cb: Callable) -> void:
+	for b in [ov_main, ov_alt]:
+		for c in b.pressed.get_connections():
+			b.pressed.disconnect(c["callable"])
+	ov_main.icon_name = main_icon
+	ov_main.set_text(main_text)
+	ov_alt.set_text(alt_text)
+	ov_main.pressed.connect(main_cb)
+	ov_alt.pressed.connect(alt_cb)
+	_paint_button(ov_main)
+	_paint_button(ov_alt)
+
+
+# ---------- 설정 ----------
+
+func _toggle_sound() -> void:
+	sound_on = not sound_on
+	sfx.enabled = sound_on
+	store.set_setting("sound", sound_on)
+	if sound_on:
+		sfx.play("star", 0)
+	_refresh_settings()
+
+
+func _toggle_style() -> void:
+	style = {"riso": "sketch", "sketch": "pixel", "pixel": "riso"}.get(style, "riso")
+	store.set_setting("style", style)
+	_apply_theme()
+
+
+func _toggle_theme() -> void:
+	theme_mode = {"auto": "light", "light": "dark", "dark": "auto"}[theme_mode]
+	store.set_setting("theme", theme_mode)
+	_apply_theme()
+
+
+func _toggle_pad() -> void:
+	show_pad = not show_pad
+	store.set_setting("pad", show_pad)
+	_update_hud()
+	_fill_menu()
+
+
+# ---------- 키보드 ----------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	var k: int = event.keycode
+	if menu.visible:
+		if k == KEY_ESCAPE:
+			menu.visible = false
+		get_viewport().set_input_as_handled()
+		return
+	if rooms_screen.visible:
+		if k == KEY_ESCAPE:
+			_show_title()
+		return
+	if title_screen.visible:
+		if k == KEY_ENTER or k == KEY_SPACE:
+			continue_btn.pressed.emit()
+		return
+	if overlay.visible:
+		if k == KEY_ENTER or k == KEY_SPACE:
+			ov_main.pressed.emit()
+		elif k == KEY_Z or k == KEY_BACKSPACE:
+			_undo()
+		elif k == KEY_R:
+			_restart()
+		get_viewport().set_input_as_handled()
+		return
+	var map := {KEY_UP: 0, KEY_W: 0, KEY_RIGHT: 1, KEY_D: 1, KEY_DOWN: 2, KEY_S: 2, KEY_LEFT: 3, KEY_A: 3, KEY_SPACE: 4, KEY_PERIOD: 4}
+	if map.has(k):
+		_act(map[k])
+	elif k == KEY_Z or k == KEY_BACKSPACE:
+		_undo()
+	elif k == KEY_R:
+		_restart()
+	elif k == KEY_T or k == KEY_F:
+		_set_aim(not aiming)
+	elif k == KEY_ESCAPE:
+		if aiming:
+			_set_aim(false)
+		else:
+			_show_menu()
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+# ---------- 개발용: 명령줄 ----------
+# godot --path . -- --level=4 --style=pixel --theme=dark --play=solution --rooms --menu --tip --pad --shot=out.png
+
+func _handle_cmdline() -> void:
+	var args := {}
+	for a in OS.get_cmdline_user_args():
+		var kv := a.trim_prefix("--").split("=", true, 1)
+		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	if args.is_empty():
+		return
+	if args.has("shot"):
+		store.readonly = true
+	if args.has("theme"):
+		theme_mode = args["theme"]
+	if args.has("style"):
+		style = args["style"]
+	if args.has("pad"):
+		show_pad = true
+	_apply_theme()
+	if args.has("level"):
+		_start(int(args["level"]) - 1)
+		if not args.has("tip"):
+			tip_card.visible = false
+	if args.has("play") and game_screen.visible:
+		var path: Array = Rules.parse_path(session.def["solution"]) if args["play"] == "solution" else Rules.parse_path(args["play"])
+		for a in path:
+			_act(a)
+			await get_tree().create_timer(0.05).timeout
+	if args.has("rooms"):
+		_show_rooms()
+	if args.has("menu"):
+		_show_menu()
+	if args.has("shot"):
+		await get_tree().create_timer(float(args.get("wait", "1.0"))).timeout
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(args["shot"])
+		print("screenshot: ", args["shot"])
+		get_tree().quit()

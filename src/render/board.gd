@@ -1,0 +1,1046 @@
+# 게임판 렌더러 + 게임 주스. 상태를 읽기만 한다 (규칙은 src/core 에만).
+# 스케치북·픽셀 두 스타일을 옵션으로 유지한다 (docs/05-ART-AUDIO.md).
+extends Control
+
+signal swiped(dir: int)
+
+const Rules = preload("res://src/core/rules.gd")
+const Palette = preload("res://src/render/palette.gd")
+const PixelArt = preload("res://src/render/pixel_art.gd")
+const RisoArt = preload("res://src/render/riso_art.gd")
+
+const SWIPE_MIN := 22.0
+
+var sfx: Node
+var font: Font
+var pal: Dictionary = Palette.make(false)
+var style := "sketch"
+var reduce_motion := false
+var aiming := false
+
+var L
+var cur
+
+var S := 40.0
+var _origin := Vector2.ZERO
+var _base := Transform2D.IDENTITY
+var _px := PixelArt.new()
+var _ri := RisoArt.new()
+var _void := {}  # 리소: 방 바깥의 빈 벽 칸
+var _rng := RandomNumberGenerator.new()
+
+# 연출 상태
+var _anim := {}
+var _particles: Array = []
+var _pops: Array = []
+var _shake := 0.0
+var _flash := 0.0
+var _projectile := {}
+var _stamp := {}
+var _badge_pop := {}
+var _gen := 0
+var _drag_from = null
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	resized.connect(_layout)
+
+
+func set_level(level, state) -> void:
+	L = level
+	cur = state
+	_void = _find_void(level)
+	_player_facing = 2
+	clear_fx()
+	_layout()
+
+
+func set_state(state) -> void:
+	cur = state
+	clear_fx()
+
+
+func set_style(s: String) -> void:
+	style = s
+	_layout()
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if s == "pixel" else CanvasItem.TEXTURE_FILTER_LINEAR
+	queue_redraw()
+
+
+func clear_fx() -> void:
+	_gen += 1
+	_anim = {}
+	_particles = []
+	_pops = []
+	_shake = 0.0
+	_flash = 0.0
+	_projectile = {}
+	_stamp = {}
+	_badge_pop = {}
+	queue_redraw()
+
+
+func _layout() -> void:
+	if L == null:
+		return
+	var pad := 32.0 if style == "riso" else 0.0  # 리소: 종이 여백과 맞춤표 자리
+	S = floorf(minf(minf((size.x - pad) / L.w, (size.y - pad) / L.h), 64.0))
+	S = maxf(S, 8.0)
+	_origin = ((size - Vector2(L.w, L.h) * S) / 2.0).floor()
+	queue_redraw()
+
+
+func board_rect() -> Rect2:
+	return Rect2(_origin, Vector2(L.w, L.h) * S) if L else Rect2()
+
+
+static func _now() -> float:
+	return Time.get_ticks_usec() / 1000.0
+
+
+static func _ease(t: float) -> float:
+	return 1.0 - pow(1.0 - t, 3.0)
+
+
+func _center(p: Vector2i) -> Vector2:
+	return Vector2(p.x * S + S / 2.0, p.y * S + S / 2.0)
+
+
+func _later(ms: float, fn: Callable) -> void:
+	var g := _gen
+	get_tree().create_timer(0.0 if reduce_motion else ms / 1000.0).timeout.connect(func():
+		if g == _gen:
+			fn.call())
+
+
+func _sfx(name: String, v := -1) -> void:
+	if sfx:
+		sfx.play(name, v)
+
+
+func _burst(at: Vector2, col: Color, n: int, speed: float, sz: float, grav := 900.0) -> void:
+	if reduce_motion:
+		n = ceili(n / 4.0)
+	for i in n:
+		var a := _rng.randf() * TAU
+		var v := speed * (0.4 + _rng.randf() * 0.8)
+		_particles.append({"p": at, "v": Vector2(cos(a) * v, sin(a) * v - speed * 0.3), "g": grav,
+			"life": 0.0, "max": 0.35 + _rng.randf() * 0.35, "r": sz * (0.5 + _rng.randf() * 0.7), "col": col})
+
+
+func pop(text: String, at: Vector2, col: Color, sz: float, dur := 900.0) -> void:
+	_pops.append({"text": text, "p": at, "col": col, "size": sz, "start": _now(), "dur": dur})
+
+
+func paint_col(c: String) -> Color:
+	return Palette.paint(pal, c)
+
+
+## 잘못된 행동: 판을 살짝 흔든다
+func nudge() -> void:
+	_shake = maxf(_shake, 5.0)
+	_sfx("bump")
+
+
+## 한 수 진행 결과를 받아 연출을 시작한다 (prototype ui.js act)
+func play(result: Dictionary) -> void:
+	var prev = result["prev"]
+	var n = result["next"]
+	var events: Array = result["events"]
+	cur = n
+	if prev.px != n.px or prev.py != n.py:
+		_player_facing = Rules.DX.find(n.px - prev.px) if n.px != prev.px else (0 if n.py < prev.py else 2)
+	elif not n.last_throw.is_empty():
+		var tv: Vector2i = n.last_throw["to"] - n.last_throw["from"]
+		_player_facing = (1 if tv.x > 0 else 3) if tv.x != 0 else (0 if tv.y < 0 else 2)
+	var t := _now()
+	var g_delay := 320.0 if (not n.last_throw.is_empty() and not reduce_motion) else 0.0
+	_anim = {"start": t, "dur": 1.0 if reduce_motion else 150.0, "g_delay": g_delay, "prev": prev}
+	var pc := _center(Vector2i(n.px, n.py))
+	for e in events:
+		match e["type"]:
+			"move":
+				_sfx("step")
+			"push":
+				_sfx("push")
+				_shake = maxf(_shake, 3.0)
+				var sp: Vector2 = _center(e["pos"])
+				_later(120, func(): _burst(sp + Vector2(0, S * 0.3), pal["ink_soft"], 10, 120, S * 0.05, 300))
+			"pool":
+				var col := paint_col(e["c"])
+				_later(120, func():
+					_burst(pc, col, 22, 260, S * 0.09)
+					_sfx("splash")
+					pop("첨벙!", pc - Vector2(0, S * 0.5), col, S * 0.42)
+					_shake = maxf(_shake, 4.0))
+			"wash":
+				_later(120, func():
+					_burst(pc, pal["blue"], 16, 200, S * 0.06, 200)
+					_sfx("wash")
+					pop("뽀득", pc - Vector2(0, S * 0.5), pal["blue"], S * 0.36))
+			"stamp":
+				var col2 := paint_col(e["c"])
+				_stamp = {"key": e["pos"], "start": t + 110}
+				_later(110, func():
+					_burst(pc + Vector2(0, S * 0.1), col2, 7, 140, S * 0.045)
+					_sfx("stamp"))
+			"dry":
+				var dp := _center(e["pos"])
+				_later(170, func():
+					_burst(dp, pal["ink_soft"], 5, 60, S * 0.04, -80)
+					_sfx("dry"))
+			"throw":
+				var keys: Array = e["splash"]
+				var to_p := _center(e["to"])
+				var hit: int = e["hit"]
+				_projectile = {"from": _center(e["from"]), "to": to_p, "start": t, "dur": 1.0 if reduce_motion else 300.0, "keys": keys}
+				_sfx("whoosh")
+				_later(300, func():
+					_projectile = {}
+					_burst(to_p, pal["red"], 34, 360, S * 0.1)
+					_sfx("splat")
+					_shake = maxf(_shake, 9.0)
+					for i in range(1, keys.size()):
+						_burst(_center(keys[i]), pal["red"], 10, 200, S * 0.07)
+					pop("철퍽! 명중" if hit >= 0 else "철퍽!", to_p - Vector2(0, S * 0.55), pal["red"], S * 0.48, 1000))
+			"spotted":
+				var gi: int = e["guard"]
+				var gp := _center(e["pos"])
+				_badge_pop[gi] = t + 150 + g_delay
+				_later(150 + g_delay, func():
+					_sfx("alert")
+					pop("발견!", gp - Vector2(0, S * 0.75), pal["red"], S * 0.4)
+					_shake = maxf(_shake, 3.0))
+			"lost":
+				var gi2: int = e["guard"]
+				var gp2 := _center(e["pos"])
+				_badge_pop[gi2] = t + 150 + g_delay
+				_later(160 + g_delay, func():
+					_sfx("lost")
+					pop("따돌림!", gp2 - Vector2(0, S * 0.8), pal["exit"], S * 0.55, 1300)
+					_burst(gp2 - Vector2(0, S * 0.4), pal["yellow"], 18, 220, S * 0.06, 400))
+			"caught":
+				var cg: int = e["guard"]
+				_later(150 + g_delay, func():
+					_sfx("caught")
+					_shake = 12.0
+					_flash = 0.5
+					if cg >= 0 and cg < cur.guards.size():
+						var g = cur.guards[cg]
+						pop("들켰다!", _center(Vector2i(g.x, g.y)) - Vector2(0, S * 0.7), pal["red"], S * 0.55, 1200))
+			"win":
+				_later(150, func():
+					_sfx("win")
+					_burst(pc, pal["yellow"], 30, 300, S * 0.08)
+					_burst(pc, pal["red"], 16, 260, S * 0.07)
+					_burst(pc, pal["blue"], 16, 260, S * 0.07))
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	var dt := minf(0.05, delta)
+	for p in _particles:
+		p["life"] += dt
+		var v: Vector2 = p["v"]
+		v.y += p["g"] * dt
+		p["p"] += v * dt
+		v.x *= 0.96
+		p["v"] = v
+	_particles = _particles.filter(func(p): return p["life"] < p["max"])
+	var ts := _now()
+	_pops = _pops.filter(func(p): return ts - p["start"] < p["dur"])
+	_shake *= 0.82
+	if _shake < 0.2:
+		_shake = 0.0
+	_flash *= 0.9
+	if _flash < 0.02:
+		_flash = 0.0
+	queue_redraw()
+
+
+# ---------- 입력 (스와이프, 인접 칸 탭) ----------
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_drag_from = event.position
+			if sfx and sfx.has_method("unlock"):
+				sfx.unlock()
+		elif _drag_from != null:
+			var d: Vector2 = event.position - _drag_from
+			var start: Vector2 = _drag_from
+			_drag_from = null
+			if maxf(absf(d.x), absf(d.y)) >= SWIPE_MIN:
+				swiped.emit((1 if d.x > 0 else 3) if absf(d.x) > absf(d.y) else (2 if d.y > 0 else 0))
+			elif L and cur:
+				# 탭: 플레이어 상하좌우 칸을 누르면 그쪽으로
+				var cell := ((start - _origin) / S).floor()
+				var rel := Vector2i(cell) - Vector2i(cur.px, cur.py)
+				if absi(rel.x) + absi(rel.y) == 1:
+					swiped.emit(Rules.DX.find(rel.x) if rel.x != 0 else (0 if rel.y < 0 else 2))
+		accept_event()
+
+
+# ---------- 그리기 도우미 ----------
+
+var _cur_xf := Transform2D.IDENTITY  # 지금 걸린 그리기 변환 (좌우 뒤집기에 씀)
+
+
+func _xf(pos: Vector2, rot := 0.0, sc := Vector2.ONE) -> void:
+	_cur_xf = _base * Transform2D(rot, sc, 0.0, pos)
+	draw_set_transform_matrix(_cur_xf)
+
+
+func _reset_xf() -> void:
+	_cur_xf = _base
+	draw_set_transform_matrix(_base)
+
+
+func _ellipse_pts(c: Vector2, rx: float, ry: float, rot := 0.0, segs := 22) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in segs:
+		var a := TAU * i / segs
+		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry).rotated(rot))
+	return pts
+
+
+func _ellipse(c: Vector2, rx: float, ry: float, col: Color, rot := 0.0) -> void:
+	if rx <= 0.0 or ry <= 0.0:
+		return
+	draw_colored_polygon(_ellipse_pts(c, rx, ry, rot), col)
+
+
+func _ellipse_line(c: Vector2, rx: float, ry: float, col: Color, w: float, rot := 0.0) -> void:
+	var pts := _ellipse_pts(c, rx, ry, rot, 28)
+	pts.append(pts[0])
+	draw_polyline(pts, col, w, true)
+
+
+func _text(text: String, c: Vector2, sz: float, col: Color, align := HORIZONTAL_ALIGNMENT_CENTER, outline := 0.0, outline_col := Color.WHITE) -> void:
+	var fs := maxi(6, roundi(sz))
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var x := c.x - w / 2.0
+	if align == HORIZONTAL_ALIGNMENT_RIGHT:
+		x = c.x - w
+	var y := c.y + (font.get_ascent(fs) - font.get_descent(fs)) / 2.0
+	if outline > 0.0:
+		draw_string_outline(font, Vector2(x, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, roundi(outline), outline_col)
+	draw_string(font, Vector2(x, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _tex(tex: Texture2D, pos: Vector2, sz: float, mod := Color.WHITE) -> void:
+	draw_texture_rect(tex, Rect2(pos.round(), Vector2(ceilf(sz), ceilf(sz))), false, mod)
+
+
+func _hatch(x: float, y: float, s: float, col: Color) -> void:
+	var i := -s
+	while i < s:
+		var u0 := maxf(0.0, -i)
+		var u1 := minf(s, s - i)
+		if u1 > u0:
+			draw_line(Vector2(x + i + u0, y + s - u0), Vector2(x + i + u1, y + s - u1), col, 1.0, true)
+		i += 6.0
+
+
+func _bezier(p0: Vector2, c: Vector2, p1: Vector2, out: PackedVector2Array, steps := 8) -> void:
+	for k in range(1, steps + 1):
+		var t := float(k) / steps
+		out.append(p0.lerp(c, t).lerp(c.lerp(p1, t), t))
+
+
+# 스케치 발자국 (두 발)
+func _foot(c: Vector2, dir: int, col: Color, alpha: float, sc: float) -> void:
+	var ang: float = [0.0, PI / 2, PI, -PI / 2][clampi(dir, 0, 3)]
+	_xf(c, ang, Vector2(sc, sc))
+	var cc := Color(col, col.a * alpha)
+	var w := S * 0.11
+	var h := S * 0.2
+	for side in [-1, 1]:
+		var o := Vector2(side * S * 0.13, side * S * 0.07)
+		_ellipse(o, w, h, cc)
+		_ellipse(o + Vector2(0, h * 1.2), w * 0.75, w * 0.6, cc)
+	_reset_xf()
+
+
+func _splat(c: Vector2, col: Color, alpha: float, sc: float) -> void:
+	_xf(c, 0.0, Vector2(sc, sc))
+	var cc := Color(col, col.a * alpha)
+	draw_circle(Vector2.ZERO, S * 0.24, cc)
+	for i in 7:
+		var ang := i * 0.9 + 0.4
+		var d := S * (0.28 + (i % 3) * 0.05)
+		draw_circle(Vector2(cos(ang), sin(ang)) * d, S * (0.05 + (i % 2) * 0.03), cc)
+	_reset_xf()
+
+
+# ---------- 그리기 ----------
+
+func _draw() -> void:
+	if L == null or cur == null or font == null:
+		return
+	var ts := _now()
+	var shake_off := Vector2.ZERO
+	if _shake > 0.0 and not reduce_motion:
+		shake_off = Vector2((_rng.randf() - 0.5) * _shake, (_rng.randf() - 0.5) * _shake)
+	_base = Transform2D(0.0, _origin + shake_off)
+	_cur_xf = _base
+	_reset_xf()
+	var pixel := style == "pixel"
+	var riso := style == "riso"
+	var ink: Color = pal["ink"]
+	var paper: Color = pal["paper"]
+
+	var raw := 1.0
+	var e := 1.0
+	var prev = null
+	var g_raw := 1.0
+	var prev_g = null
+	if not _anim.is_empty():
+		raw = clampf((ts - _anim["start"]) / _anim["dur"], 0.0, 1.0)
+		e = _ease(raw)
+		if raw < 1.0:
+			prev = _anim["prev"]
+		g_raw = clampf((ts - _anim["start"] - _anim["g_delay"]) / maxf(1.0, _anim["dur"]), 0.0, 1.0)
+		if g_raw < 1.0:
+			prev_g = _anim["prev"]
+	var e_g := _ease(g_raw)
+
+	# 종이 그림자 (판 뒤)
+	if riso:
+		_riso_sheet()
+	elif not pixel:
+		draw_rect(Rect2(Vector2(-6, -6), Vector2(L.w * S + 12, L.h * S + 12)), pal["card"])
+
+	# 타일
+	for y in L.h:
+		for x in L.w:
+			var t: String = L.rows[y][x]
+			var p0 := Vector2(x * S, y * S)
+			if riso:
+				_riso_tile(x, y, t, p0, ts)
+				continue
+			if pixel:
+				if t == "#":
+					_tex(_px.wall_tex(x, y, pal["wall"], pal["ink_soft"]), p0, S)
+					continue
+				_tex(_px.floor_tex(x, y, paper, pal["wall"]), p0, S)
+				if Rules.POOLS.contains(t):
+					_tex(_px.pool_tex(paint_col(t), int(ts / 400.0) % 2), p0, S)
+				elif t == "W":
+					_tex(_px.wash_tex(pal["wash"], pal["blue"]), p0, S)
+				elif t == "E":
+					_tex(_px.door_tex(), p0, S)
+				continue
+			if t == "#":
+				draw_rect(Rect2(p0, Vector2(S, S)), pal["wall"])
+				_hatch(p0.x, p0.y, S, pal["line"])
+				continue
+			draw_rect(Rect2(p0, Vector2(S, S)), paper)
+			draw_rect(Rect2(p0 + Vector2(0.5, 0.5), Vector2(S - 1, S - 1)), pal["line"], false, 1.0)
+			if Rules.POOLS.contains(t):
+				var wob := 1.0 + sin(ts / 500.0 + x + y) * 0.03
+				_ellipse(p0 + Vector2(S / 2, S / 2), S * 0.36 * wob, S * 0.28 / wob, paint_col(t), 0.3)
+				_ellipse(p0 + Vector2(S * 0.42, S * 0.4), S * 0.08, S * 0.05, Color(1, 1, 1, 0.55), 0.3)
+			elif t == "W":
+				draw_rect(Rect2(p0 + Vector2(3, 3), Vector2(S - 6, S - 6)), pal["wash"])
+				var pts := PackedVector2Array([p0 + Vector2(S / 2, S * 0.22)])
+				_bezier(p0 + Vector2(S / 2, S * 0.22), p0 + Vector2(S * 0.75, S * 0.55), p0 + Vector2(S / 2, S * 0.74), pts)
+				_bezier(p0 + Vector2(S / 2, S * 0.74), p0 + Vector2(S * 0.25, S * 0.55), p0 + Vector2(S / 2, S * 0.22), pts)
+				pts.remove_at(pts.size() - 1)
+				draw_colored_polygon(pts, pal["blue"])
+			elif t == "E":
+				draw_rect(Rect2(p0 + Vector2(S * 0.18, S * 0.1), Vector2(S * 0.64, S * 0.82)), pal["exit"])
+				draw_circle(p0 + Vector2(S * 0.68, S * 0.55), S * 0.05, paper)
+				_text("출구", p0 + Vector2(S / 2, S * 0.34), S * 0.22, paper)
+
+	# 물감 (발자국·튀김)
+	var proj_keys: Array = _projectile.get("keys", [])
+	for a in cur.art:
+		if a["c"] == "":
+			continue
+		var k := Vector2i(a["x"], a["y"])
+		var p = cur.paint.get(k)
+		if p == null or p.t != a["t"]:
+			continue
+		var splat: bool = a.get("splat", false)
+		if not _projectile.is_empty() and splat and proj_keys.has(k):
+			continue
+		var wet: bool = cur.turn < p.d
+		var frac: float = float(p.d - cur.turn) / float(Rules.DRY[a["c"]]) if wet else 0.0
+		var sc := 1.0
+		var al: float = 0.55 + 0.42 * frac if wet else 0.28
+		if not _stamp.is_empty() and _stamp["key"] == k and p.t == cur.turn - 1:
+			var st: float = (ts - _stamp["start"]) / 200.0
+			if st < 0.0:
+				continue
+			if st < 1.0:
+				sc = 1.6 - 0.6 * _ease(st)
+				al *= clampf(st * 2.0, 0.0, 1.0)
+		var c := _center(k)
+		if a.get("small", false):
+			sc *= 0.65
+		var col := paint_col(a["c"])
+		if pixel:
+			var sz := S * sc
+			var tex: Texture2D = _px.splat_tex() if splat else _px.foot_tex(a["d"])
+			_tex(tex, c - Vector2(sz, sz) / 2.0, sz, Color(col, al))
+		elif riso:
+			# 판 어긋남: 같은 잉크를 살짝 밀린 자리에 한 번 더
+			var mis := _mis()
+			if splat:
+				_tex_c(_sprite("splat"), c, S * 0.95 * sc, Color(1, 1, 1, al))
+			else:
+				_foot(c + mis, a["d"], col, al * 0.35, sc)
+				_foot(c, a["d"], col, al, sc)
+		elif splat:
+			_splat(c, col, al, sc)
+		else:
+			_foot(c, a["d"], col, al, sc)
+		if wet:
+			if not pixel and not riso:
+				var sh := 0.35 + 0.3 * sin(ts / 260.0 + a["x"] * 2 + a["y"])
+				_ellipse(c + Vector2(-S * 0.12, -S * 0.12), S * 0.07, S * 0.035, Color(1, 1, 1, sh), -0.6)
+			_text(str(p.d - cur.turn), Vector2(k.x * S + S - 4, k.y * S + S - 5 - S * 0.08), S * 0.22, ink, HORIZONTAL_ALIGNMENT_RIGHT)
+
+	# 시야 (이동이 끝난 뒤에)
+	var v_alpha := g_raw if prev_g != null else 1.0
+	for g in cur.guards:
+		for v in Rules.vision_tiles(L, cur, g):
+			if pixel:
+				var q := S / 8.0
+				var col: Color = pal["sight_px"]
+				col.a *= v_alpha
+				for yy in 8:
+					for xx in 8:
+						if (xx + yy) % 2 == 0:
+							draw_rect(Rect2(Vector2(v.x * S + xx * q, v.y * S + yy * q).round(), Vector2(ceilf(q), ceilf(q))), col)
+			elif riso:
+				var col3: Color = pal["sight"]
+				col3.a *= v_alpha
+				_tex(_ri.halftone(6, 0.42), Vector2(v.x * S, v.y * S), S, col3)
+			else:
+				var col2: Color = pal["sight"]
+				col2.a *= v_alpha
+				draw_rect(Rect2(Vector2(v.x * S + 2, v.y * S + 2), Vector2(S - 4, S - 4)), col2)
+
+	# 조준 미리보기
+	if aiming:
+		for d in 4:
+			var x: int = cur.px
+			var y: int = cur.py
+			for i in 3:
+				var nx: int = x + Rules.DX[d]
+				var ny: int = y + Rules.DY[d]
+				if Rules.tile_at(L, nx, ny) == "#" or Rules.statue_at(cur, nx, ny) >= 0:
+					break
+				x = nx
+				y = ny
+				if Rules.guard_at(cur, nx, ny, -1) >= 0:
+					break
+			if x == cur.px and y == cur.py:
+				continue
+			var r := Rect2(Vector2(x * S + 6, y * S + 6), Vector2(S - 12, S - 12))
+			var red: Color = pal["red"]
+			draw_dashed_line(r.position, r.position + Vector2(r.size.x, 0), red, 2.0, 4.0)
+			draw_dashed_line(r.position + Vector2(r.size.x, 0), r.end, red, 2.0, 4.0)
+			draw_dashed_line(r.end, r.position + Vector2(0, r.size.y), red, 2.0, 4.0)
+			draw_dashed_line(r.position + Vector2(0, r.size.y), r.position, red, 2.0, 4.0)
+
+	if riso:
+		_riso_actors(prev, e, prev_g, e_g, g_raw, raw, ts)
+
+	# 석고상
+	for i in cur.statues.size():
+		var sp := Vector2(cur.statues[i])
+		if prev != null:
+			sp = Vector2(prev.statues[i]).lerp(sp, e)
+		var c := sp * S + Vector2(S / 2, S / 2)
+		if pixel:
+			_tex(_px.statue_tex(), c - Vector2(S, S) / 2, S)
+			continue
+		if riso:
+			continue
+		_ellipse(c + Vector2(0, S * 0.37), S * 0.3, S * 0.07, Color(0, 0, 0, 0.12))
+		var base := PackedVector2Array([c + Vector2(-S * 0.28, S * 0.36), c + Vector2(S * 0.28, S * 0.36), c + Vector2(S * 0.18, S * 0.08), c + Vector2(-S * 0.18, S * 0.08)])
+		draw_colored_polygon(base, pal["plaster"])
+		var outline := base.duplicate()
+		outline.append(base[0])
+		draw_polyline(outline, ink, 1.5, true)
+		_ellipse(c + Vector2(0, -S * 0.1), S * 0.16, S * 0.2, pal["plaster"])
+		_ellipse_line(c + Vector2(0, -S * 0.1), S * 0.16, S * 0.2, ink, 1.5)
+
+	# 적
+	for i in cur.guards.size():
+		if riso:
+			break
+		var g = cur.guards[i]
+		var gp := Vector2(g.x, g.y)
+		var hop := 0.0
+		if prev_g != null and i < prev_g.guards.size():
+			var pg = prev_g.guards[i]
+			gp = Vector2(pg.x, pg.y).lerp(gp, e_g)
+			if pg.x != g.x or pg.y != g.y:
+				hop = sin(PI * g_raw) * S * 0.1
+		var c := gp * S + Vector2(S / 2, S / 2 - hop)
+		var r := S * 0.32
+		if pixel:
+			_draw_pixel_person(c, g)
+		elif riso:
+			_riso_person(c, gp * S + Vector2(S / 2, S / 2), g)
+		else:
+			_ellipse(gp * S + Vector2(S / 2, S / 2 + r * 0.95), r * 0.8, r * 0.22, Color(0, 0, 0, 0.15))
+			draw_circle(c, r, pal["aide"] if g.type == "aide" else pal["guard"])
+			if g.type == "guard":
+				draw_rect(Rect2(c + Vector2(-r * 0.8, -r * 1.05), Vector2(r * 1.6, r * 0.35)), ink)
+			var dx: float = Rules.DX[g.facing]
+			var dy: float = Rules.DY[g.facing]
+			for s in [-1, 1]:
+				draw_circle(c + Vector2(dx * r * 0.45 + dy * s * r * 0.35, dy * r * 0.45 - dx * s * r * 0.35), r * 0.2, Color.WHITE)
+			for s in [-1, 1]:
+				draw_circle(c + Vector2(dx * r * 0.6 + dy * s * r * 0.35, dy * r * 0.6 - dx * s * r * 0.35), r * 0.09, Color("#111111"))
+			if g.blind > 0:
+				var bc := Color(pal["red"], 0.92)
+				_ellipse(c + Vector2(dx, dy) * r * 0.45, r * 0.66, r * 0.34, bc, PI / 2 if g.facing % 2 else 0.0)
+				for k in 3:
+					draw_circle(c + Vector2(dx * r * 0.45 + (k - 1) * r * 0.3, dy * r * 0.45 + r * 0.45 + k * 2), r * 0.08, bc)
+		var badge := "!" if g.mode == "approach" or g.mode == "track" else ("?" if g.mode == "lost" else "")
+		if badge != "":
+			var bs := 1.0
+			var rot := 0.0
+			if _badge_pop.has(i):
+				var bt: float = (ts - _badge_pop[i]) / 350.0
+				if bt < 0.0:
+					bs = 0.0
+				elif bt < 1.0:
+					bs = _ease(bt / 0.4) * 1.6 if bt < 0.4 else 1.6 - 0.6 * _ease((bt - 0.4) / 0.6)
+					rot = (1.0 - bt) * TAU if g.mode == "lost" else 0.0
+			if bs > 0.01:
+				_xf(c + Vector2(r * 0.9, -r * 0.85), rot, Vector2(bs, bs))
+				_text(badge, Vector2.ZERO, S * 0.38, pal["ink_soft"] if g.mode == "lost" else pal["red"], HORIZONTAL_ALIGNMENT_CENTER, S * 0.08, paper)
+				_reset_xf()
+
+	# 플레이어
+	var fp := Vector2(cur.px, cur.py)
+	var phop := 0.0
+	var sq := 1.0
+	if prev != null:
+		fp = Vector2(prev.px, prev.py).lerp(fp, e)
+		var moved: bool = prev.px != cur.px or prev.py != cur.py
+		phop = sin(PI * raw) * S * (0.22 if moved else 0.05)
+		sq = 1.0 - 0.18 * sin(PI * (raw - 0.75) / 0.25) if raw > 0.75 else 1.0 + 0.08 * sin(PI * raw)
+	var bx := fp.x * S + S / 2
+	var by := fp.y * S + S / 2
+	if pixel:
+		var q := S / 16.0
+		var top := Vector2(bx - S / 2, roundf((by - phop) / q) * q - S / 2)
+		_tex(_px.player_tex(), top, S)
+		_tex(_px.shoe_tex(), top, S, paint_col(cur.color) if cur.color != "" else Color("#f4f1ea"))
+	elif riso:
+		pass
+	else:
+		var r := S * 0.3
+		_ellipse(Vector2(bx, by + r * 1.1), r * (0.9 - phop / S), r * 0.22, Color(0, 0, 0, 0.15))
+		_xf(Vector2(bx, by - phop + r), 0.0, Vector2(1.0 / sqrt(sq), sq))
+		var o := Vector2(0, -r)
+		_ellipse(o + Vector2(0, r * 0.85), r * 0.9, r * 0.32, paint_col(cur.color) if cur.color != "" else paper)
+		_ellipse_line(o + Vector2(0, r * 0.85), r * 0.9, r * 0.32, ink, 1.0)
+		draw_circle(o, r, pal["hero"])
+		_ellipse(o + Vector2(-r * 0.15, -r * 0.75), r * 0.75, r * 0.32, pal["beret"], -0.2)
+		draw_arc(o, r, 0, TAU, 32, ink, 2.0, true)
+		_reset_xf()
+
+	# 날아가는 튜브
+	if not _projectile.is_empty():
+		var pt := clampf((ts - _projectile["start"]) / _projectile["dur"], 0.0, 1.0)
+		var a0: Vector2 = _projectile["from"]
+		var a1: Vector2 = _projectile["to"]
+		var pos := a0.lerp(a1, pt) - Vector2(0, sin(PI * pt) * S * 0.9)
+		_xf(pos, pt * PI * 4)
+		if riso:
+			_tex_c(_sprite("tube"), Vector2.ZERO, S * 0.7, Color.WHITE)
+		else:
+			var rr := Rect2(Vector2(-S * 0.16, -S * 0.07), Vector2(S * 0.26, S * 0.14))
+			draw_rect(rr, pal["plaster"])
+			draw_rect(rr, ink, false, 1.5)
+			draw_rect(Rect2(Vector2(S * 0.1, -S * 0.05), Vector2(S * 0.08, S * 0.1)), pal["red"])
+		_reset_xf()
+
+	# 파티클
+	for p in _particles:
+		var col := Color(p["col"], clampf(1.0 - p["life"] / p["max"], 0.0, 1.0))
+		if pixel:
+			var q := S / 16.0
+			var sz := maxf(q, roundf(p["r"] * 1.6 / q) * q)
+			draw_rect(Rect2((p["p"] / q).round() * q, Vector2(sz, sz)), col)
+		else:
+			draw_circle(p["p"], p["r"], col)
+
+	# 팝 글자
+	for p in _pops:
+		var pt: float = (ts - p["start"]) / p["dur"]
+		var sc := _ease(pt / 0.15) * 1.3 if pt < 0.15 else (1.3 - 0.3 * ((pt - 0.15) / 0.15) if pt < 0.3 else 1.0)
+		var al := 1.0 - (pt - 0.7) / 0.3 if pt > 0.7 else 1.0
+		_xf(p["p"] - Vector2(0, pt * S * 0.5), 0.0, Vector2(sc, sc))
+		_text(p["text"], Vector2.ZERO, p["size"], Color(p["col"], al), HORIZONTAL_ALIGNMENT_CENTER, maxf(3.0, p["size"] * 0.18), Color(paper, al))
+		_reset_xf()
+
+	if _flash > 0.0:
+		draw_rect(Rect2(Vector2(-20, -20), Vector2(L.w * S + 40, L.h * S + 40)), Color(pal["red"], _flash))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _draw_pixel_person(c: Vector2, g) -> void:
+	var x0 := c.x - S / 2
+	var q := S / 16.0
+	var y0 := roundf(c.y / q) * q - S / 2
+	_tex(_px.body_tex(g.type), Vector2(x0, y0), S)
+	if g.type == "guard":
+		_tex(_px.cap_tex(), Vector2(x0, y0), S)
+	var pal_h := Color(PixelArt.PAL_AIDE["h"] if g.type == "aide" else PixelArt.PAL_GUARD["h"])
+	var eyes: Array = []
+	match g.facing:
+		2:
+			eyes = [[5, 6], [9, 6]]
+		1:
+			eyes = [[8, 6], [10, 6]]
+		3:
+			eyes = [[4, 6], [6, 6]]
+		0:
+			draw_rect(Rect2(Vector2(x0 + 4 * q, y0 + 4 * q).round(), Vector2(ceilf(8 * q), ceilf(3 * q))), pal_h)
+	for ey in eyes:
+		draw_rect(Rect2(Vector2(x0 + ey[0] * q, y0 + ey[1] * q).round(), Vector2(ceilf(q), ceilf(q * 2))), Color("#111111"))
+	if g.blind > 0:
+		var red := Color("#e0453b")
+		draw_rect(Rect2(Vector2(x0 + 3 * q, y0 + 5 * q).round(), Vector2(ceilf(10 * q), ceilf(3 * q))), red)
+		draw_rect(Rect2(Vector2(x0 + 5 * q, y0 + 8 * q).round(), Vector2(ceilf(q), ceilf(q * 2))), red)
+		draw_rect(Rect2(Vector2(x0 + 10 * q, y0 + 8 * q).round(), Vector2(ceilf(q), ceilf(q * 3))), red)
+
+
+# ---------- 리소 판화 스타일 ----------
+# 잉크 세 가지(빨강·노랑·파랑) + 종이. 망점, 판 어긋남(mis), 거친 종이 결.
+
+func _mis() -> Vector2:
+	return Vector2(S, S * 0.7) * 0.04
+
+
+func _riso_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
+	var paper: Color = pal["paper"]
+	var blue: Color = pal["blue"]
+	if t == "#":
+		_riso_wall(x, y, p0)
+		return
+	# 바닥: 키 아트처럼 따뜻한 종이 타일 + 가는 파랑 줄눈, 한 칸 걸러 노랑 망점
+	draw_rect(Rect2(p0, Vector2(S, S)), RISO_FLOOR)
+	if (x + y) % 2 == 0:
+		_tex(_ri.halftone(10, 0.3), p0, S, Color(pal["yellow"], 0.16))
+	_tex(_ri.grain(), p0, S, Color(blue, 0.1))
+	# 벽이 바닥에 드리운 망점 그림자 (위·왼쪽 벽)
+	if _is_wall(x, y - 1):
+		_tex_rect(_ri.halftone(12, 0.42), Rect2(p0, Vector2(S, S * 0.2)), Color(blue, 0.34))
+	if _is_wall(x - 1, y):
+		_tex_rect(_ri.halftone(12, 0.42), Rect2(p0, Vector2(S * 0.1, S)), Color(blue, 0.22))
+	var gl := Color(blue, 0.38)
+	draw_line(p0 + Vector2(0, S - 0.5), p0 + Vector2(S, S - 0.5), gl, 1.0)
+	draw_line(p0 + Vector2(S - 0.5, 0), p0 + Vector2(S - 0.5, S), gl, 1.0)
+	var c := p0 + Vector2(S / 2, S / 2)
+	var mis := _mis()
+	if Rules.POOLS.contains(t):
+		var wob := 1.0 + sin(ts / 500.0 + x + y) * 0.03
+		_tex_c(_sprite("pool_" + t.to_lower()), c + Vector2(0, S * 0.04), S * 0.98 * wob, Color.WHITE)
+	elif t == "W":
+		_tex_bottom(_sprite("sink"), c + Vector2(0, S * 0.46), S * 0.98, Color.WHITE)
+	elif t == "E":
+		draw_rect(Rect2(p0 + Vector2(S * 0.12, S * 0.55), Vector2(S * 0.76, S * 0.45)), Color(pal["yellow"], 0.35))
+		_tex_bottom(_sprite("door"), c + Vector2(0, S * 0.5), S * 1.2, Color.WHITE)
+
+
+const RISO_FLOOR := Color("#f4e2c6")
+const RISO_WALL_TOP := Color("#1f3a8f")
+const RISO_WALL_FACE := Color("#2b55c8")
+
+
+func _is_wall(x: int, y: int) -> bool:
+	return Rules.tile_at(L, x, y) == "#"
+
+
+## 벽 덩어리: 윗면은 짙은 남색 + 거친 종이 결. 아래가 바닥이면 앞면(세로 벽)을 보여 줘 2.5D로 읽히게.
+func _riso_wall(x: int, y: int, p0: Vector2) -> void:
+	var paper: Color = pal["paper"]
+	draw_rect(Rect2(p0, Vector2(S, S)), RISO_WALL_TOP)
+	_tex(_ri.halftone(9, 0.2), p0 + Vector2(S * 0.03, S * 0.02), S, Color(pal["blue"], 0.55))
+	_tex(_ri.grain(), p0, S, Color(paper, 0.3))
+	if not _is_wall(x, y + 1) and y + 1 < L.h:
+		var fh := S * 0.42
+		var fr := Rect2(p0 + Vector2(0, S - fh), Vector2(S, fh))
+		draw_rect(fr, RISO_WALL_FACE)
+		# 아래로 갈수록 짙어지는 망점 + 위 모서리 밝은 선 + 걸레받이
+		_tex_rect(_ri.halftone(10, 0.34), Rect2(fr.position + Vector2(0, fh * 0.45), Vector2(S, fh * 0.55)), Color(RISO_WALL_TOP, 0.6))
+		_tex_rect(_ri.grain(), fr, Color(paper, 0.25))
+		draw_line(fr.position + Vector2(0, 1), fr.position + Vector2(S, 1), Color(paper, 0.55), 1.5)
+		draw_rect(Rect2(fr.end - Vector2(S, S * 0.07), Vector2(S, S * 0.07)), Color(pal["red"], 0.75))
+	# 옆이 바닥이면 윗면 가장자리에 얇은 밝은 선 (벽 두께가 보이게)
+	if not _is_wall(x - 1, y) and x > 0:
+		draw_line(p0 + Vector2(1, 0), p0 + Vector2(1, S), Color(paper, 0.35), 1.5)
+	if not _is_wall(x + 1, y) and x + 1 < L.w:
+		draw_line(p0 + Vector2(S - 1, 0), p0 + Vector2(S - 1, S), Color(paper, 0.35), 1.5)
+
+
+func _tex_rect(tex: Texture2D, r: Rect2, mod: Color) -> void:
+	# 망점 크기가 칸마다 같도록 타일 반복
+	draw_texture_rect_region(tex, r, Rect2(Vector2.ZERO, r.size / S * tex.get_size().x), mod)
+
+
+func _riso_statue(c: Vector2) -> void:
+	var blue: Color = pal["blue"]
+	var paper: Color = pal["plaster"]
+	var mis := _mis()
+	var base := PackedVector2Array([c + Vector2(-S * 0.26, S * 0.38), c + Vector2(S * 0.26, S * 0.38), c + Vector2(S * 0.2, S * 0.1), c + Vector2(-S * 0.2, S * 0.1)])
+	draw_colored_polygon(base, paper)
+	_ellipse(c + Vector2(0, -S * 0.1), S * 0.17, S * 0.21, paper)
+	# 망점 그림자
+	_tex(_ri.halftone(10, 0.38), c + Vector2(0, -S * 0.31), S * 0.36, Color(blue, 0.55))
+	var outline := base.duplicate()
+	for i in outline.size():
+		outline[i] += mis
+	outline.append(outline[0])
+	draw_polyline(outline, blue, maxf(1.5, S * 0.035), true)
+	_ellipse_line(c + Vector2(0, -S * 0.1) + mis, S * 0.17, S * 0.21, blue, maxf(1.5, S * 0.035))
+
+
+func _riso_eyes(c: Vector2, r: float, facing: int, white: Color, dark: Color) -> void:
+	var dx: float = Rules.DX[facing]
+	var dy: float = Rules.DY[facing]
+	for s in [-1, 1]:
+		draw_circle(c + Vector2(dx * r * 0.45 + dy * s * r * 0.35, dy * r * 0.45 - dx * s * r * 0.35), r * 0.2, white)
+		draw_circle(c + Vector2(dx * r * 0.58 + dy * s * r * 0.35, dy * r * 0.58 - dx * s * r * 0.35), r * 0.09, dark)
+
+
+func _riso_person(c: Vector2, ground: Vector2, g) -> void:
+	var r := S * 0.32
+	var mis := _mis()
+	var body: Color = pal["aide"] if g.type == "aide" else pal["guard"]
+	_tex(_ri.halftone(8, 0.4), ground + Vector2(-r, r * 0.6), r * 2, Color(pal["blue"], 0.25))
+	draw_circle(c + mis, r, Color(pal["yellow"], 0.55) if g.type == "aide" else Color(pal["red"], 0.45))
+	draw_circle(c, r, body)
+	if g.type == "guard":
+		draw_rect(Rect2(c + Vector2(-r * 0.85, -r * 1.05), Vector2(r * 1.7, r * 0.36)), pal["red"])
+	else:
+		# 앞치마 끈
+		draw_arc(c, r * 0.72, PI * 0.15, PI * 0.85, 12, Color(pal["yellow"], 0.9), maxf(1.5, S * 0.035), true)
+	var pupil: Color = Color("#14151d") if pal["dark"] else pal["ink"]
+	_riso_eyes(c, r, g.facing, pal["paper"] if not pal["dark"] else Color("#f5efe1"), pupil)
+	if g.blind > 0:
+		var dx: float = Rules.DX[g.facing]
+		var dy: float = Rules.DY[g.facing]
+		var bc := Color(pal["red"], 0.95)
+		_ellipse(c + Vector2(dx, dy) * r * 0.45, r * 0.66, r * 0.34, bc, PI / 2 if g.facing % 2 else 0.0)
+		for k in 3:
+			draw_circle(c + Vector2(dx * r * 0.45 + (k - 1) * r * 0.3, dy * r * 0.45 + r * 0.45 + k * 2), r * 0.08, bc)
+
+
+func _riso_player(bx: float, by: float, phop: float, sq: float) -> void:
+	var r := S * 0.3
+	var blue: Color = pal["blue"]
+	var mis := _mis()
+	_tex(_ri.halftone(8, 0.4), Vector2(bx - r, by + r * 0.75), r * 2, Color(blue, 0.25 * (1.0 - phop / S)))
+	_xf(Vector2(bx, by - phop + r), 0.0, Vector2(1.0 / sqrt(sq), sq))
+	var o := Vector2(0, -r)
+	var shoe: Color = paint_col(cur.color) if cur.color != "" else pal["paper"]
+	_ellipse(o + Vector2(0, r * 0.85), r * 0.9, r * 0.32, shoe)
+	_ellipse_line(o + Vector2(0, r * 0.85) + mis, r * 0.9, r * 0.32, blue, 1.2)
+	draw_circle(o, r, pal["hero"])
+	_ellipse(o + Vector2(-r * 0.15, -r * 0.75), r * 0.78, r * 0.34, pal["beret"], -0.2)
+	draw_circle(o + Vector2(-r * 0.15, -r * 1.05), r * 0.12, pal["beret"])
+	draw_arc(o + mis, r, 0, TAU, 32, blue, maxf(1.5, S * 0.045), true)
+	_reset_xf()
+
+
+## 판 가장자리에서 시작해, 바닥과 닿지 않는 벽만 따라 퍼진 칸 = 방 바깥 빈 공간
+static func _find_void(level) -> Dictionary:
+	var out := {}
+	var is_edge := func(x: int, y: int) -> bool:
+		for dy in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				if Rules.tile_at(level, x + dx, y + dy) != "#":
+					return true
+		return false
+	var q: Array[Vector2i] = []
+	for y in level.h:
+		for x in level.w:
+			if (x == 0 or y == 0 or x == level.w - 1 or y == level.h - 1) and Rules.tile_at(level, x, y) == "#" and not is_edge.call(x, y):
+				out[Vector2i(x, y)] = true
+				q.append(Vector2i(x, y))
+	while not q.is_empty():
+		var p: Vector2i = q.pop_back()
+		for d in 4:
+			var n := Vector2i(p.x + Rules.DX[d], p.y + Rules.DY[d])
+			if out.has(n) or n.x < 0 or n.y < 0 or n.x >= level.w or n.y >= level.h:
+				continue
+			if Rules.tile_at(level, n.x, n.y) == "#" and not is_edge.call(n.x, n.y):
+				out[n] = true
+				q.append(n)
+	return out
+
+
+# ---------- 리소: 키 아트에서 뽑은 스프라이트 ----------
+
+var _sprites := {}
+var _player_facing := 2
+
+
+func _sprite(name: String) -> Texture2D:
+	if not _sprites.has(name):
+		_sprites[name] = load("res://assets/sprites/%s.png" % name)
+	return _sprites[name]
+
+
+## 가운데 기준, 긴 변을 max_side 에 맞춰 그린다
+func _tex_c(tex: Texture2D, c: Vector2, max_side: float, mod: Color, flip := false) -> void:
+	if tex == null:
+		return
+	var ts := tex.get_size()
+	var k := max_side / maxf(ts.x, ts.y)
+	var sz := ts * k
+	var r := Rect2(c - sz / 2.0, sz)
+	if flip:
+		var keep := _cur_xf
+		draw_set_transform_matrix(keep * Transform2D(0.0, Vector2(-1, 1), 0.0, Vector2(c.x * 2.0, 0)))
+		draw_texture_rect(tex, r, false, mod)
+		draw_set_transform_matrix(keep)
+		return
+	draw_texture_rect(tex, r, false, mod)
+
+
+## 발 기준(아래 가운데), 높이를 h 에 맞춰 그린다
+func _tex_bottom(tex: Texture2D, bottom: Vector2, h: float, mod: Color, flip := false) -> void:
+	if tex == null:
+		return
+	var ts := tex.get_size()
+	var sz := ts * (h / ts.y)
+	var r := Rect2(bottom - Vector2(sz.x / 2.0, sz.y), sz)
+	if flip:
+		# 음수 크기 사각형은 뒤집히지 않고 자리만 밀리므로, 발 기준 세로선에 대해 변환으로 뒤집는다
+		var keep := _cur_xf
+		draw_set_transform_matrix(keep * Transform2D(0.0, Vector2(-1, 1), 0.0, Vector2(bottom.x * 2.0, 0)))
+		draw_texture_rect(tex, r, false, mod)
+		draw_set_transform_matrix(keep)
+		return
+	draw_texture_rect(tex, r, false, mod)
+
+
+func _facing_sprite(prefix: String, facing: int) -> Array:
+	match facing:
+		0:
+			return [prefix + "_back", false]
+		1:
+			return [prefix + "_side", false]
+		3:
+			return [prefix + "_side", true]
+	return [prefix + "_front", false]
+
+
+func _riso_sheet() -> void:
+	var m := 12.0
+	var r := Rect2(Vector2(-m, -m), Vector2(L.w * S + m * 2, L.h * S + m * 2))
+	draw_rect(Rect2(r.position + Vector2(4, 5), r.size), Color(pal["red"], 0.55))
+	draw_rect(r, pal["paper"].lightened(0.35))
+	# 인쇄 맞춤표 (네 귀퉁이)
+	var blue: Color = Color(pal["blue"], 0.8)
+	for corner in [r.position, Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y), r.end]:
+		var cc: Vector2 = corner + (r.get_center() - corner).sign() * -4.0
+		draw_line(cc - Vector2(7, 0), cc + Vector2(7, 0), blue, 1.0, true)
+		draw_line(cc - Vector2(0, 7), cc + Vector2(0, 7), blue, 1.0, true)
+		draw_arc(cc, 3.5, 0, TAU, 16, blue, 1.0, true)
+
+
+func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, ts: float) -> void:
+	var items: Array = []
+	# 석고상
+	for i in cur.statues.size():
+		var sp := Vector2(cur.statues[i])
+		if prev != null:
+			sp = Vector2(prev.statues[i]).lerp(sp, e)
+		var foot := sp * S + Vector2(S / 2, S * 0.9)
+		items.append({"y": foot.y, "kind": "statue", "foot": foot})
+	# 적
+	for i in cur.guards.size():
+		var g = cur.guards[i]
+		var gp := Vector2(g.x, g.y)
+		var hop := 0.0
+		if prev_g != null and i < prev_g.guards.size():
+			var pg = prev_g.guards[i]
+			gp = Vector2(pg.x, pg.y).lerp(gp, e_g)
+			if pg.x != g.x or pg.y != g.y:
+				hop = sin(PI * g_raw) * S * 0.12
+		var foot := gp * S + Vector2(S / 2, S * 0.86)
+		items.append({"y": foot.y, "kind": "guard", "foot": foot, "hop": hop, "g": g, "i": i})
+	# 플레이어
+	var fp := Vector2(cur.px, cur.py)
+	var phop := 0.0
+	var sq := 1.0
+	if prev != null:
+		fp = Vector2(prev.px, prev.py).lerp(fp, e)
+		var moved: bool = prev.px != cur.px or prev.py != cur.py
+		phop = sin(PI * raw) * S * (0.22 if moved else 0.05)
+		sq = 1.0 - 0.12 * sin(PI * (raw - 0.75) / 0.25) if raw > 0.75 else 1.0 + 0.06 * sin(PI * raw)
+	var pfoot := fp * S + Vector2(S / 2, S * 0.86)
+	items.append({"y": pfoot.y + 0.1, "kind": "player", "foot": pfoot, "hop": phop, "sq": sq})
+	items.sort_custom(func(a, b): return a["y"] < b["y"])
+
+	var blue: Color = pal["blue"]
+	for it in items:
+		var foot: Vector2 = it["foot"]
+		match it["kind"]:
+			"statue":
+				_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, Color(blue, 0.25))
+				_tex_bottom(_sprite("statue"), foot + Vector2(0, S * 0.02), S * 1.12, Color.WHITE)
+			"guard":
+				var g = it["g"]
+				var kind := "aide" if g.type == "aide" else "guard"
+				var spec := _facing_sprite(kind, g.facing)
+				var h := S * (1.42 if kind == "aide" else 1.3)
+				_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, Color(blue, 0.3))
+				var body_foot := foot - Vector2(0, it["hop"])
+				_tex_bottom(_sprite(spec[0]), body_foot, h, Color.WHITE, spec[1])
+				var head := body_foot - Vector2(0, h * 0.82)
+				if g.blind > 0:
+					_tex_c(_sprite("splat"), head + Vector2(0, h * 0.06), S * 0.62, Color(1, 1, 1, 0.95))
+				_badge(it["i"], g, head + Vector2(S * 0.32, -S * 0.08), ts)
+			"player":
+				var spec2 := _facing_sprite("hero", _player_facing)
+				var h2 := S * 1.3
+				# 신발 물감: 발밑에 젖은 물감 자국으로 보여 준다
+				if cur.color != "":
+					var pc := paint_col(cur.color)
+					_ellipse(foot + Vector2(2, 1), S * 0.32, S * 0.11, Color(pc, 0.45))
+					_ellipse(foot, S * 0.28, S * 0.09, Color(pc, 0.95))
+				else:
+					_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, Color(blue, 0.3))
+				var sq2: float = it["sq"]
+				_xf(foot - Vector2(0, it["hop"]), 0.0, Vector2(1.0 / sqrt(sq2), sq2))
+				_tex_bottom(_sprite(spec2[0]), Vector2.ZERO, h2, Color.WHITE, spec2[1])
+				_reset_xf()
+
+
+func _badge(i: int, g, at: Vector2, ts: float) -> void:
+	var badge := "!" if g.mode == "approach" or g.mode == "track" else ("?" if g.mode == "lost" else "")
+	if badge == "":
+		return
+	var bs := 1.0
+	var rot := 0.0
+	if _badge_pop.has(i):
+		var bt: float = (ts - _badge_pop[i]) / 350.0
+		if bt < 0.0:
+			bs = 0.0
+		elif bt < 1.0:
+			bs = _ease(bt / 0.4) * 1.6 if bt < 0.4 else 1.6 - 0.6 * _ease((bt - 0.4) / 0.6)
+			rot = (1.0 - bt) * TAU if g.mode == "lost" else 0.0
+	if bs <= 0.01:
+		return
+	_xf(at, rot, Vector2(bs, bs))
+	var col: Color = pal["red"] if badge == "!" else pal["blue"]
+	draw_circle(Vector2(2, 3), S * 0.24, Color(pal["yellow"], 0.9))
+	draw_circle(Vector2.ZERO, S * 0.24, col)
+	_text(badge, Vector2(0, -S * 0.01), S * 0.34, pal["paper"])
+	_reset_xf()

@@ -1,0 +1,87 @@
+# 게임 화면 상태 줄: 별 목표 + 수, 신발 색, 튜브. 잉크 칩 세 개로 그린다.
+extends Control
+
+const Icons = preload("res://src/ui/icons.gd")
+const Palette = preload("res://src/render/palette.gd")
+
+var pal: Dictionary
+var font: Font
+var font_bold: Font
+var moves := 0
+var par := 0
+var color := ""
+var dry := 0
+var tubes := 0
+var has_tubes := false
+
+
+func _ready() -> void:
+	custom_minimum_size = Vector2(0, 40)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func set_data(m: int, p: int, c: String, d: int, t: int, ht: bool) -> void:
+	moves = m
+	par = p
+	color = c
+	dry = d
+	tubes = t
+	has_tubes = ht
+	queue_redraw()
+
+
+func _chip(r: Rect2) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = pal["paper"]
+	sb.border_color = pal["blue"]
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(int(r.size.y / 2))
+	sb.anti_aliasing = true
+	var sh := sb.duplicate()
+	sh.bg_color = Color(pal["red"], 0.85)
+	sh.border_color = Color(0, 0, 0, 0)
+	draw_style_box(sh, Rect2(r.position + Vector2(2, 3), r.size))
+	draw_style_box(sb, r)
+
+
+func _str(t: String, x: float, cy: float, sz: int, col: Color, f: Font = null) -> float:
+	var ff := f if f else font
+	draw_string(ff, Vector2(x, cy + (ff.get_ascent(sz) - ff.get_descent(sz)) / 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+	return ff.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+
+
+func _draw() -> void:
+	if font == null or pal.is_empty():
+		return
+	var h := size.y - 4
+	var cy := h / 2.0
+	var ink: Color = pal["ink"]
+	var blue: Color = pal["blue"]
+	var gap := 8.0
+	# 칩 1: 별 목표 + 수
+	var stars := 3 if moves <= par else (2 if moves <= ceili(par * 1.5) else 1)
+	var w1 := 150.0
+	_chip(Rect2(0, 0, w1, h))
+	for i in 3:
+		Icons.draw_star(self, Vector2(18 + i * 17, cy), 8.0, pal["yellow"] if i < stars else Color(blue, 0.22))
+	var x := 70.0
+	x += _str(str(moves), x, cy, 20, ink, font_bold)
+	_str(" / %d수" % par, x, cy + 1, 13, Color(ink, 0.7))
+	# 칩 2: 신발
+	var x2 := w1 + gap
+	var label := "깨끗함" if color == "" else "%s · %d턴" % [{"Y": "노랑", "R": "빨강", "B": "파랑"}[color], dry]
+	var w2 := 40.0 + font_bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	_chip(Rect2(x2, 0, w2, h))
+	if color == "":
+		draw_arc(Vector2(x2 + 18, cy), 7, 0, TAU, 24, blue, 2.0, true)
+	else:
+		draw_circle(Vector2(x2 + 18 + 1.5, cy + 1.5), 8, Color(blue, 0.5))
+		draw_circle(Vector2(x2 + 18, cy), 8, Palette.paint(pal, color))
+	_str(label, x2 + 32, cy, 14, ink, font_bold)
+	# 칩 3: 튜브
+	if has_tubes:
+		var x3 := x2 + w2 + gap
+		var w3 := 64.0
+		_chip(Rect2(x3, 0, w3, h))
+		Icons.draw(self, "throw", Vector2(x3 + 20, cy), 22, pal["red"] if tubes > 0 else Color(blue, 0.3))
+		_str("×%d" % tubes, x3 + 36, cy, 15, ink, font_bold)

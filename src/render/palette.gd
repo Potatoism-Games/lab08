@@ -1,0 +1,116 @@
+# 색 팔레트 (docs/05-ART-AUDIO.md 1절). 라이트·다크 두 벌.
+extends RefCounted
+
+const COMMON := {
+	"yellow": Color("#efbd25"),
+	"red": Color("#e0453b"),
+	"blue": Color("#2f7ee0"),
+	"exit": Color("#3d7d58"),
+	"aide": Color("#4f8a68"),
+	"guard": Color("#2f4559"),
+	"hero": Color("#f0c8a0"),
+	"beret": Color("#2a2522"),
+	"sight": Color(224 / 255.0, 69 / 255.0, 59 / 255.0, 0.24),
+	"sight_px": Color(224 / 255.0, 69 / 255.0, 59 / 255.0, 0.38),
+}
+
+const LIGHT := {
+	"bg": Color("#d9d6cf"),
+	"card": Color("#fbf8f1"),
+	"ink": Color("#22201c"),
+	"ink_soft": Color("#6d675e"),
+	"paper": Color("#fbf8f1"),
+	"line": Color(40 / 255.0, 36 / 255.0, 30 / 255.0, 0.13),
+	"wall": Color("#cbc6bb"),
+	"wash": Color("#d9ecf8"),
+	"plaster": Color("#f6f4ee"),
+	"btn": Color("#ffffff"),
+	"btn_line": Color("#bdb7ab"),
+	"tape": Color(239 / 255.0, 189 / 255.0, 37 / 255.0, 0.55),
+}
+
+const DARK := {
+	"bg": Color("#17181b"),
+	"card": Color("#25272b"),
+	"ink": Color("#f1eee8"),
+	"ink_soft": Color("#a7a39b"),
+	"paper": Color("#2a2c31"),
+	"line": Color(1, 1, 1, 0.08),
+	"wall": Color("#151619"),
+	"wash": Color("#1d3446"),
+	"plaster": Color("#e9e6de"),
+	"btn": Color("#33363c"),
+	"btn_line": Color("#4a4e55"),
+	"tape": Color(239 / 255.0, 189 / 255.0, 37 / 255.0, 0.35),
+}
+
+
+# 리소 판화 스타일: 형광 빨강·노랑·파랑 잉크 세 가지와 종이색만 쓴다.
+# 물감 삼원색이 곧 화면 팔레트. 시야는 빨강 망점(물감은 꽉 찬 덩어리)이라 구분된다.
+const RISO_LIGHT := {
+	"yellow": Color("#ffc21a"),
+	"red": Color("#f2425f"),
+	"blue": Color("#2b55c8"),
+	"bg": Color("#d9d3c4"),
+	"card": Color("#f5efe1"),
+	"paper": Color("#f5efe1"),
+	"ink": Color("#1d2a6b"),
+	"ink_soft": Color("#5a6496"),
+	"line": Color(43 / 255.0, 85 / 255.0, 200 / 255.0, 0.28),
+	"wall": Color("#2b55c8"),
+	"wash": Color("#dfe6f6"),
+	"plaster": Color("#f5efe1"),
+	"exit": Color("#f2425f"),
+	"aide": Color("#2b55c8"),
+	"guard": Color("#1d2a6b"),
+	"hero": Color("#f5efe1"),
+	"beret": Color("#f2425f"),
+	"sight": Color(242 / 255.0, 66 / 255.0, 95 / 255.0, 0.9),
+	"btn": Color("#fbf7ec"),
+	"btn_line": Color("#2b55c8"),
+	"tape": Color(1.0, 0.76, 0.1, 0.6),
+}
+
+const RISO_DARK := {
+	"yellow": Color("#ffc93a"),
+	"red": Color("#ff5a74"),
+	"blue": Color("#5a7fe6"),
+	"bg": Color("#14151d"),
+	"card": Color("#22232d"),
+	"paper": Color("#22232d"),
+	"ink": Color("#e9e4f5"),
+	"ink_soft": Color("#9aa0c8"),
+	"line": Color(90 / 255.0, 127 / 255.0, 230 / 255.0, 0.3),
+	"wall": Color("#5a7fe6"),
+	"wash": Color("#26304f"),
+	"plaster": Color("#e9e4dc"),
+	"exit": Color("#ff5a74"),
+	"aide": Color("#5a7fe6"),
+	"guard": Color("#9fb3ff"),
+	"hero": Color("#e9e4dc"),
+	"beret": Color("#ff5a74"),
+	"sight": Color(1.0, 90 / 255.0, 116 / 255.0, 0.9),
+	"btn": Color("#2b2c38"),
+	"btn_line": Color("#5a7fe6"),
+	"tape": Color(1.0, 0.79, 0.23, 0.4),
+}
+
+
+static func make(dark: bool, style := "sketch") -> Dictionary:
+	var p := COMMON.duplicate()
+	p.merge(DARK if dark else LIGHT)
+	if style == "riso":
+		p.merge(RISO_DARK if dark else RISO_LIGHT, true)
+	p["dark"] = dark
+	p["style"] = style
+	return p
+
+
+static func paint(p: Dictionary, c: String) -> Color:
+	match c:
+		"Y":
+			return p["yellow"]
+		"R":
+			return p["red"]
+		_:
+			return p["blue"]

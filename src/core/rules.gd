@@ -1,0 +1,520 @@
+# 게임 규칙 (docs/02-RULES-SPEC.md 구현). reference/prototype/logic.js 와 동작이 같아야 한다.
+# 순수 코드: 노드·타이머·랜덤을 쓰지 않는다. 같은 상태 + 같은 입력 = 같은 결과.
+extends RefCounted
+
+const DX: Array[int] = [0, 1, 0, -1]
+const DY: Array[int] = [-1, 0, 1, 0]
+const DRY := {"Y": 4, "R": 8, "B": 2}
+const VISION := {"aide": 3, "guard": 3, "lost": 2, "track": 1}
+const POOLS := "YRB"
+
+# 행동 번호: 0~3 이동, 4 대기, 5~8 튜브 던지기 (a - 5 = 방향)
+const WAIT := 4
+const THROW := 5
+
+
+class Paint:
+	extends RefCounted
+	var c: String
+	var t: int
+	var d: int
+
+	func _init(c_: String, t_: int, d_: int) -> void:
+		c = c_
+		t = t_
+		d = d_
+
+
+class Guard:
+	extends RefCounted
+	var type := "aide"
+	var x := 0
+	var y := 0
+	var facing := 0
+	var mode := "patrol"
+	var idx := 0
+	var step_dir := 1
+	var last := -1
+	var tx := 0
+	var ty := 0
+	var blind := 0
+
+	func copy():
+		var g = get_script().new()
+		g.type = type
+		g.x = x
+		g.y = y
+		g.facing = facing
+		g.mode = mode
+		g.idx = idx
+		g.step_dir = step_dir
+		g.last = last
+		g.tx = tx
+		g.ty = ty
+		g.blind = blind
+		return g
+
+
+class Level:
+	extends RefCounted
+	var def: Dictionary
+	var w := 0
+	var h := 0
+	var rows: PackedStringArray = []
+	var start := Vector2i.ZERO
+	var statues: Array[Vector2i] = []
+
+
+class State:
+	extends RefCounted
+	var turn := 0
+	var px := 0
+	var py := 0
+	var color := ""  # "" = 깨끗한 신발
+	var tubes := 0
+	var statues: Array[Vector2i] = []
+	var guards: Array = []
+	var paint := {}  # Vector2i -> Paint (Paint 객체는 공유, 수정 금지)
+	var art: Array = []  # 클리어 작품 기록. 규칙에 영향 없음
+	var status := "play"
+	var moves := 0
+	# 연출용 기록 (규칙 판정에는 쓰지 않음)
+	var caught_by := -1
+	var last_throw := {}
+	var last_splash: Array = []
+
+	func clone():
+		var n = get_script().new()
+		n.turn = turn
+		n.px = px
+		n.py = py
+		n.color = color
+		n.tubes = tubes
+		n.statues = statues.duplicate()
+		var gs: Array = []
+		for g in guards:
+			gs.append(g.copy())
+		n.guards = gs
+		n.paint = paint.duplicate()
+		n.art = art
+		n.status = status
+		n.moves = moves
+		return n
+
+
+static func parse_level(def: Dictionary) -> Level:
+	var L := Level.new()
+	L.def = def
+	var m: Array = def["map"]
+	L.h = m.size()
+	L.w = String(m[0]).length()
+	for y in L.h:
+		var row := String(m[y])
+		var out := ""
+		for x in L.w:
+			var ch := row[x]
+			if ch == "S":
+				L.start = Vector2i(x, y)
+				ch = "."
+			elif ch == "O":
+				L.statues.append(Vector2i(x, y))
+				ch = "."
+			out += ch
+		L.rows.append(out)
+	return L
+
+
+static func dir_to(a: Array, b: Array) -> int:
+	for d in 4:
+		if int(a[0]) + DX[d] == int(b[0]) and int(a[1]) + DY[d] == int(b[1]):
+			return d
+	return 2
+
+
+static func start_color(def: Dictionary) -> String:
+	if not def.has("startColor"):
+		return "Y"
+	var c = def["startColor"]
+	return "" if c == null else String(c)
+
+
+static func create_state(L: Level) -> State:
+	var s := State.new()
+	for gd in L.def.get("guards", []):
+		var g := Guard.new()
+		if gd["type"] == "aide":
+			var path: Array = gd["path"]
+			g.type = "aide"
+			g.x = int(path[0][0])
+			g.y = int(path[0][1])
+			g.facing = int(gd["facing"]) if gd.has("facing") else dir_to(path[0], path[1])
+			g.mode = "patrol"
+		else:
+			g.type = "guard"
+			g.x = int(gd["x"])
+			g.y = int(gd["y"])
+			g.facing = int(gd["facing"])
+			g.mode = "rotate"
+		s.guards.append(g)
+	s.px = L.start.x
+	s.py = L.start.y
+	s.color = start_color(L.def)
+	s.statues = L.statues.duplicate()
+	s.art = [{"x": L.start.x, "y": L.start.y, "c": "", "t": -1, "d": 0}]
+	s.tubes = int(L.def.get("tubes", 0))
+	return s
+
+
+static func tile_at(L: Level, x: int, y: int) -> String:
+	if x < 0 or y < 0 or x >= L.w or y >= L.h:
+		return "#"
+	return L.rows[y][x]
+
+
+static func statue_at(s: State, x: int, y: int) -> int:
+	for i in s.statues.size():
+		if s.statues[i].x == x and s.statues[i].y == y:
+			return i
+	return -1
+
+
+static func guard_at(s: State, x: int, y: int, except: int) -> int:
+	for i in s.guards.size():
+		if i != except and s.guards[i].x == x and s.guards[i].y == y:
+			return i
+	return -1
+
+
+static func is_wet(s: State, k: Vector2i) -> bool:
+	var p = s.paint.get(k)
+	return p != null and s.turn < p.d
+
+
+static func vision_range(g: Guard) -> int:
+	if g.mode == "lost":
+		return VISION["lost"]
+	if g.mode == "track":
+		return VISION["track"]
+	return VISION["guard"] if g.type == "guard" else VISION["aide"]
+
+
+static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if g.blind > 0:
+		return out
+	var r := vision_range(g)
+	var x := g.x
+	var y := g.y
+	for i in r:
+		x += DX[g.facing]
+		y += DY[g.facing]
+		if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0:
+			break
+		out.append(Vector2i(x, y))
+	return out
+
+
+static func seen_by(L: Level, s: State) -> int:
+	for i in s.guards.size():
+		var g: Guard = s.guards[i]
+		if g.x == s.px and g.y == s.py:
+			return i
+		for t in vision_tiles(L, s, g):
+			if t.x == s.px and t.y == s.py:
+				return i
+	return -1
+
+
+static func passable_for_guard(L: Level, s: State, x: int, y: int, gi: int) -> bool:
+	if tile_at(L, x, y) == "#":
+		return false
+	if statue_at(s, x, y) >= 0:
+		return false
+	if guard_at(s, x, y, gi) >= 0:
+		return false
+	return true
+
+
+static func _best_trail(L: Level, s: State, g: Guard, gi: int) -> Dictionary:
+	var best := {}
+	for d in 4:
+		var nx := g.x + DX[d]
+		var ny := g.y + DY[d]
+		var k := Vector2i(nx, ny)
+		if not is_wet(s, k):
+			continue
+		var p: Paint = s.paint[k]
+		if p.t <= g.last:
+			continue
+		if not passable_for_guard(L, s, nx, ny, gi):
+			continue
+		if best.is_empty() or p.t > int(best["t"]):
+			best = {"d": d, "nx": nx, "ny": ny, "t": p.t}
+	return best
+
+
+static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
+	if g.mode == "patrol" or g.mode == "lost":
+		# 1) 자기 칸의 젖은 발자국
+		var own := Vector2i(g.x, g.y)
+		if is_wet(s, own) and s.paint[own].t > g.last:
+			g.mode = "track"
+			g.last = s.paint[own].t
+		else:
+			# 2) 시야 안의 가장 가까운 젖은 발자국
+			for v in vision_tiles(L, s, g):
+				if is_wet(s, v) and s.paint[v].t > g.last:
+					g.mode = "approach"
+					g.tx = v.x
+					g.ty = v.y
+					break
+	if g.mode == "approach":
+		var nx := g.x + DX[g.facing]
+		var ny := g.y + DY[g.facing]
+		if not passable_for_guard(L, s, nx, ny, gi):
+			g.mode = "lost"
+			g.facing = (g.facing + 1) % 4
+			return
+		g.x = nx
+		g.y = ny
+		if nx == g.tx and ny == g.ty:
+			var p = s.paint.get(Vector2i(nx, ny))
+			g.mode = "track"
+			if p != null:
+				g.last = p.t
+		return
+	if g.mode == "track":
+		var b := _best_trail(L, s, g, gi)
+		if not b.is_empty():
+			g.facing = b["d"]
+			g.x = b["nx"]
+			g.y = b["ny"]
+			g.last = b["t"]
+			return
+		g.mode = "lost"
+		g.facing = (g.facing + 1) % 4
+		return
+	if g.mode == "lost":
+		g.facing = (g.facing + 1) % 4
+		return
+	# patrol
+	var path: Array = L.def["guards"][gi]["path"]
+	if path.size() < 2:
+		return
+	var ni := g.idx + g.step_dir
+	if ni < 0 or ni >= path.size():
+		g.step_dir = -g.step_dir
+		ni = g.idx + g.step_dir
+	var tx := int(path[ni][0])
+	var ty := int(path[ni][1])
+	if not passable_for_guard(L, s, tx, ty, gi):
+		g.step_dir = -g.step_dir
+		var bi := g.idx + g.step_dir
+		if bi >= 0 and bi < path.size():
+			g.facing = dir_to(path[g.idx], path[bi])
+		return
+	g.x = tx
+	g.y = ty
+	g.idx = ni
+	var nn := ni + g.step_dir
+	if nn < 0 or nn >= path.size():
+		nn = ni - g.step_dir
+	g.facing = dir_to(path[ni], path[nn])
+
+
+## 행동 a 를 적용한 새 상태를 돌려준다. 불가능한 행동이면 null.
+static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
+	if s.status != "play":
+		return null
+	var n: State = s.clone()
+	if a >= 5 and a <= 8:
+		var d := a - 5
+		if n.tubes <= 0:
+			return null
+		var lx := n.px
+		var ly := n.py
+		var hit := -1
+		for i in 3:
+			var tx := lx + DX[d]
+			var ty := ly + DY[d]
+			if tile_at(L, tx, ty) == "#" or statue_at(n, tx, ty) >= 0:
+				break
+			lx = tx
+			ly = ty
+			var gi := guard_at(n, tx, ty, -1)
+			if gi >= 0:
+				hit = gi
+				break
+		if lx == n.px and ly == n.py:
+			return null
+		n.tubes -= 1
+		# 착지 칸 + 상하좌우로 퍼짐 (벽·석고상·웅덩이·세면대·던진 사람 칸 제외)
+		var tiles: Array = [[lx, ly, true]]
+		for k in 4:
+			var sx := lx + DX[k]
+			var sy := ly + DY[k]
+			var st := tile_at(L, sx, sy)
+			if st == "#" or "YRBW".contains(st) or statue_at(n, sx, sy) >= 0:
+				continue
+			if sx == n.px and sy == n.py:
+				continue
+			tiles.append([sx, sy, false])
+		var blinded: Array[int] = []
+		for tt in tiles:
+			var sx: int = tt[0]
+			var sy: int = tt[1]
+			n.paint[Vector2i(sx, sy)] = Paint.new("R", n.turn, n.turn + DRY["R"])
+			if keep_art:
+				n.art = n.art + [{"x": sx, "y": sy, "c": "R", "t": n.turn, "d": d, "splat": true, "small": not tt[2]}]
+			var gi2 := guard_at(n, sx, sy, -1)
+			if gi2 >= 0:
+				n.guards[gi2].blind = 2
+				blinded.append(gi2)
+		if hit < 0 and not blinded.is_empty():
+			hit = blinded[0]
+		var splash: Array = []
+		for tt in tiles:
+			splash.append(Vector2i(tt[0], tt[1]))
+		n.last_splash = splash
+		n.last_throw = {"from": Vector2i(n.px, n.py), "to": Vector2i(lx, ly), "hit": hit}
+	elif a < 4:
+		var nx := n.px + DX[a]
+		var ny := n.py + DY[a]
+		if tile_at(L, nx, ny) == "#":
+			return null
+		var si := statue_at(n, nx, ny)
+		if si >= 0:
+			var bx := nx + DX[a]
+			var by := ny + DY[a]
+			if tile_at(L, bx, by) != "." or statue_at(n, bx, by) >= 0 or guard_at(n, bx, by, -1) >= 0:
+				return null
+			n.statues[si] = Vector2i(bx, by)
+		n.px = nx
+		n.py = ny
+		var t := tile_at(L, nx, ny)
+		if POOLS.contains(t):
+			n.color = t
+		elif t == "W":
+			n.color = ""
+		if n.color != "" and not POOLS.contains(t) and t != "W":
+			n.paint[Vector2i(nx, ny)] = Paint.new(n.color, n.turn, n.turn + DRY[n.color])
+			if keep_art:
+				n.art = n.art + [{"x": nx, "y": ny, "c": n.color, "t": n.turn, "d": a}]
+		elif keep_art:
+			n.art = n.art + [{"x": nx, "y": ny, "c": "", "t": n.turn, "d": a}]
+	n.moves += 1
+	var who := seen_by(L, n)
+	if who >= 0:
+		n.status = "caught"
+		n.caught_by = who
+		return n
+	if tile_at(L, n.px, n.py) == "E":
+		n.status = "win"
+		return n
+	for i in n.guards.size():
+		var g: Guard = n.guards[i]
+		if g.blind > 0:
+			g.blind -= 1
+			continue
+		if g.type == "aide":
+			_aide_act(L, n, g, i)
+		else:
+			g.facing = (g.facing + 1) % 4
+	n.turn += 1
+	who = seen_by(L, n)
+	if who >= 0:
+		n.status = "caught"
+		n.caught_by = who
+	return n
+
+
+## 솔버용 상태 키 (02-RULES-SPEC 10절). logic.js 의 stateKey 와 같은 문자열을 만든다.
+static func state_key(s: State) -> String:
+	var parts := PackedStringArray([str(s.px), str(s.py), s.color if s.color != "" else "-", str(s.tubes)])
+	var st := PackedStringArray()
+	for a in s.statues:
+		st.append("%d:%d" % [a.x, a.y])
+	st.sort()
+	parts.append("|".join(st))
+	for g in s.guards:
+		var gp: PackedStringArray
+		if g.type == "aide":
+			gp = PackedStringArray([str(g.x), str(g.y), str(g.facing), g.mode, str(g.idx), str(g.step_dir),
+				str(g.last - s.turn) if g.last >= 0 else "n",
+				"%d.%d" % [g.tx, g.ty] if g.mode == "approach" else "", str(g.blind)])
+		else:
+			gp = PackedStringArray([str(g.x), str(g.y), str(g.facing), "rotate", "", "", "n", "", str(g.blind)])
+		parts.append(":".join(gp))
+	var wet := PackedStringArray()
+	for k in s.paint:
+		var p: Paint = s.paint[k]
+		if s.turn < p.d:
+			wet.append("%d,%d:%d:%d" % [k.x, k.y, p.t - s.turn, p.d - s.turn])
+	wet.sort()
+	parts.append("|".join(wet))
+	return ";".join(parts)
+
+
+## BFS 솔버. {"ok": true, "path": [...], "states": n} 또는 {"ok": false, "overflow": bool}
+static func solve(L: Level, max_depth := 80, max_states := 3000000) -> Dictionary:
+	var s0 := create_state(L)
+	var k0 := state_key(s0)
+	var seen := {k0: true}
+	var parent := {}
+	var frontier: Array = [[s0, k0]]
+	for depth in max_depth:
+		var next: Array = []
+		for node in frontier:
+			var s: State = node[0]
+			var n_act := 9 if s.tubes > 0 else 5
+			for a in n_act:
+				var ns := step(L, s, a, false)
+				if ns == null or ns.status == "caught":
+					continue
+				if ns.status == "win":
+					var actions: Array[int] = [a]
+					var cur: String = node[1]
+					while parent.has(cur):
+						var p: Array = parent[cur]
+						actions.append(p[1])
+						cur = p[0]
+					actions.reverse()
+					return {"ok": true, "path": actions, "states": seen.size()}
+				var k := state_key(ns)
+				if seen.has(k):
+					continue
+				seen[k] = true
+				parent[k] = [node[1], a]
+				next.append([ns, k])
+				if seen.size() > max_states:
+					return {"ok": false, "overflow": true, "depth": depth, "states": seen.size()}
+		if next.is_empty():
+			return {"ok": false, "overflow": false, "states": seen.size()}
+		frontier = next
+	return {"ok": false, "overflow": true, "depth": max_depth, "states": seen.size()}
+
+
+const ARROWS := ["↑", "→", "↓", "←", "·"]
+
+
+static func path_to_string(path: Array) -> String:
+	var out := ""
+	for a in path:
+		out += ARROWS[a] if a < 5 else "T" + ARROWS[a - 5]
+	return out
+
+
+## "↑→↓←·" 와 "T↑" 형식 문자열을 행동 배열로
+static func parse_path(text: String) -> Array[int]:
+	var out: Array[int] = []
+	var throwing := false
+	for ch in text:
+		if ch == "T":
+			throwing = true
+			continue
+		var a := ARROWS.find(ch)
+		if a < 0:
+			continue
+		out.append(a + 5 if throwing else a)
+		throwing = false
+	return out
