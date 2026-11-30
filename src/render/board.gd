@@ -8,6 +8,8 @@ const Rules = preload("res://src/core/rules.gd")
 const Palette = preload("res://src/render/palette.gd")
 const PixelArt = preload("res://src/render/pixel_art.gd")
 const RisoArt = preload("res://src/render/riso_art.gd")
+const Events = preload("res://src/game/events.gd")
+const OCTO_INK := Color("#1b1626")  # 먹물 (테마와 상관없이 짙게)
 
 const SWIPE_MIN := 22.0
 
@@ -41,6 +43,8 @@ var _badge_pop := {}
 var _claw_hit := -100000.0  # 집게가 맞은 시각 (흔들림·스파크)
 var _claw_down := -100000.0  # 집게가 쓰러진 시각 (떨어짐)
 var _shock := {}  # {"cells": [...], "start": ms} 감전 번개
+var _eye_pop := {}  # 연구원 번호 -> 눈 표시가 튀어나온 시각
+var _wipe := {}  # 연구원·카메라 번호 -> 먹물이 닦여 떨어지기 시작한 시각
 var _gen := 0
 var _drag_from = null
 
@@ -84,6 +88,8 @@ func clear_fx() -> void:
 	_claw_hit = -100000.0
 	_claw_down = -100000.0
 	_shock = {}
+	_eye_pop = {}
+	_wipe = {}
 	queue_redraw()
 
 
@@ -218,6 +224,10 @@ func play(result: Dictionary) -> void:
 					_sfx("alert")
 					pop("발견!", gp - Vector2(0, S * 0.75), pal["red"], S * 0.4)
 					_shake = maxf(_shake, 3.0))
+			"eye":
+				_eye_pop[e["guard"]] = t + 150 + g_delay
+			"unblind":
+				_wipe[e["guard"]] = t + g_delay
 			"lost":
 				var gi2: int = e["guard"]
 				var gp2 := _center(e["pos"])
@@ -556,8 +566,7 @@ func _draw() -> void:
 			sc *= 0.65
 		var col := paint_col(a["c"])
 		if octo:
-			var spr := "octo/ink" if a["c"] == "K" else ("octo/trail_big" if frac > 0.5 else "octo/trail_small")
-			_tex_c(_sprite(spr), c, S * 0.8 * sc, Color(1, 1, 1, al))
+			_octo_trail(c, a["c"] == "K", p.d - cur.turn if wet else 0, sc, ts)
 		elif pixel:
 			var sz := S * sc
 			var tex: Texture2D = _px.splat_tex() if splat else _px.foot_tex(a["d"])
@@ -625,8 +634,13 @@ func _draw() -> void:
 			draw_dashed_line(r.end, r.position + Vector2(0, r.size.y), red, 2.0, 4.0)
 			draw_dashed_line(r.position + Vector2(0, r.size.y), r.position, red, 2.0, 4.0)
 
+	if octo:
+		_octo_intent(v_alpha, ts)
 	if riso or octo:
 		_riso_actors(prev, e, prev_g, e_g, g_raw, raw, ts)
+	if octo:
+		_octo_cart_hints(prev, v_alpha, ts)
+		_octo_eyes(v_alpha, ts)
 	if cur.has_boss:
 		_draw_claw(prev_g, e_g, ts)
 
@@ -1244,17 +1258,40 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 					# 감시 카메라: 위·오른쪽·아래 세 장, 왼쪽은 오른쪽을 뒤집어서
 					var cam: String = ["octo/camera_up", "octo/camera_right", "octo/camera_down", "octo/camera_right"][g.facing]
 					var cc: Vector2 = foot - Vector2(0, S * 0.36)
-					_tex_c(_sprite(cam), cc, S * 0.78, Color.WHITE, g.facing == 3)
+					var blind_now: bool = g.blind > 0 and _projectile.is_empty()
+					var jit := Vector2.ZERO
+					if blind_now and not reduce_motion:
+						jit.x = sin(ts / 55.0) * S * 0.015  # 지지직: 렌즈가 가려져 떨림
+					_tex_c(_sprite(cam), cc + jit, S * 0.78, Color.WHITE, g.facing == 3)
+					var lens := cc + jit + Vector2(Rules.DX[g.facing] * S * 0.05, -S * 0.19)  # 빨간 렌즈 쪽
+					if blind_now:
+						_ink_face(lens, S * 0.17, ts)
+						_blind_bubble(cc + Vector2(S * 0.34, -S * 0.32), g.blind)
+					else:
+						_wipe_off(it["i"], lens, S * 0.17, ts)
 					_badge(it["i"], g, cc + Vector2(S * 0.32, -S * 0.3), ts)
 					continue
 				var spec := _facing_sprite("octo/researcher" if octo else kind, g.facing)
 				var h := S * (1.08 if octo else (1.42 if kind == "aide" else 1.3))
 				_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, shadow)
 				var body_foot := foot - Vector2(0, it["hop"])
-				_tex_bottom(_sprite(spec[0]), body_foot, h, Color.WHITE, spec[1])
 				var head := body_foot - Vector2(0, h * 0.82)
-				if g.blind > 0:
-					_tex_c(_sprite("splat"), head + Vector2(0, h * 0.06), S * 0.62, Color(1, 1, 1, 0.95))
+				if octo and g.blind > 0 and _projectile.is_empty():
+					# 실명: 얼굴에 먹물, 비틀비틀, 머리 위에 별, 남은 턴 말풍선
+					var sway := 0.0 if reduce_motion else sin(ts / 210.0) * 0.12
+					var slide := 0.0 if reduce_motion else sin(ts / 210.0) * S * 0.04
+					_xf(body_foot + Vector2(slide, 0), sway)
+					_tex_bottom(_sprite(spec[0]), Vector2.ZERO, h, Color(0.85, 0.85, 0.9), spec[1])
+					_ink_face(Vector2(0, -h * 0.68), S * 0.16, ts)
+					_reset_xf()
+					_dizzy(head + Vector2(slide, -S * 0.12), ts)
+					_blind_bubble(head + Vector2(S * 0.38, -S * 0.05), g.blind)
+				else:
+					_tex_bottom(_sprite(spec[0]), body_foot, h, Color.WHITE, spec[1])
+					if octo:
+						_wipe_off(it["i"], body_foot - Vector2(0, h * 0.68), S * 0.16, ts)
+					elif g.blind > 0:
+						_tex_c(_sprite("splat"), head + Vector2(0, h * 0.06), S * 0.62, Color(1, 1, 1, 0.95))
 				_badge(it["i"], g, head + Vector2(S * 0.32, -S * 0.08), ts)
 			"player":
 				var spec2 := _facing_sprite("octo/octo" if octo else "hero", _player_facing)
@@ -1329,6 +1366,247 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 			draw_arc(c, r * 0.75, 0, TAU, 16, Color(1, 1, 1, 0.35), 1.5, true)
 
 
+# ---------- 문어: 규칙을 그림으로 보여 주는 표시 (2026-12-01 친구 테스트 피드백) ----------
+
+## 물자국·먹물 자국. 남은 턴을 크기·진하기·물방울 점으로 보여 준다.
+## 4턴 이상 = 큰 자국, 2턴 = 작은 자국, 1턴 = 더 작고 깜빡임 (곧 마름). 말랐으면 아주 옅은 얼룩.
+func _octo_trail(c: Vector2, is_ink: bool, rem: int, sc: float, ts: float) -> void:
+	if rem <= 0:
+		var dry := "octo/ink" if is_ink else "octo/trail_small"
+		_tex_c(_sprite(dry), c, S * 0.6 * sc, Color(1, 1, 1, 0.16))
+		return
+	var blink := 1.0
+	if rem == 1 and not reduce_motion:
+		blink = 0.55 + 0.45 * (0.5 + 0.5 * sin(ts / 160.0))
+	var k: float
+	var spr: String
+	if is_ink:
+		spr = "octo/ink"
+		k = 0.62 + 0.38 * clampf(float(rem) / float(Rules.INK_DRY), 0.0, 1.0)
+	else:
+		spr = "octo/trail_big" if rem >= 3 else "octo/trail_small"
+		k = 1.0 if rem >= 3 else (0.85 if rem == 2 else 0.62)
+	var al: float = (1.0 if rem >= 2 else 0.75) * blink
+	_tex_c(_sprite(spr), c, S * 0.8 * k * sc, Color(1, 1, 1, al))
+	# 물방울 점 = 남은 턴 (4개까지). 먹물은 길어서 4턴 이하가 되면 보인다.
+	if rem > 4:
+		return
+	var r := maxf(1.5, S * 0.045)
+	var gap := r * 2.6
+	var y := c.y + S * 0.36
+	var x0 := c.x - gap * (rem - 1) / 2.0
+	var col: Color = OCTO_INK if is_ink else pal.get("water", pal["blue"])
+	for i in rem:
+		var pc := Vector2(x0 + gap * i, y)
+		draw_circle(pc, r + 1.0, Color(0, 0, 0, 0.45 * blink) if not is_ink else Color(1, 1, 1, 0.55 * blink))
+		draw_circle(pc, r, Color(col, blink))
+
+
+## 연구원 → 노리는 자국: 흐르는 점선 + 다음에 들어갈 칸 화살표 (액터 밑에 그림)
+func _octo_intent(v_alpha: float, ts: float) -> void:
+	if cur.status != "play":
+		return
+	for i in cur.guards.size():
+		var tg := Events.trail_target(L, cur, i)
+		if tg.is_empty():
+			continue
+		var g = cur.guards[i]
+		var col: Color = pal["red"] if tg["kind"] != "notice" else pal["yellow"]
+		col.a *= v_alpha
+		var a := _center(Vector2i(g.x, g.y)) - Vector2(0, S * 0.25)
+		var b := _center(tg["pos"])
+		var d := b - a
+		var n := maxi(2, int(d.length() / (S * 0.22)))
+		var phase := 0.0 if reduce_motion else fmod(ts / 450.0, 1.0)
+		for k in n:
+			var t := (k + phase) / float(n)
+			if t > 0.92:
+				continue
+			var p := a + d * t
+			draw_circle(p, S * 0.055 + 1.5, Color(OCTO_INK, 0.6 * v_alpha))
+			draw_circle(p, S * 0.055, col)
+		# 다음 칸 화살표 (따라갈 자국 칸이면 그 칸 위에)
+		var nx: Vector2i = tg["next"]
+		if Rules.tile_at(L, nx.x, nx.y) != "#":
+			var bob := 0.0 if reduce_motion else sin(ts / 200.0) * S * 0.05
+			var dir: int = tg["dir"]
+			_chevron(_center(nx) + Vector2(Rules.DX[dir], Rules.DY[dir]) * bob, dir, S * 0.2, col)
+
+
+## 자국 위 눈 표시 (액터 위에 그림): "이 연구원이 이 자국을 봤다"
+func _octo_eyes(v_alpha: float, ts: float) -> void:
+	if cur.status != "play":
+		return
+	for i in cur.guards.size():
+		var tg := Events.trail_target(L, cur, i)
+		if tg.is_empty() or tg["kind"] == "follow":
+			continue
+		var sc := 1.0
+		if _eye_pop.has(i):
+			var bt: float = (ts - _eye_pop[i]) / 380.0
+			if bt < 0.0:
+				continue
+			if bt < 1.0:
+				sc = _ease(bt / 0.4) * 1.5 if bt < 0.4 else 1.5 - 0.5 * _ease((bt - 0.4) / 0.6)
+		var pulse := 1.0 if reduce_motion else 1.0 + 0.07 * sin(ts / 180.0)
+		var col: Color = pal["red"] if tg["kind"] == "chase" else pal["yellow"]
+		var at := _center(tg["pos"]) - Vector2(0, S * 0.2)
+		var r := S * 0.24 * sc * pulse
+		draw_circle(at, r * 1.2, Color(col, 0.4 * v_alpha))
+		_eye_icon(at, r, col, v_alpha, false)
+
+
+## 눈 아이콘: 흰자 + 색 홍채 + 짙은 외곽. slash = 가린 눈 (빗금)
+func _eye_icon(c: Vector2, r: float, col: Color, alpha: float, slash: bool) -> void:
+	if r <= 0.5:
+		return
+	var pts := PackedVector2Array()
+	var segs := 12
+	for k in segs + 1:
+		var t := float(k) / segs
+		pts.append(c + Vector2(lerpf(-r, r, t), -sin(PI * t) * r * 0.62))
+	for k in range(1, segs):
+		var t := 1.0 - float(k) / segs
+		pts.append(c + Vector2(lerpf(-r, r, t), sin(PI * t) * r * 0.62))
+	var dark := Color(OCTO_INK, alpha)
+	var ring := pts.duplicate()
+	ring.append(pts[0])
+	draw_colored_polygon(pts, Color(1, 1, 1, alpha))
+	draw_circle(c, r * 0.4, Color(col, alpha))
+	draw_circle(c, r * 0.18, dark)
+	draw_circle(c + Vector2(-r * 0.14, -r * 0.14), r * 0.08, Color(1, 1, 1, alpha))
+	draw_polyline(ring, dark, maxf(1.5, r * 0.16), true)
+	if slash:
+		draw_line(c + Vector2(-r * 0.85, r * 0.7), c + Vector2(r * 0.85, -r * 0.7), dark, maxf(2.5, r * 0.3), true)
+		draw_line(c + Vector2(-r * 0.85, r * 0.7), c + Vector2(r * 0.85, -r * 0.7), Color(col, alpha), maxf(1.2, r * 0.13), true)
+
+
+## 방향 화살표 (뾰족한 쪽이 dir)
+func _chevron(c: Vector2, dir: int, r: float, col: Color) -> void:
+	var f := Vector2(Rules.DX[dir], Rules.DY[dir])
+	var side := Vector2(-f.y, f.x)
+	var tri := PackedVector2Array([c + f * r, c - f * r * 0.55 + side * r * 0.9, c - f * r * 0.15, c - f * r * 0.55 - side * r * 0.9])
+	var ring := tri.duplicate()
+	ring.append(tri[0])
+	draw_colored_polygon(tri, col)
+	draw_polyline(ring, Color(OCTO_INK, col.a), maxf(1.5, S * 0.035), true)
+
+
+## 카트: 문어가 옆에 서면 밀 수 있는 쪽에 화살표, 시야를 막고 있으면 막힌 자리에 가린 눈
+func _octo_cart_hints(prev, v_alpha: float, ts: float) -> void:
+	if cur.status != "play":
+		return
+	# 시야 막힘: 시야 줄이 카트에서 끊긴 자리 (카트 가장자리)
+	for g in cur.guards:
+		if g.blind > 0:
+			continue
+		var x: int = g.x
+		var y: int = g.y
+		for k in Rules.vision_range(g, L):
+			x += Rules.DX[g.facing]
+			y += Rules.DY[g.facing]
+			if Rules.tile_at(L, x, y) == "#" or Rules.tank_intact(L, cur, x, y):
+				break
+			if Rules.statue_at(cur, x, y) >= 0:
+				var f := Vector2(Rules.DX[g.facing], Rules.DY[g.facing])
+				var edge := _center(Vector2i(x, y)) - f * S * 0.5
+				var side := Vector2(-f.y, f.x)
+				var bar: Color = pal["yellow"]
+				bar.a = 0.95 * v_alpha
+				draw_line(edge - side * S * 0.36, edge + side * S * 0.36, Color(OCTO_INK, v_alpha), maxf(4.0, S * 0.14), true)
+				draw_line(edge - side * S * 0.33, edge + side * S * 0.33, bar, maxf(2.0, S * 0.08), true)
+				_eye_icon(edge + f * S * 0.3 - Vector2(0, S * 0.1), S * 0.17, pal["yellow"], v_alpha, true)
+				break
+	# 밀기 화살표: 움직임이 끝난 뒤, 카트가 문어 바로 옆이고 실제로 밀리는 방향일 때만
+	if prev != null or aiming:
+		return
+	for i in cur.statues.size():
+		var sp: Vector2i = cur.statues[i]
+		var rel := sp - Vector2i(cur.px, cur.py)
+		if absi(rel.x) + absi(rel.y) != 1:
+			continue
+		var d := Rules.DX.find(rel.x) if rel.x != 0 else (0 if rel.y < 0 else 2)
+		var n = Rules.step(L, cur, d, false)
+		if n == null or n.statues[i] == sp:
+			continue
+		var f2 := Vector2(rel)
+		var bob := 0.0 if reduce_motion else (0.5 + 0.5 * sin(ts / 170.0)) * S * 0.12
+		var c := _center(sp) - Vector2(0, S * 0.12) + f2 * (S * 0.42 + bob)
+		_chevron(c, d, S * 0.2, Color(pal["yellow"], 0.95))
+		_chevron(c - f2 * S * 0.16, d, S * 0.14, Color(pal["yellow"], 0.6))
+
+
+## 먹물을 맞은 얼굴/렌즈: 먹물 덩어리 + 흘러내리는 방울. local 좌표(이미 _xf 걸린 상태)에서 그린다
+func _ink_face(c: Vector2, w: float, ts: float, alpha := 1.0, drop := 0.0) -> void:
+	var ink := Color(OCTO_INK, 0.95 * alpha)
+	var off := Vector2(0, drop)
+	_ellipse(c + off, w, w * 0.55, ink)
+	_ellipse(c + off + Vector2(-w * 0.55, w * 0.2), w * 0.45, w * 0.4, ink)
+	_ellipse(c + off + Vector2(w * 0.6, -w * 0.1), w * 0.4, w * 0.35, ink)
+	for k in 3:
+		var drip := w * (0.35 + 0.3 * fmod(ts / 900.0 + k * 0.37, 1.0)) if not reduce_motion else w * 0.4
+		var x := (k - 1) * w * 0.55
+		var top := c + off + Vector2(x, w * 0.3)
+		draw_line(top, top + Vector2(0, drip), ink, maxf(1.5, w * 0.18), true)
+		draw_circle(top + Vector2(0, drip), maxf(1.2, w * 0.13), ink)
+	draw_circle(c + off + Vector2(-w * 0.35, -w * 0.18), w * 0.12, Color(1, 1, 1, 0.5 * alpha))
+
+
+## 실명 남은 턴: 감은 눈 말풍선 + 먹물 점 (점 하나 = 다음 한 턴 동안 못 봄)
+func _blind_bubble(at: Vector2, turns: int) -> void:
+	var r := S * 0.22
+	draw_circle(at + Vector2(2, 3), r, Color(0, 0, 0, 0.35))
+	draw_circle(at, r, Color(pal["paper"].lightened(0.4) if not pal["dark"] else Color("#f5efe1")))
+	draw_circle(at, r, OCTO_INK, false, maxf(1.5, S * 0.035), true)
+	# 감은 눈 ︶ + 속눈썹
+	draw_arc(at + Vector2(0, -r * 0.35), r * 0.6, PI * 0.15, PI * 0.85, 10, OCTO_INK, maxf(1.5, S * 0.045), true)
+	for k in 3:
+		var a := PI * (0.3 + 0.2 * k)
+		var p := at + Vector2(0, -r * 0.35) + Vector2(cos(a), sin(a)) * r * 0.6
+		draw_line(p, p + Vector2(cos(a), sin(a)) * r * 0.25, OCTO_INK, maxf(1.0, S * 0.025), true)
+	# 말풍선 아래 먹물 점 = 남은 실명 턴
+	var pr := maxf(2.0, S * 0.06)
+	var gap := pr * 2.8
+	var x0 := at.x - gap * (turns - 1) / 2.0
+	for i in turns:
+		var pc := Vector2(x0 + gap * i, at.y + r + pr + 1.0)
+		draw_circle(pc, pr + 1.5, Color(1, 1, 1, 0.85))
+		draw_circle(pc, pr, OCTO_INK)
+
+
+## 실명이 풀린 턴: 먹물이 얼굴에서 뚝뚝 떨어지며 사라진다 (_wipe 시각부터 0.7초)
+func _wipe_off(i: int, c: Vector2, w: float, ts: float) -> void:
+	if not _wipe.has(i):
+		return
+	var t: float = (ts - _wipe[i]) / 700.0
+	if t < 0.0:
+		_ink_face(c, w, ts)  # 시야가 돌아오기 전까지는 그대로
+		return
+	if t >= 1.0:
+		return
+	_ink_face(c, w * (1.0 - 0.4 * t), ts, 1.0 - t, _ease(t) * S * 0.35)
+
+
+## 실명 중 머리 위를 도는 별 (어지러움)
+func _dizzy(at: Vector2, ts: float) -> void:
+	var t := 0.0 if reduce_motion else ts / 320.0
+	for k in 3:
+		var a := t + k * TAU / 3.0
+		var p := at + Vector2(cos(a) * S * 0.24, sin(a) * S * 0.07)
+		var front := sin(a) > 0.0
+		var r := S * (0.1 if front else 0.075)
+		var col: Color = pal["yellow"] if front else pal["yellow"].darkened(0.25)
+		var star := PackedVector2Array()
+		for j in 8:
+			var rr := r if j % 2 == 0 else r * 0.42
+			var aa := j * TAU / 8.0 - PI / 2.0
+			star.append(p + Vector2(cos(aa), sin(aa)) * rr)
+		var ring := star.duplicate()
+		ring.append(star[0])
+		draw_colored_polygon(star, col)
+		draw_polyline(ring, OCTO_INK, maxf(1.0, S * 0.025), true)
+
+
 var _dry_cache := {}
 
 
@@ -1359,8 +1637,8 @@ func _dry_sprite(name: String) -> Texture2D:
 
 func _badge(i: int, g, at: Vector2, ts: float) -> void:
 	var badge := "!" if g.mode == "approach" or g.mode == "track" else ("?" if g.mode == "lost" else "")
-	if badge == "":
-		return
+	if badge == "" or (g.blind > 0 and _projectile.is_empty()):
+		return  # 실명 중엔 실명 말풍선이 대신 나온다
 	var bs := 1.0
 	var rot := 0.0
 	if _badge_pop.has(i):
