@@ -228,7 +228,7 @@ func play(result: Dictionary) -> void:
 			"water_low":
 				_later(160, func():
 					_sfx("dry")
-					pop("말라 간다…", pc - Vector2(0, S * 0.55), pal["red"], S * 0.34, 1100))
+					_burst(pc - Vector2(0, S * 0.3), pal["ink_soft"], 6, 70, S * 0.035, -90))
 			"dried":
 				_later(150, func():
 					_sfx("caught")
@@ -530,7 +530,8 @@ func _draw() -> void:
 			if not pixel and not riso and not octo:
 				var sh := 0.35 + 0.3 * sin(ts / 260.0 + a["x"] * 2 + a["y"])
 				_ellipse(c + Vector2(-S * 0.12, -S * 0.12), S * 0.07, S * 0.035, Color(1, 1, 1, sh), -0.6)
-			_text(str(p.d - cur.turn), Vector2(k.x * S + S - 4, k.y * S + S - 5 - S * 0.08), S * 0.22, ink, HORIZONTAL_ALIGNMENT_RIGHT)
+			if not octo:  # 문어: 남은 턴 숫자 대신 자국 크기·투명도로만 보여 준다
+				_text(str(p.d - cur.turn), Vector2(k.x * S + S - 4, k.y * S + S - 5 - S * 0.08), S * 0.22, ink, HORIZONTAL_ALIGNMENT_RIGHT)
 
 	# 시야 (이동이 끝난 뒤에)
 	var v_alpha := g_raw if prev_g != null else 1.0
@@ -1112,9 +1113,88 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 				else:
 					_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, shadow)
 				var sq2: float = it["sq"]
+				if octo and cur.water >= 0:
+					_octo_player(foot, it["hop"], sq2, h2, spec2, ts)
+					continue
 				_xf(foot - Vector2(0, it["hop"]), 0.0, Vector2(1.0 / sqrt(sq2), sq2))
 				_tex_bottom(_sprite(spec2[0]), Vector2.ZERO, h2, Color.WHITE, spec2[1])
 				_reset_xf()
+
+
+## 문어 수분을 몸으로 보여 준다 (화면 위 게이지 대신):
+## - 발밑 물방울 점: 남은 수분 칸 수 (정확한 수는 여기서만 읽는다)
+## - 몸 색: 젖으면 윤기 있는 빨강, 마를수록 탁하고 허옇게. 윤기 점도 사라진다
+## - 2 이하: 몸이 떨리고 점이 빨갛게 깜박인다
+func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, ts: float) -> void:
+	var mw := maxi(1, int(L.max_water))
+	var w := clampi(int(cur.water), 0, mw)
+	var frac := float(w) / float(mw)
+	var low := w <= 2
+	var water_c: Color = pal.get("water", pal["blue"])
+	# 발밑: 몸에서 흘러내린 물 웅덩이. 젖을수록 넓다
+	_ellipse(foot + Vector2(1, 0), S * (0.2 + 0.12 * frac), S * (0.07 + 0.03 * frac), Color(0, 0, 0, 0.22))
+	if w > 0:
+		_ellipse(foot, S * (0.12 + 0.16 * frac), S * (0.04 + 0.04 * frac), Color(water_c, 0.25 + 0.35 * frac))
+	# 몸: 마를수록 탁한 살구색으로
+	var dry_tint := Color(0.8, 0.7, 0.66)
+	var tint := Color.WHITE.lerp(dry_tint, pow(1.0 - frac, 0.8))
+	sq *= 1.0 - 0.08 * (1.0 - frac)  # 마르면 살짝 쪼그라든다
+	var shake := Vector2.ZERO
+	if low and w > 0 and not reduce_motion:
+		shake.x = sin(ts / 35.0) * S * 0.012
+	_xf(foot - Vector2(0, hop) + shake, 0.0, Vector2(1.0 / sqrt(sq), sq))
+	_tex_bottom(_sprite(spec[0]), Vector2.ZERO, h, tint, spec[1])
+	# 마른 몸: 미리 만든 허연 그림(_dry_sprite)을 마른 만큼 겹친다
+	var dryness := 1.0 - frac
+	if dryness > 0.0:
+		_tex_bottom(_dry_sprite(spec[0]), Vector2.ZERO, h, Color(1, 1, 1, clampf(dryness * 1.15, 0.0, 1.0)), spec[1])
+	# 윤기: 머리 위 반짝임 두 점. 수분이 반 넘게 있을 때만
+	if frac > 0.5:
+		var a := (frac - 0.5) * 2.0 * 0.85
+		draw_circle(Vector2(-h * 0.16, -h * 0.78), S * 0.035, Color(1, 1, 1, a))
+		draw_circle(Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
+	_reset_xf()
+	# 물방울 점 줄: 발밑 칸 아래 끝
+	var gap := S * 0.14
+	var r := S * 0.055
+	var y := foot.y + S * 0.08
+	var x0 := foot.x - gap * (mw - 1) / 2.0
+	var blink := 0.8 + 0.2 * sin(ts / 140.0) if low else 1.0
+	for i in mw:
+		var c := Vector2(x0 + gap * i, y)
+		draw_circle(c, r + 1.5, Color(0, 0, 0, 0.45))
+		if i < w:
+			draw_circle(c, r, Color(pal["red"] if low else water_c, blink))
+		else:
+			draw_circle(c, r * 0.55, Color(1, 1, 1, 0.18))
+
+
+var _dry_cache := {}
+
+
+## 문어 그림의 마른 버전: 밝은 색은 탁한 살구빛 회색으로, 외곽선(어두운 픽셀)은 그대로
+func _dry_sprite(name: String) -> Texture2D:
+	if _dry_cache.has(name):
+		return _dry_cache[name]
+	var tex := _sprite(name)
+	if tex == null:
+		return null
+	var img := tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var dusty := Color(0.86, 0.76, 0.7)
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			if c.a < 0.05 or c.get_luminance() < 0.18:
+				continue
+			var g := c.get_luminance()
+			var d := Color(g, g, g).lerp(dusty, 0.6)
+			img.set_pixel(x, y, Color(c.lerp(d, 0.7), c.a))
+	var out := ImageTexture.create_from_image(img)
+	_dry_cache[name] = out
+	return out
 
 
 func _badge(i: int, g, at: Vector2, ts: float) -> void:

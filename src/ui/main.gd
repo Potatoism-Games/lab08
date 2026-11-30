@@ -851,13 +851,18 @@ func _update_hud() -> void:
 		return
 	var s = session.cur
 	var has_tubes := int(session.def.get("tubes", 0)) > 0
-	hud.set_data(s.moves, session.par(), s.color, int(Rules.DRY.get(s.color, 0)), s.tubes, has_tubes)
-	hud.set_water(s.water, session.level.max_water, Rules.trail_duration(s.water))
+	# 화면 위에는 수만 둔다. 수분은 판 위 문어 몸(board._octo_player), 먹물 개수는 먹물 버튼에
+	hud.set_data(s.moves, session.par(), "", 0, 0, false)
+	hud.set_water(-1, 0, 0)
+	hud.compact = true
 	throw_btn.visible = has_tubes
+	if not aiming:
+		throw_btn.set_text(_ink_label())
 	throw_btn.disabled = s.tubes <= 0 or s.status != "play"
 	undo_btn.disabled = not session.can_undo()
 	pad_box.visible = show_pad
-	swipe_hint.visible = not show_pad
+	# 조작 안내는 첫 방, 첫 수 전까지만
+	swipe_hint.visible = not show_pad and session.index == 0 and s.moves == 0
 	undo_btn.queue_redraw()
 	throw_btn.queue_redraw()
 	if s.tubes <= 0 and aiming:
@@ -929,9 +934,14 @@ func _set_aim(on: bool) -> void:
 	if throw_btn:
 		throw_btn.set_meta("role", "blue" if aiming else "primary")
 		_paint_button(throw_btn)
-		throw_btn.set_text("방향은?" if aiming else "먹물")
+		throw_btn.set_text("방향은?" if aiming else _ink_label())
 	if aiming:
 		_toast("먹물을 뿜을 방향으로 밀거나 누르세요")
+
+
+func _ink_label() -> String:
+	var n: int = session.cur.tubes if session.cur else 0
+	return "먹물 %d" % n
 
 
 func _toast(msg: String) -> void:

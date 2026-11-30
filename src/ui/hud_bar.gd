@@ -16,6 +16,7 @@ var has_tubes := false
 var water := -1  # 문어 규칙의 수분. -1 이면 미대 규칙 (신발 칩)
 var max_water := 0
 var next_trail := 0
+var compact := false  # 문어 버전: 수 칩 하나만 (별 대신 목표 수만)
 
 
 func _ready() -> void:
@@ -69,6 +70,16 @@ func _draw() -> void:
 	var ink: Color = pal["ink"]
 	var blue: Color = pal["blue"]
 	var gap := 8.0
+	if compact:
+		# 칩 하나: "7 / 16" 만. 목표를 넘기면 수가 빨개진다
+		var t1 := str(moves)
+		var t2 := " / %d" % par
+		var wc := font_bold.get_string_size(t1, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + font.get_string_size(t2, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 32
+		_chip(Rect2(0, 0, wc, h))
+		var xx := 16.0
+		xx += _str(t1, xx, cy, 20, pal["red"] if moves > par else ink, font_bold)
+		_str(t2, xx, cy + 1, 13, Color(ink, 0.6))
+		return
 	# 칩 1: 별 목표 + 수
 	var stars := 3 if moves <= par else (2 if moves <= ceili(par * 1.5) else 1)
 	var w1 := 150.0
