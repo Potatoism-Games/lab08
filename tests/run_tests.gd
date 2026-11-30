@@ -296,6 +296,27 @@ func test_levels() -> void:
 		check(s != null and s.status == "win", "문어 %d번 방 문서 해답 재생 → win" % (i + 1))
 		var r: Dictionary = Rules.solve(L, 70, 4000000)
 		check(r["ok"] and r["path"].size() == par, "문어 %d번 방 솔버 최소 수 = %d (got %s)" % [i + 1, par, str(r.get("path", []).size())])
+	# 요소마다 처음 소개하는 방이 하나씩 있고, 그 방에는 따라 하기 안내(guide)가 있다
+	var taught := {}
+	for def in Levels.all():
+		if def.has("teach"):
+			check(not taught.has(def["teach"]), "teach '%s' 는 한 방에서만 처음 소개" % def["teach"])
+			taught[def["teach"]] = true
+			check(def.has("guide") and def.get("tutorial", false), "teach 방 '%s' 는 tutorial + guide" % def["title"])
+	for id in ["move", "water", "camera", "researcher", "wait_water", "trail_lure", "trail_strength",
+			"cart_push", "cart_block", "ink_blind", "ink_bait", "claw", "shock"]:
+		check(taught.has(id), "요소 '%s' 를 소개하는 방이 있음" % id)
+	# 검증용 키: 대기 불가, 먹물 자국·눈가림 없음
+	var vd := {"rules": "octopus", "tubes": 1, "map": ["#######", "#S...E#", "#######"],
+		"guards": [{"type": "guard", "x": 3, "y": 1, "facing": 0}]}
+	var vL = Rules.parse_level(vd.merged({"noWait": true}))
+	check(Rules.step(vL, Rules.create_state(vL), Rules.WAIT, true) == null, "noWait: 대기 불가")
+	vL = Rules.parse_level(vd.merged({"inkNoTrail": true, "inkNoBlind": true}))
+	var vs = Rules.step(vL, Rules.create_state(vL), 5 + 1, true)
+	check(vs != null and vs.paint.is_empty() and vs.guards[0].blind == 0, "inkNoTrail/inkNoBlind: 자국·실명 없음")
+	vL = Rules.parse_level(vd)
+	vs = Rules.step(vL, Rules.create_state(vL), 5 + 1, true)
+	check(not vs.paint.is_empty() and vs.guards[0].blind > 0, "기본 먹물: 자국과 실명")
 	# 미대 방: 미대 규칙 회귀 (main 브랜치 게임과 같은 결과여야 함)
 	var art := Levels.art()
 	for i in art.size():

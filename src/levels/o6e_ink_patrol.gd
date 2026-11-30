@@ -5,9 +5,9 @@ extends RefCounted
 const DEF := {
 	"id": "o6e-ink-patrol",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B4",
 	"title": "먹물과 순찰",
-	"tip": "다가오는 연구원에게 먹물을 쏴요.",
+	"tip": "먹물 자국 쪽으로 연구원을 보내요.",
 	"map": [
 		"#######",
 		"##.S..#",
@@ -21,8 +21,7 @@ const DEF := {
 		{"path": [[4, 2], [5, 2]], "type": "aide"},
 	],
 	"tubes": 1,
-	"requires": ["water", "tube"],
-	"tutorial": true,
+	"requires": ["water", "tube", "ink_bait"],
 	"par": 7,
 	"solution": "T→↓↓↓←←↓",
 }

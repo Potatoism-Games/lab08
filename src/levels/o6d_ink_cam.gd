@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o6d-ink-cam",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B4",
 	"title": "카메라에 먹물",
 	"tip": "카메라에도 먹물이 통해요.",
 	"map": [
@@ -21,8 +21,7 @@ const DEF := {
 		{"facing": 0, "type": "guard", "x": 2, "y": 2},
 	],
 	"tubes": 1,
-	"requires": ["water", "tube"],
-	"tutorial": true,
+	"requires": ["water", "tube", "ink_blind"],
 	"par": 8,
 	"solution": "·→→↓T←→↓↓",
 }

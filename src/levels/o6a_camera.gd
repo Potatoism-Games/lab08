@@ -7,7 +7,7 @@ const DEF := {
 	"rules": "octopus",
 	"floor": "B1",
 	"title": "감시 카메라",
-	"tip": "노란 칸은 카메라 눈이에요. 매 턴 돌아요.",
+	"tip": "카메라가 등을 돌릴 때 지나가요.",
 	"map": [
 		"######",
 		"#S...#",
@@ -18,11 +18,10 @@ const DEF := {
 		"######",
 	],
 	"guards": [
-		{"type": "guard", "x": 2, "y": 4, "facing": 1},
+		{"facing": 1, "type": "guard", "x": 2, "y": 4},
 	],
 	"tubes": 0,
-	"requires": ["water"],
-	"tutorial": true,
+	"requires": ["water", "enemy"],
 	"par": 8,
 	"solution": "→→→↓↓↓↓←",
 }

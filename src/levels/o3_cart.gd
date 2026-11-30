@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o3-cart",
 	"rules": "octopus",
-	"floor": "B1",
+	"floor": "B3",
 	"title": "장비 보관실",
 	"tip": "카트 뒤로 몰래 지나가요.",
 	"map": [
@@ -20,7 +20,7 @@ const DEF := {
 		"#######",
 	],
 	"guards": [
-		{"type": "aide", "path": [[2, 4], [3, 4]]},
+		{"path": [[2, 4], [3, 4]], "type": "aide"},
 	],
 	"requires": ["water", "statue"],
 	"par": 15,

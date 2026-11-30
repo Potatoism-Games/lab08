@@ -8,10 +8,15 @@ extends SceneTree
 #     water       물 칸을 바닥으로 바꾸면 못 풂 (거의 항상 참이라 기본으로는 안 씀)
 #   guards: 연구원 수, carts: 카트 수, cams: 감시 카메라 수, ink: 먹물 수
 #     tube        먹물이 없으면 못 풂
+#     ink_bait    먹물 자국이 안 남으면 못 풂, ink_blind  먹물이 눈을 못 가리면 못 풂
+#     wait        대기를 못 하면 못 풂, wet_timing  늘 촉촉(자국 2턴)이면 못 풂
+#     enemy       적을 빼면 par 가 줄어야 함 (적이 실제로 방해하는지)
+#   noback=1 이면 풀이에 바로 되돌아가기(→← 등)가 있는 방은 버린다
 # 출력된 방은 사람이 보고 다듬은 뒤 levels_check 로 다시 검증한다.
 # 속도: 싼 검사부터 한다. 출구까지 걸어서 못 가는 방은 솔버 전에 버리고,
 # 적을 뺀 방(상태가 위치·수분뿐)이 par 상한 안에 안 풀리면 버린다. 그다음 need 변형, 마지막에 원래 방.
 const Rules = preload("res://src/core/rules.gd")
+const Check = preload("res://tools/levels_check.gd")
 
 var rng := RandomNumberGenerator.new()
 var W := 7
@@ -155,29 +160,16 @@ func walk_dist(def: Dictionary) -> int:
 
 
 static func variant(def: Dictionary, mech: String) -> Dictionary:
-	var v := def.duplicate(true)
-	var repl := ""
-	match mech:
-		"lure":
-			v["trailOverride"] = 0
-		"dry_timing":
-			# 늘 흠뻑: 수분표의 가장 긴 자국으로 고정
-			var mx := 4
-			for x in def.get("trailTable", []):
-				mx = maxi(mx, int(x))
-			v["trailOverride"] = mx
-		"statue":
-			repl = "O"
-		"tube":  # 먹물 없이
-			v["tubes"] = 0
-		"water":
-			repl = "~"
-	if repl != "":
-		var m: Array = []
-		for row in v["map"]:
-			m.append(String(row).replace(repl, "."))
-		v["map"] = m
-	return v
+	return Check.variant(def, mech)
+
+
+static func has_backtrack(path: Array) -> bool:
+	for i in range(1, path.size()):
+		var a: int = path[i - 1]
+		var b: int = path[i]
+		if a < 4 and b < 4 and (a + 2) % 4 == b:
+			return true
+	return false
 
 
 func _init() -> void:
@@ -235,6 +227,8 @@ func _init() -> void:
 		# need 변형: 하나라도 풀리면(또는 판정 불가면) 그 메카닉이 필수가 아니다
 		var bad := false
 		for mech in needs:
+			if Check.RELAXED.has(mech):
+				continue
 			var rv := solve(variant(def, mech))
 			if rv["ok"] or rv.get("overflow", false):
 				bad = true
@@ -250,6 +244,18 @@ func _init() -> void:
 		var par: int = r["path"].size()
 		if par < PAR_MIN:
 			stats["par"] += 1
+			continue
+		if args.get("noback", "0") == "1" and has_backtrack(r["path"]):
+			stats["par"] += 1
+			continue
+		var relaxed_bad := false
+		for mech in needs:
+			if Check.RELAXED.has(mech):
+				var rr := solve(variant(def, mech), par)
+				if rr["ok"] and rr["path"].size() >= par:
+					relaxed_bad = true
+		if relaxed_bad:
+			stats["need"] += 1
 			continue
 		# 참고 정보: 다른 메카닉도 필수인지
 		var also: PackedStringArray = []

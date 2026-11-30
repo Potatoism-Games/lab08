@@ -22,8 +22,7 @@ const DEF := {
 		{"facing": 2, "type": "guard", "x": 3, "y": 4},
 	],
 	"tubes": 0,
-	"requires": ["water"],
-	"tutorial": true,
+	"requires": ["water", "enemy"],
 	"par": 8,
 	"solution": "→↓←←←←↓↓",
 }

@@ -77,6 +77,10 @@ class Level:
 	var trail_table: Array = []  # 실험용: 수분 w -> 물자국 지속 턴 (비면 trail_duration)
 	var track_vision := 0  # 실험용: 추적 중 시야 (0 = 기본 1)
 	var track_speed := 1  # 실험용: 추적 중 한 턴에 따라가는 칸 수
+	var ink_no_trail := false  # 검증용: 먹물이 자국을 남기지 않음 (먹물 미끼가 필수인지)
+	var ink_no_blind := false  # 검증용: 먹물이 눈을 가리지 않음 (먹물 눈가림이 필수인지)
+	var no_shock := false  # 검증용: 감전 없음
+	var no_wait := false  # 검증용: 대기 불가
 	var splash := 0  # 실험용: 물 칸에 들어갈 때 상하좌우 바닥에 튀는 물자국 지속 턴 (0 = 없음)
 	var paths: Array = []  # 적마다 순찰 경로 Array[Vector2i] (조교만, 경비는 빈 배열). 매 턴 사전 조회를 피하려고 미리 바꿔 둔다
 
@@ -170,6 +174,10 @@ static func parse_level(def: Dictionary) -> Level:
 		L.splash = int(def.get("splash", 0))
 		L.track_vision = int(def.get("trackVision", 0))
 		L.track_speed = int(def.get("trackSpeed", 1))
+		L.ink_no_trail = bool(def.get("inkNoTrail", false))
+		L.ink_no_blind = bool(def.get("inkNoBlind", false))
+		L.no_shock = bool(def.get("noShock", false))
+		L.no_wait = bool(def.get("noWait", false))
 	return L
 
 
@@ -527,6 +535,8 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 				return null
 	elif a >= 5 and s.tubes <= 0:
 		return null
+	elif a == WAIT and L.no_wait:
+		return null
 	var n: State = s.clone()
 	if a >= 5 and a <= 8:
 		var d := a - 5
@@ -566,11 +576,12 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			var sy: int = tt[1]
 			var sc := "K" if L.octo else "R"
 			var sd: int = INK_DRY if L.octo else DRY["R"]
-			n.paint[Vector2i(sx, sy)] = Paint.new(sc, n.turn, n.turn + sd)
+			if not L.ink_no_trail:
+				n.paint[Vector2i(sx, sy)] = Paint.new(sc, n.turn, n.turn + sd)
 			if keep_art:
 				n.art = n.art + [{"x": sx, "y": sy, "c": sc, "t": n.turn, "d": d, "splat": true, "small": not tt[2]}]
 			var gi2 := guard_at(n, sx, sy, -1)
-			if gi2 >= 0:
+			if gi2 >= 0 and not L.ink_no_blind:
 				n.guards[gi2].blind = 2
 				blinded.append(gi2)
 		if hit < 0 and not blinded.is_empty():
@@ -667,7 +678,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			n.caught_by = CAUGHT_BY_BOSS
 			return n
 		# 감전: 내려친 칸에 닿은 물이 이어진 데까지 전기가 흐른다
-		if is_water(L, n, n.px, n.py) and shock_cells(L, n, n.bx, n.by).has(Vector2i(n.px, n.py)):
+		if not L.no_shock and is_water(L, n, n.px, n.py) and shock_cells(L, n, n.bx, n.by).has(Vector2i(n.px, n.py)):
 			n.status = "caught"
 			n.caught_by = CAUGHT_BY_SHOCK
 			return n

@@ -7,6 +7,7 @@ const DEF := {
 	"floor": "B1",
 	"title": "마르기 전에",
 	"tip": "움직이면 수분이 줄어요. 물에 들러요.",
+	"teach": "water",
 	"map": [
 		"#########",
 		"#S...~..#",
@@ -16,7 +17,8 @@ const DEF := {
 	],
 	"guards": [],
 	"requires": ["water"],
-	"par": 8,
 	"tutorial": true,
+	"par": 8,
+	"guide": "→→→→→→↓↓",
 	"solution": "→→→→→→↓↓",
 }

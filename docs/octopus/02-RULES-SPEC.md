@@ -270,7 +270,10 @@ BFS 최단 해. 턴 절댓값 대신 상대값을 쓴다.
 ```
 maxWater?: number     // 기본 6
 startWater?: number   // 기본 maxWater
-ink?: number          // 기본 0
+ink?: number          // 기본 0 (코드 키는 tubes)
+teach?: string        // 이 방이 처음 소개하는 요소 id (12-1)
+guide?: string        // 첫 소개 방의 따라 하기 풀이 (조작 UI가 화살표로 안내)
+hint?: string         // 손가락 제스처 안내 "swipe" | "tap" (UI)
 ```
 
 `startColor`는 없다.
@@ -279,6 +282,10 @@ ink?: number          // 기본 0
 
 ```
 trailOverride?: number  // 0 이상이면 수분과 관계없이 물자국 지속 턴을 이 값으로 고정
+inkNoTrail?: bool       // 먹물이 자국을 남기지 않음
+inkNoBlind?: bool       // 먹물이 눈을 가리지 않음
+noShock?: bool          // 집게 감전 없음
+noWait?: bool           // 대기 불가
 ```
 
 `tools/levels_check.gd`의 변형 검사가 쓴다:
@@ -288,34 +295,73 @@ trailOverride?: number  // 0 이상이면 수분과 관계없이 물자국 지�
 | `water` | `~`를 바닥으로 | 물 칸 없이는 못 풀어야 함 |
 | `lure` | `trailOverride = 0` | 물자국이 안 남으면 못 풀어야 함 (유인이 필수) |
 | `dry_timing` | `trailOverride = 4` | 늘 흠뻑 젖어 있으면 못 풀어야 함 (말라 갈 때 지나가기가 필수) |
+| `wet_timing` | `trailOverride = 2` | 늘 촉촉(자국 2턴)이면 못 풀어야 함 (물에서 막 나온 진한 자국이 필수, `trail_strength`) |
+| `statue` | `O`를 바닥으로 | 카트 없이는 못 풀어야 함 |
+| `tube` | `tubes = 0` | 먹물 없이는 못 풀어야 함 |
+| `ink_bait` | `inkNoTrail` | 먹물이 자국을 안 남기면 못 풀어야 함 (먹물 미끼가 필수) |
+| `ink_blind` | `inkNoBlind` | 먹물이 눈을 못 가리면 못 풀어야 함 |
+| `wait` | `noWait` | 대기를 못 하면 못 풀어야 함 |
+| `enemy` | 적을 모두 뺌 | 방해 요소 검사: 적을 빼면 par가 **줄어야** 함 (풀리는 게 정상) |
+| `shock` | `noShock` | 방해 요소 검사: 감전이 없으면 par가 **줄어야** 함 |
+
+`guide`가 있으면 그 풀이를 따라 했을 때 이겨야 하고, `teach`는 위 id 중 하나여야 한다 (`levels_check`).
 
 ## 12-1. 현재 방
 
-1구역(B1)은 한 방에 하나씩 배우도록 나눴다 (2026-11-30, 초반이 너무 어렵고 모바일 유저는 게임 경험이 적다는 피드백). 2026-12-01 친구 테스트 피드백으로 감시 카메라 두 방을 2구역에서 1구역 연구원 방 앞으로 옮겼다. 카메라는 움직이지 않고 돌기만 하는 쉬운 적이라 시야를 먼저 배우기 좋고, 중간이 덜 지루하다. 2구역은 먹물 방 넷(복습 방 `o6f` 추가) + 보스. 팁은 한 줄로 줄였다. 풀이가 길고 왔다 갔다가 많은 방(야간 당직실, 중앙 수조실)은 본편에서 빼서 `HARD_FILES`로 남겼다 (검증은 계속 함).
+2026-12-01 2차 개편 (피드백: 규칙을 잘 안 알려 줘서 불친절하다. 먹물이 미끼가 되는 것, 카트를 밀 수 있다는 것을 모름). 요소마다 두 방 이상을 둔다:
 
-| # | 파일 | 이름 | par | 가르치는 것 |
-| --- | --- | --- | --- | --- |
-| 1 | `o0a_first.gd` | 깨진 수조 | 5 | 이동, 배수구 |
-| 2 | `o0b_water.gd` | 마르기 전에 | 8 | 물 칸 한 번 (`water`) |
-| 3 | `o1_tank.gd` | 08번 수조 | 16 | 물 칸 두 번 (`water`) |
-| 4 | `o6a_camera.gd` | 감시 카메라 | 8 | 첫 적: 시야, 감시 카메라(제자리 회전) (적 없으면 6) |
-| 5 | `o6b_cameras.gd` | 카메라 두 대 | 8 | 카메라 둘 (적 없으면 6) |
-| 6 | `o0c_cross.gd` | 순찰 통로 | 8 | 걸어 다니는 연구원, 물 칸에서 기다리기 (연구원 없으면 6) |
-| 7 | `o2_observe.gd` | 관찰실 | 10 | 물자국으로 유인 (`water`, `lure`) |
-| 8 | `o2b_cart_intro.gd` | 카트 한 대 | 10 | 카트로 시야 막기 (`water`, `statue`) |
-| 9 | `o3_cart.gd` | 장비 보관실 | 15 | 카트 응용 (`water`, `statue`) |
-| 10 | `o3b_two.gd` | 두 명의 순찰 | 8 | 연구원 둘, 기다리기만 (연구원 없으면 6) |
-| 11 | `o3c_lure2.gd` | 두 번째 미끼 | 12 | 유인 복습 (`water`, `lure`) |
-| 12 | `o6c_ink.gd` | B2 먹물 | 7 | 먹물로 길목 연구원 눈 가리기 (`water`, `tube`) |
-| 13 | `o6d_ink_cam.gd` | B2 카메라에 먹물 | 8 | 카메라에도 먹물 (`water`, `tube`) |
-| 14 | `o6e_ink_patrol.gd` | B2 먹물과 순찰 | 7 | 순찰 연구원에게 먹물 (`water`, `tube`) |
-| 15 | `o6f_ink_review.gd` | B2 시약 선반 | 9 | 먹물 복습: 연구원에게 먹물 + 카메라 타이밍 (`water`, `tube`) |
-| 16 | `o7a_claw.gd` | B2 집게 연습 | 8 | 보스 규칙 연습: 수조 하나, 체력 1 (`lure`) |
-| 17 | `o7b_boss.gd` | B2 포획 로봇팔 | 18 | 2구역 보스: 수조 셋, 체력 3 (`lure`, 자국이 없으면 못 풂) |
-| 도전 | `o4_pair.gd` | 야간 당직실 | 14 | 연구원 둘 + 유인 |
-| 도전 | `o5_center.gd` | 중앙 수조실 | 20 | 유인 + 카트 + 연구원 둘 |
+1. **보여 주기** (`tutorial: true`, `teach`, `guide`): 그 요소를 처음 보는 아주 작은 방. 안내 화살표(`guide`)를 따라가면 풀린다
+2. **혼자 써 보기**: 그 요소만 쓰면 풀리는 작은 방 (`requires`로 그 요소 없이는 못 푼다는 것을 솔버가 확인)
+3. 그다음 방에서 앞 요소와 한 번 섞는다
 
-**방 고르기 기준 (모바일 입문자):** 생성기 후보 중 풀이에 "바로 되돌아가기"(→← 같은 연속)와 대기가 적은 방을 고른다. 1구역은 par 16 이하.
+참고한 패턴: 마리오 3D 월드의 "안전한 소개 → 전개 → 비틀기" (GMTK 분석), Baba Is You의 "그 요소만이 답인 최소 방, 다른 풀이는 막은 변형 방", The Witness의 "쉬운 퍼즐 묶음으로 규칙을 스스로 알아내게 하기", Lara Croft GO의 "적 하나에 움직임 하나". 히트맨 GO는 장마다 요소를 하나씩 더하지만 퍼즐이 복잡해지기만 한다는 평이 있어, 우리는 장 안에서도 한 방에 하나씩 넣는다.
+
+이 개편 때 검사해 보니 예전 "먹물" 방 셋(`o6c`, `o6e`, `o6f`)은 눈가림이 아니라 **먹물 자국 미끼**가 있어야 풀렸다 (`ink_blind` 변형은 풀리고 `ink_bait` 변형은 못 품). 팁이 "먹물로 눈을 가려요"라서 플레이어가 헷갈렸던 것. 이제 그 방들은 먹물 미끼 방으로 두고, 눈가림은 카메라 방(카메라는 자국을 따라오지 않음)으로 가르친다.
+
+`teach` id (세 세션 공통): `move` `water` `camera` `researcher` `wait_water` `trail_lure` `trail_strength` `cart_push` `cart_block` `ink_blind` `ink_bait` `claw` `shock`. 한 id는 한 방에서만 처음 소개한다 (`tests/run_tests.gd`가 확인).
+
+| # | 층 | 파일 | 이름 | par | 소개(`teach`) | 필수·검사(`requires`) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | B1 | `o0a_first.gd` | 깨진 수조 | 5 | **move** (보여 주기) |  |
+| 2 | B1 | `o0a2_zigzag.gd` | 구불길 | 6 |  |  |
+| 3 | B1 | `o0b_water.gd` | 마르기 전에 | 8 | **water** (보여 주기) | `water` |
+| 4 | B1 | `o0b2_fork.gd` | 두 갈래 길 | 7 |  | `water` |
+| 5 | B1 | `o1_tank.gd` | 08번 수조 | 16 |  | `water` |
+| 6 | B1 | `o1a_cam_show.gd` | 돌아가는 눈 | 4 | **camera** (보여 주기) |  |
+| 7 | B1 | `o6a_camera.gd` | 감시 카메라 | 8 |  | `water`, `enemy` |
+| 8 | B1 | `o1b_cam_wait.gd` | 물가의 카메라 | 7 |  | `water`, `enemy` |
+| 9 | B1 | `o6b_cameras.gd` | 카메라 두 대 | 8 |  | `water`, `enemy` |
+| 10 | B2 | `o2a_res_show.gd` | 복도 너머 | 4 | **researcher** (보여 주기) |  |
+| 11 | B2 | `o2b2_res_cross.gd` | 엇갈린 길 | 8 |  | `water`, `enemy` |
+| 12 | B2 | `o0c_cross.gd` | 순찰 통로 | 8 | **wait_water** (보여 주기) | `enemy` |
+| 13 | B2 | `o2c_wait_pool.gd` | 물가에서 기다리기 | 7 |  | `water`, `wait` |
+| 14 | B2 | `o3b_two.gd` | 두 명의 순찰 | 8 |  | `water`, `enemy` |
+| 15 | B2 | `o2_observe.gd` | 관찰실 | 10 | **trail_lure** (보여 주기) | `water`, `lure` |
+| 16 | B2 | `o2d_lure_corner.gd` | 모퉁이 미끼 | 9 |  | `water`, `lure` |
+| 17 | B2 | `o3c_lure2.gd` | 두 번째 미끼 | 12 | **trail_strength** (보여 주기) | `water`, `lure`, `wet_timing` |
+| 18 | B2 | `o3d_lure_long.gd` | 진한 자국 | 14 |  | `water`, `lure`, `wet_timing` |
+| 19 | B3 | `o4a_push_show.gd` | 카트 밀기 | 4 | **cart_push** (보여 주기) |  |
+| 20 | B3 | `o4b_push.gd` | 좁은 통로 | 7 |  | `water` |
+| 21 | B3 | `o4c_block_show.gd` | 카트 가림막 | 6 | **cart_block** (보여 주기) | `statue` |
+| 22 | B3 | `o2b_cart_intro.gd` | 카트 한 대 | 10 |  | `water`, `statue` |
+| 23 | B3 | `o4d_cart_shelf.gd` | 선반 사이 | 6 |  | `statue` |
+| 24 | B3 | `o3_cart.gd` | 장비 보관실 | 15 |  | `water`, `statue` |
+| 25 | B4 | `o6g_ink_show.gd` | 먹물 한 방 | 7 | **ink_blind** (보여 주기) | `water`, `tube`, `ink_blind` |
+| 26 | B4 | `o6d_ink_cam.gd` | 카메라에 먹물 | 8 |  | `water`, `tube`, `ink_blind` |
+| 27 | B4 | `o6h_ink_two_cams.gd` | 카메라 둘에 먹물 | 7 |  | `water`, `tube`, `ink_blind` |
+| 28 | B4 | `o6i_bait_show.gd` | 먹물 미끼 | 7 | **ink_bait** (보여 주기) | `water`, `tube`, `ink_bait` |
+| 29 | B4 | `o6c_ink.gd` | 길목의 연구원 | 7 |  | `water`, `tube`, `ink_bait` |
+| 30 | B4 | `o6e_ink_patrol.gd` | 먹물과 순찰 | 7 |  | `water`, `tube`, `ink_bait` |
+| 31 | B4 | `o6f_ink_review.gd` | 시약 선반 | 9 |  | `water`, `tube`, `ink_bait` |
+| 32 | B5 | `o7a_claw.gd` | 집게 연습 | 8 | **claw** (보여 주기) | `lure` |
+| 33 | B5 | `o7c_claw_two.gd` | 수조 둘 | 10 |  | `lure` |
+| 34 | B5 | `o7d_shock_show.gd` | 젖은 바닥 | 13 | **shock** (보여 주기) | `lure`, `shock` |
+| 35 | B5 | `o7e_shock.gd` | 물웅덩이 수조 | 14 |  | `lure`, `shock` |
+| 36 | B5 | `o7b_boss.gd` | 포획 로봇팔 | 18 |  | `lure` |
+| 도전 | B2 | `o4_pair.gd` | 야간 당직실 | 14 | | `water`, `lure` |
+| 도전 | B3 | `o5_center.gd` | 중앙 수조실 | 20 | | `water`, `lure`, `statue` |
+
+**방 고르기 기준 (모바일 입문자):** 5x5~7x7 안쪽의 작은 방. 생성기 후보 중 풀이에 "바로 되돌아가기"(→← 같은 연속)와 대기가 적은 방을 고른다 (`noback=1`). 보스 방은 집게를 꾀느라 되돌아가기가 생기는데 그대로 둔다.
 
 방 후보는 `tools/gen_octo_rooms.gd`(무작위 생성 + 솔버 필터)로 뽑고 사람이 다듬는다. 필터는 싼 것부터 돈다: 적 없는 방이 26수 안에 안 풀리면 버림(적은 방해만 하므로) → 물자국 없는 변형이 풀리면 버림 → 원래 방을 26수까지만 풀어 par 12~26 확인. 같은 시드면 같은 후보가 나온다.
 

@@ -7,11 +7,20 @@ const Levels = preload("res://src/levels/index.gd")
 
 const MAX_DEPTH := 70
 const MAX_STATES := 4000000
+# 방해 요소(적·감전)는 없애도 풀린다. 대신 없애면 par 가 줄어야 의미가 있다
+const RELAXED := ["enemy", "shock"]
+# 세 세션 공통 teach id (그 방이 처음 소개하는 요소)
+const TEACH_IDS := ["move", "water", "camera", "researcher", "wait_water", "trail_lure", "trail_strength",
+	"cart_push", "cart_block", "ink_blind", "ink_bait", "claw", "shock"]
 
 
 func _init() -> void:
 	var failed := 0
 	var all := Levels.all() + Levels.hard()
+	# 개발용: -- json=경로 로 후보 방(JSON 배열)만 검사한다
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("json="):
+			all = JSON.parse_string(FileAccess.get_file_as_string(arg.substr(5)))
 	for i in all.size():
 		var def: Dictionary = all[i]
 		var L = Rules.parse_level(def)
@@ -30,9 +39,34 @@ func _init() -> void:
 		if int(def.get("par", -1)) != par:
 			line += "\n     FAIL par 불일치: 레벨 %s, 솔버 %d" % [str(def.get("par")), par]
 			ok = false
+		# 따라 하기 안내(guide)는 이기는 풀이여야 한다
+		if def.has("guide"):
+			var gs = Rules.create_state(L)
+			for a in Rules.parse_path(def["guide"]):
+				if gs == null:
+					break
+				gs = Rules.step(L, gs, a, false)
+			if gs == null or gs.status != "win":
+				line += "
+     FAIL guide 를 따라 해도 못 이김"
+				ok = false
+		if def.has("teach") and not TEACH_IDS.has(def["teach"]):
+			line += "
+     FAIL 모르는 teach id '%s'" % def["teach"]
+			ok = false
 		# 메카닉 필수 검사
 		for mech in def.get("requires", []):
 			var vr: Dictionary = Rules.solve(Rules.parse_level(variant(def, mech)), MAX_DEPTH, MAX_STATES)
+			if RELAXED.has(mech):
+				# 방해 요소: 없애면 더 쉬워야(최소 수가 줄거나 원래 방만 못 풀거나) 그 요소가 의미 있다
+				if vr["ok"] and vr["path"].size() >= par:
+					line += "
+     FAIL '%s' 가 없어도 par 그대로 (%d)" % [mech, vr["path"].size()]
+					ok = false
+				else:
+					line += "
+     ok   '%s' 없으면 %s" % [mech, ("%d수" % vr["path"].size()) if vr["ok"] else "판정 불가"]
+				continue
 			if vr["ok"]:
 				line += "\n     FAIL '%s' 없이도 풀림: %s" % [mech, Rules.path_to_string(vr["path"])]
 				ok = false
@@ -81,6 +115,18 @@ static func variant(def: Dictionary, mech: String) -> Dictionary:
 			v["trailOverride"] = 0
 		"dry_timing":  # 문어 규칙: 늘 흠뻑 젖어 있으면(자국 4턴) 못 풀어야 함
 			v["trailOverride"] = 4
+		"wet_timing":  # 문어 규칙: 늘 촉촉(자국 2턴)이면 못 풀어야 함 (오래 남는 자국이 필수)
+			v["trailOverride"] = 2
+		"ink_bait":  # 먹물 자국이 안 남으면 못 풀어야 함 (먹물 미끼가 필수)
+			v["inkNoTrail"] = true
+		"ink_blind":  # 먹물이 눈을 못 가리면 못 풀어야 함
+			v["inkNoBlind"] = true
+		"wait":  # 대기를 못 하면 못 풀어야 함
+			v["noWait"] = true
+		"enemy":  # 적을 모두 뺀다 (RELAXED)
+			v["guards"] = []
+		"shock":  # 감전 없음 (RELAXED)
+			v["noShock"] = true
 	if repl != "":
 		var m: Array = []
 		for row in v["map"]:
