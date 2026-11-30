@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o7b-boss",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B5",
 	"title": "포획 로봇팔",
 	"tip": "수조 셋을 깨면 배수구가 열려요.",
 	"map": [
@@ -19,7 +19,7 @@ const DEF := {
 		"#######",
 	],
 	"guards": [],
-	"boss": {"x": 5, "y": 5, "hp": 3},
+	"boss": {"hp": 3, "x": 5, "y": 5},
 	"requires": ["lure"],
 	"par": 18,
 	"solution": "↑→↑←→↓←↓→←←↓←↑→→↓↓",

@@ -3,26 +3,47 @@ extends RefCounted
 
 # octopus 브랜치는 문어 버전(실험체 08)만 보여 준다.
 const FILES := [
-	# 1구역 B1: 한 방에 하나씩 배운다 (이동 → 수분 → 물 두 번 → 카메라 → 카메라 둘 → 연구원 → 유인 → 카트 → 섞기)
-	# 카메라는 움직이지 않고 돌기만 하는 쉬운 적이라 연구원보다 먼저 (2026-12-01 친구 테스트 피드백)
+	# 요소마다 "보여 주기(tutorial, guide) → 혼자 써 보기" 순서 (2026-12-01 피드백: 규칙을 잘 안 알려 줌)
+	# B1: 이동 → 물 → 감시 카메라
 	preload("res://src/levels/o0a_first.gd"),
+	preload("res://src/levels/o0a2_zigzag.gd"),
 	preload("res://src/levels/o0b_water.gd"),
+	preload("res://src/levels/o0b2_fork.gd"),
 	preload("res://src/levels/o1_tank.gd"),
+	preload("res://src/levels/o1a_cam_show.gd"),
 	preload("res://src/levels/o6a_camera.gd"),
+	preload("res://src/levels/o1b_cam_wait.gd"),
 	preload("res://src/levels/o6b_cameras.gd"),
+	# B2: 연구원 → 물에서 기다리기 → 자국 유인 → 자국 세기
+	preload("res://src/levels/o2a_res_show.gd"),
+	preload("res://src/levels/o2b2_res_cross.gd"),
 	preload("res://src/levels/o0c_cross.gd"),
-	preload("res://src/levels/o2_observe.gd"),
-	preload("res://src/levels/o2b_cart_intro.gd"),
-	preload("res://src/levels/o3_cart.gd"),
+	preload("res://src/levels/o2c_wait_pool.gd"),
 	preload("res://src/levels/o3b_two.gd"),
+	preload("res://src/levels/o2_observe.gd"),
+	preload("res://src/levels/o2d_lure_corner.gd"),
 	preload("res://src/levels/o3c_lure2.gd"),
-	# 2구역 B2 화학 실험실: 먹물 → 카메라에 먹물 → 순찰에 먹물 → 먹물 복습 (연구원 + 카메라)
-	preload("res://src/levels/o6c_ink.gd"),
+	preload("res://src/levels/o3d_lure_long.gd"),
+	# B3: 카트 밀기 → 카트로 시야 막기
+	preload("res://src/levels/o4a_push_show.gd"),
+	preload("res://src/levels/o4b_push.gd"),
+	preload("res://src/levels/o4c_block_show.gd"),
+	preload("res://src/levels/o2b_cart_intro.gd"),
+	preload("res://src/levels/o4d_cart_shelf.gd"),
+	preload("res://src/levels/o3_cart.gd"),
+	# B4: 먹물 눈가림 → 먹물 미끼
+	preload("res://src/levels/o6g_ink_show.gd"),
 	preload("res://src/levels/o6d_ink_cam.gd"),
+	preload("res://src/levels/o6h_ink_two_cams.gd"),
+	preload("res://src/levels/o6i_bait_show.gd"),
+	preload("res://src/levels/o6c_ink.gd"),
 	preload("res://src/levels/o6e_ink_patrol.gd"),
 	preload("res://src/levels/o6f_ink_review.gd"),
-	# 2구역 보스: 연습(수조 하나) → 포획 로봇팔 (명세 9-B)
+	# B5 보스: 집게 → 감전 → 포획 로봇팔 (명세 9-B)
 	preload("res://src/levels/o7a_claw.gd"),
+	preload("res://src/levels/o7c_claw_two.gd"),
+	preload("res://src/levels/o7d_shock_show.gd"),
+	preload("res://src/levels/o7e_shock.gd"),
 	preload("res://src/levels/o7b_boss.gd"),
 ]
 

@@ -8,6 +8,7 @@ const DEF := {
 	"title": "깨진 수조",
 	"tip": "밀어서 움직여요. 배수구로 가요.",
 	"hint": "swipe",
+	"teach": "move",
 	"map": [
 		"######",
 		"#S...#",
@@ -16,7 +17,8 @@ const DEF := {
 		"######",
 	],
 	"guards": [],
-	"par": 5,
 	"tutorial": true,
+	"par": 5,
+	"guide": "→→→↓↓",
 	"solution": "→→→↓↓",
 }

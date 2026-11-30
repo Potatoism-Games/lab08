@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o3b-two",
 	"rules": "octopus",
-	"floor": "B1",
+	"floor": "B2",
 	"title": "두 명의 순찰",
 	"tip": "둘 다 등을 돌릴 때 지나가요.",
 	"map": [
@@ -18,10 +18,10 @@ const DEF := {
 		"######",
 	],
 	"guards": [
-		{"type": "aide", "path": [[2, 4], [2, 5]]},
-		{"type": "aide", "path": [[3, 5], [3, 4]]},
+		{"path": [[2, 4], [2, 5]], "type": "aide"},
+		{"path": [[3, 5], [3, 4]], "type": "aide"},
 	],
-	"requires": ["water"],
+	"requires": ["water", "enemy"],
 	"par": 8,
 	"solution": "↑→→→↓↓↓↓",
 }

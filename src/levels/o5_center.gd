@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o5-center",
 	"rules": "octopus",
-	"floor": "B1",
+	"floor": "B3",
 	"title": "중앙 수조실",
 	"tip": "배운 걸 다 써요.",
 	"map": [
@@ -19,8 +19,8 @@ const DEF := {
 		"#######",
 	],
 	"guards": [
-		{"type": "aide", "path": [[1, 4], [2, 4]]},
-		{"type": "aide", "path": [[2, 1], [2, 2], [2, 3]]},
+		{"path": [[1, 4], [2, 4]], "type": "aide"},
+		{"path": [[2, 1], [2, 2], [2, 3]], "type": "aide"},
 	],
 	"requires": ["water", "lure", "statue"],
 	"par": 20,

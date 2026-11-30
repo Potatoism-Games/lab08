@@ -5,9 +5,9 @@ extends RefCounted
 const DEF := {
 	"id": "o2b-cart-intro",
 	"rules": "octopus",
-	"floor": "B1",
+	"floor": "B3",
 	"title": "카트 한 대",
-	"tip": "카트를 밀면 눈을 가려요.",
+	"tip": "카트 뒤에 숨어 지나가요.",
 	"map": [
 		"######",
 		"#S~..#",
@@ -17,7 +17,7 @@ const DEF := {
 		"######",
 	],
 	"guards": [
-		{"type": "aide", "path": [[3, 3], [3, 2]]},
+		{"path": [[3, 3], [3, 2]], "type": "aide"},
 	],
 	"requires": ["water", "statue"],
 	"par": 10,

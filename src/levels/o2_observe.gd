@@ -5,9 +5,10 @@ extends RefCounted
 const DEF := {
 	"id": "o2-observe",
 	"rules": "octopus",
-	"floor": "B1",
+	"floor": "B2",
 	"title": "관찰실",
 	"tip": "연구원은 젖은 자국을 따라가요.",
+	"teach": "trail_lure",
 	"map": [
 		"#######",
 		"#~...~#",
@@ -18,9 +19,11 @@ const DEF := {
 		"#######",
 	],
 	"guards": [
-		{"type": "aide", "path": [[3, 2], [4, 2], [5, 2]]},
+		{"path": [[3, 2], [4, 2], [5, 2]], "type": "aide"},
 	],
 	"requires": ["water", "lure"],
+	"tutorial": true,
 	"par": 10,
+	"guide": "←↑→→→→↓↓↓↓",
 	"solution": "←↑→→→→↓↓↓↓",
 }

@@ -18,7 +18,7 @@ const DEF := {
 	],
 	"guards": [],
 	"requires": ["water"],
-	"par": 16,
 	"tutorial": true,
+	"par": 16,
 	"solution": "→→→→↓↓←←←←↓↓→→→→",
 }

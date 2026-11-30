@@ -5,9 +5,9 @@ extends RefCounted
 const DEF := {
 	"id": "o6f-ink-review",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B4",
 	"title": "시약 선반",
-	"tip": "연구원은 먹물로, 카메라는 돌 때를 봐요.",
+	"tip": "먹물로 꾀고, 카메라는 피해요.",
 	"map": [
 		"#######",
 		"#.....#",
@@ -22,7 +22,7 @@ const DEF := {
 		{"facing": 3, "type": "guard", "x": 2, "y": 3},
 	],
 	"tubes": 1,
-	"requires": ["water", "tube"],
+	"requires": ["water", "tube", "ink_bait"],
 	"par": 9,
 	"solution": "↑↑↑T←↓←←←←",
 }
