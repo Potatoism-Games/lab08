@@ -143,6 +143,49 @@ const OCTO_DARK := {
 }
 
 
+# 문어 버전 판 밖 UI (버튼·칩·카드). 판 팔레트(OCTO_*) 위에 덮어쓰는 UI 전용 값.
+# 판 렌더러는 이 사전을 보지 않는다. 키 이름은 리소 UI와 같다 (blue = 주 강조, red = 경보).
+# 라이트: 저녁 실험실 타일 베이지 종이 + 청록 벽 잉크. 다크: 불 꺼진 실험실 + 수조 불빛.
+const OCTO_UI_LIGHT := {
+	"bg": Color("#d6ccb6"),
+	"card": Color("#efe8d8"),
+	"paper": Color("#efe8d8"),
+	"ink": Color("#1f2a2e"),
+	"ink_soft": Color("#56666a"),
+	"line": Color(31 / 255.0, 42 / 255.0, 46 / 255.0, 0.2),
+	"blue": Color("#1f7c8c"),  # 청록 강조 (버튼 면, 칩 테두리)
+	"red": Color("#d8473c"),  # 문어 빨강·경보등
+	"yellow": Color("#e6a92c"),  # 조명 노랑 (별, 시야)
+	"water": Color("#2fa8c9"),
+	"shade": Color("#24403f"),  # 버튼 아래 딱딱한 픽셀 그림자
+	"on_fill": Color("#f4efe3"),  # 색 면 위 글자
+	"dim": Color(18 / 255.0, 25 / 255.0, 28 / 255.0, 0.62),
+}
+
+const OCTO_UI_DARK := {
+	"bg": Color("#11181b"),
+	"card": Color("#1e282c"),
+	"paper": Color("#1e282c"),
+	"ink": Color("#e8e4da"),
+	"ink_soft": Color("#9aa6a8"),
+	"line": Color(1, 1, 1, 0.1),
+	"blue": Color("#2b9bb0"),
+	"red": Color("#f0564c"),
+	"yellow": Color("#ffd166"),
+	"water": Color("#5ad6f2"),
+	"shade": Color("#060a0b"),
+	"on_fill": Color("#f4efe3"),
+	"dim": Color(4 / 255.0, 8 / 255.0, 10 / 255.0, 0.7),
+}
+
+
+## 문어 버전 UI 팔레트: 판 팔레트(octo) + UI 덮어쓰기
+static func make_ui(dark: bool) -> Dictionary:
+	var p := make(dark, "octo")
+	p.merge(OCTO_UI_DARK if dark else OCTO_UI_LIGHT, true)
+	return p
+
+
 static func make(dark: bool, style := "sketch") -> Dictionary:
 	var p := COMMON.duplicate()
 	p.merge(DARK if dark else LIGHT)

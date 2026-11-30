@@ -1,6 +1,8 @@
 # 화면 구성과 입력. 규칙은 src/core, 연출은 src/render 에 맡긴다.
-# UI 방향 (docs/05-ART-AUDIO.md 4절): 판이 주인공. 글자 버튼 대신 큰 원형 잉크 버튼,
-# 상태는 칩 세 개, 첫 화면은 키 아트 한 장 위에 로고. 리소 인쇄물처럼 판 어긋난 그림자.
+# UI 방향 (docs/05-ART-AUDIO.md 4절): 판이 주인공. 글자 버튼 대신 큰 원형 버튼,
+# 상태는 칩 세 개, 첫 화면은 키 아트 한 장 위에 로고.
+# 문어 버전(실험체 08): 판은 F 픽셀 저녁 스타일(octo), UI는 Palette.make_ui 팔레트
+# (타일 베이지 + 청록 벽 + 문어 빨강, 버튼 아래 딱딱한 그림자).
 extends Control
 
 const Rules = preload("res://src/core/rules.gd")
@@ -18,12 +20,14 @@ const HudBar = preload("res://src/ui/hud_bar.gd")
 const LevelThumb = preload("res://src/ui/level_thumb.gd")
 const Icons = preload("res://src/ui/icons.gd")
 
-const NAMES := {"Y": "노랑", "R": "빨강", "B": "파랑"}
+# 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
-	"aide": ["\"과제 다 했어요?\"", "\"여기 발자국 누구 거예요?\"", "\"교수님이 찾으세요.\""],
-	"guard": ["\"학생, 지금 몇 시인 줄 알아?\"", "\"건물 문 닫았어요.\""],
+	"aide": ["\"어? 08번이 왜 수조 밖에 있지?\"", "\"바닥이 왜 이렇게 젖어 있어…\"", "\"수조 뚜껑 누가 안 닫았어!\""],
+	"guard": ["삐— 움직임 감지. 경보등이 켜진다.", "\"관제실입니다. 복도에 뭔가 지나갔어요.\""],
 }
 const COL_MAX := 520.0
+# 첫 화면 키 아트. 미대 버전 원본(keyart.jpg)은 남겨 두고 문어용 파일이 생기면 여기만 바꾼다
+const KEYART := "res://assets/art/keyart.jpg"
 
 var levels: Array = Levels.all()
 var session := Session.new()
@@ -31,7 +35,6 @@ var store := SaveStore.new()
 var sfx: Node
 var pal: Dictionary
 var theme_mode := "auto"
-var style := "riso"
 var sound_on := true
 var show_pad := false
 var aiming := false
@@ -76,6 +79,9 @@ var menu_box: VBoxContainer
 # 첫 화면
 var continue_btn: InkButton
 var title_settings: HBoxContainer
+var title_fade: Gradient
+var title_logo: Label
+var title_sub: Label
 var rooms_list: VBoxContainer
 
 var _want_h := 0.0
@@ -90,14 +96,13 @@ var _stars_got := 0
 
 func _ready() -> void:
 	sound_on = store.get_setting("sound", true)
-	style = store.get_setting("style", "riso")
 	theme_mode = store.get_setting("theme", "auto")
 	show_pad = store.get_setting("pad", false)
 	sfx = Sfx.new()
 	sfx.enabled = sound_on
 	add_child(sfx)
 	_make_fonts()
-	pal = Palette.make(_is_dark(), "riso")
+	pal = Palette.make_ui(_is_dark())
 	_build()
 	_apply_theme()
 	resized.connect(_layout)
@@ -151,27 +156,22 @@ func _card_box(fill: Color, border: Color, shadow: Color, radius := 18) -> Style
 	return sb
 
 
-## UI는 아트 스타일과 상관없이 리소 잉크 팔레트를 쓴다 (화면 하나의 인상)
-## 판은 고른 아트 스타일의 팔레트로. 문어 규칙 방은 항상 문어 픽셀 스타일
+## 판은 항상 문어 픽셀 스타일(octo). UI는 그 위에 맞춘 make_ui 팔레트
 func _apply_board_style() -> void:
-	var octo: bool = session != null and session.level != null and session.level.octo
-	var st := "octo" if octo else style
-	var riso := st == "riso"
-	board.pal = Palette.make(false, "riso") if riso else Palette.make(_is_dark(), st)
-	board.self_modulate = Color(0.85, 0.83, 0.8) if riso and pal["dark"] else Color.WHITE
+	board.pal = Palette.make(_is_dark(), "octo")
 	board.font = f_bold
-	board.set_style(st)
+	board.set_style("octo")
 	if ov_art:
 		ov_art.pal = board.pal
 
 
 func _apply_theme() -> void:
-	pal = Palette.make(_is_dark(), "riso")
+	pal = Palette.make_ui(_is_dark())
 	var th := Theme.new()
 	th.default_font = f_regular
 	th.default_font_size = 15
 	th.set_color("font_color", "Label", pal["ink"])
-	th.set_stylebox("panel", "PanelContainer", _card_box(pal["paper"], pal["blue"], Color(pal["red"], 0.8)))
+	th.set_stylebox("panel", "PanelContainer", _card_box(pal["paper"], pal["blue"], pal["shade"]))
 	var sb_v := StyleBoxFlat.new()
 	sb_v.bg_color = Color(pal["blue"], 0.25)
 	sb_v.set_corner_radius_all(3)
@@ -179,7 +179,7 @@ func _apply_theme() -> void:
 	th.set_stylebox("scroll", "VScrollBar", StyleBoxEmpty.new())
 	theme = th
 	bg.color = pal["bg"] if pal["dark"] else pal["paper"]
-	grain.modulate = Color(pal["blue"], 0.07)
+	grain.modulate = Color(pal["ink"], 0.05)
 	RenderingServer.set_default_clear_color(bg.color)
 	_apply_board_style()
 	hud.pal = pal
@@ -188,8 +188,9 @@ func _apply_theme() -> void:
 	ov_art.pal = board.pal
 	for b in _all_ink_buttons(self):
 		_paint_button(b)
-	toast.add_theme_stylebox_override("normal", _pill(pal["blue"]))
-	toast.add_theme_color_override("font_color", Color("#f5efe1"))
+	toast.add_theme_stylebox_override("normal", _pill(pal["shade"] if not pal["dark"] else pal["blue"]))
+	toast.add_theme_color_override("font_color", pal["on_fill"])
+	_style_title()
 	_style_tip()
 	_update_hud()
 	_refresh_settings()
@@ -219,26 +220,26 @@ func _all_ink_buttons(n: Node) -> Array:
 ## 버튼 역할(meta "role")에 따라 잉크를 입힌다
 func _paint_button(b: InkButton) -> void:
 	var role: String = b.get_meta("role", "primary")
-	var light := Color("#f5efe1")
+	var light: Color = pal["on_fill"]
 	b.font = f_bold
 	b.outline = Color(0, 0, 0, 0)
 	match role:
 		"primary":
 			b.fill = pal["red"]
-			b.shade = pal["blue"]
+			b.shade = pal["shade"]
 			b.fg = light
 		"blue":
 			b.fill = pal["blue"]
-			b.shade = pal["red"]
+			b.shade = pal["shade"]
 			b.fg = light
 		"paper":
 			b.fill = pal["paper"]
-			b.shade = pal["blue"]
+			b.shade = pal["shade"]
 			b.fg = pal["blue"] if not pal["dark"] else pal["ink"]
 			b.outline = pal["blue"]
 		"badge":
-			b.fill = pal["red"]
-			b.shade = pal["yellow"]
+			b.fill = pal["blue"]
+			b.shade = pal["shade"]
 			b.fg = light
 			b.font = f_black
 		"ghost":
@@ -329,19 +330,17 @@ func _build_title() -> void:
 	_full(title_screen)
 	add_child(title_screen)
 	var art := TextureRect.new()
-	art.texture = load("res://assets/art/keyart.jpg")
+	art.texture = load(KEYART)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_full(art)
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_screen.add_child(art)
-	# 아래쪽을 종이색으로 덮어 버튼이 읽히게
+	# 아래쪽을 바탕색으로 덮어 버튼이 읽히게 (색은 _style_title 에서 테마마다)
 	var fade := TextureRect.new()
-	var grad := Gradient.new()
-	grad.set_color(0, Color(0.96, 0.94, 0.88, 0.0))
-	grad.set_color(1, Color(0.96, 0.94, 0.88, 0.97))
+	title_fade = Gradient.new()
 	var gt := GradientTexture2D.new()
-	gt.gradient = grad
+	gt.gradient = title_fade
 	gt.fill_from = Vector2(0, 0)
 	gt.fill_to = Vector2(0, 1)
 	fade.texture = gt
@@ -357,18 +356,15 @@ func _build_title() -> void:
 	v.name = "TitleColumn"
 	v.add_theme_constant_override("separation", 2)
 	title_screen.add_child(v)
-	var logo := _label("미대 탈출", 68, f_black)
-	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	logo.add_theme_color_override("font_color", Color("#f5efe1"))
-	logo.add_theme_color_override("font_shadow_color", Color("#f2425f"))
-	logo.add_theme_constant_override("shadow_offset_x", 5)
-	logo.add_theme_constant_override("shadow_offset_y", 5)
-	logo.add_theme_constant_override("shadow_outline_size", 0)
-	v.add_child(logo)
-	var sub := _label("ART  SCHOOL  ESCAPE", 14, f_black)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_color_override("font_color", Color("#ffc21a"))
-	v.add_child(sub)
+	title_logo = _label("실험체 08", 64, f_black)
+	title_logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_logo.add_theme_constant_override("shadow_offset_x", 0)
+	title_logo.add_theme_constant_override("shadow_offset_y", 6)
+	title_logo.add_theme_constant_override("shadow_outline_size", 0)
+	v.add_child(title_logo)
+	title_sub = _label("SUBJECT 08  ·  LAB  ESCAPE", 14, f_black)
+	title_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title_sub)
 
 	var bottom := VBoxContainer.new()
 	bottom.name = "TitleBottom"
@@ -384,6 +380,19 @@ func _build_title() -> void:
 	title_settings.alignment = BoxContainer.ALIGNMENT_CENTER
 	title_settings.add_theme_constant_override("separation", 8)
 	bottom.add_child(title_settings)
+
+
+func _style_title() -> void:
+	if title_fade == null:
+		return
+	var b: Color = pal["bg"]
+	title_fade.set_color(0, Color(b, 0.0))
+	title_fade.set_color(1, Color(b, 0.97))
+	title_logo.add_theme_color_override("font_color", pal["on_fill"])
+	title_logo.add_theme_color_override("font_shadow_color", pal["red"])
+	title_sub.add_theme_color_override("font_color", pal["yellow"])
+	title_sub.add_theme_color_override("font_outline_color", Color("#132423"))
+	title_sub.add_theme_constant_override("outline_size", 6)
 
 
 func _refresh_settings() -> void:
@@ -403,7 +412,6 @@ func _refresh_settings() -> void:
 func _setting_items() -> Array:
 	return [
 		["소리 " + ("켬" if sound_on else "끔"), _toggle_sound],
-		["아트: " + {"riso": "리소", "sketch": "스케치북", "pixel": "픽셀"}.get(style, style), _toggle_style],
 		[{"auto": "테마: 자동", "light": "테마: 밝게", "dark": "테마: 어둡게"}[theme_mode], _toggle_theme],
 	]
 
@@ -478,7 +486,7 @@ func _build_game() -> void:
 	bar.add_child(pad_box)
 	undo_btn = _round("undo", "되돌리기", "paper", _undo, 27.0)
 	wait_btn = _round("wait", "대기", "blue", func(): _act(Rules.WAIT), 33.0)
-	throw_btn = _round("throw", "던지기", "primary", func(): _set_aim(not aiming), 27.0)
+	throw_btn = _round("ink", "먹물", "primary", func(): _set_aim(not aiming), 27.0)
 	var restart_btn := _round("restart", "다시", "paper", _restart, 27.0)
 	bar.add_child(undo_btn)
 	bar.add_child(wait_btn)
@@ -527,7 +535,7 @@ func _build_tip(stage: Control) -> void:
 func _style_tip() -> void:
 	if tip_card == null:
 		return
-	tip_card.add_theme_stylebox_override("panel", _card_box(pal["paper"], pal["blue"], Color(pal["yellow"], 0.95), 14))
+	tip_card.add_theme_stylebox_override("panel", _card_box(pal["paper"], pal["blue"], pal["shade"], 14))
 	for c in tip_card.get_child(0).get_child(0).get_children():
 		if c is Label and c.has_meta("tag"):
 			c.add_theme_color_override("font_color", pal["red"])
@@ -539,7 +547,7 @@ func _show_tip() -> void:
 	create_tween().tween_property(tip_card, "modulate:a", 1.0, 0.2)
 
 
-# ---------- 방 고르기: 층별 인쇄물 카드 ----------
+# ---------- 방 고르기: 구역별 카드 ----------
 
 func _build_rooms() -> void:
 	rooms_screen = Control.new()
@@ -553,7 +561,7 @@ func _build_rooms() -> void:
 	head.add_theme_constant_override("separation", 12)
 	v.add_child(head)
 	head.add_child(_round("left", "", "paper", _show_title, 20.0))
-	var t := _label("층 안내도", 28, f_black)
+	var t := _label("구역 안내도", 28, f_black)
 	head.add_child(t)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -581,12 +589,12 @@ func _fill_rooms() -> void:
 		fh.add_theme_constant_override("separation", 10)
 		rooms_list.add_child(fh)
 		var badge := _round("", "", "badge", func(): pass, 17.0)
-		badge.text = String(fl).replace("층", "F")
+		badge.text = String(fl)
 		badge.font_size = 13
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		fh.add_child(badge)
 		_paint_button(badge)
-		var fl_label := _label(fl, 17, f_black)
+		var fl_label := _label("%s 구역" % fl, 17, f_black)
 		fl_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		fh.add_child(fl_label)
 		var grid := GridContainer.new()
@@ -605,7 +613,7 @@ func _room_card(i: int) -> Control:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var cur_i := int(store.get_setting("last", 0))
-	var box := _card_box(pal["paper"], pal["blue"], Color(pal["red"] if i == cur_i else pal["blue"], 0.6), 14)
+	var box := _card_box(pal["paper"], pal["red"] if i == cur_i else pal["blue"], pal["shade"], 14)
 	box.set_content_margin_all(12)
 	card.add_theme_stylebox_override("panel", box)
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -616,7 +624,7 @@ func _room_card(i: int) -> Control:
 	var thumb := LevelThumb.new()
 	thumb.custom_minimum_size = Vector2(0, 84)
 	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	thumb.setup(Rules.parse_level(d), pal)
+	thumb.setup(Rules.parse_level(d), Palette.make(pal["dark"], "octo"))
 	v.add_child(thumb)
 	var t := _label("%d. %s" % [i + 1, d["title"]], 15, f_black)
 	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -640,7 +648,7 @@ func _room_card(i: int) -> Control:
 
 func _dim() -> ColorRect:
 	var dim := ColorRect.new()
-	dim.color = Color(0.11, 0.16, 0.42, 0.55)
+	dim.color = Color(0.07, 0.1, 0.11, 0.62)
 	_full(dim)
 	return dim
 
@@ -693,7 +701,7 @@ func _draw_ov_stars() -> void:
 	var w := ov_stars.size.x
 	for k in 3:
 		var c := Vector2(w / 2 + (k - 1) * 60, 27)
-		Icons.draw_star(ov_stars, c + Vector2(3, 4), 23.0, Color(pal["blue"], 0.22))
+		Icons.draw_star(ov_stars, c + Vector2(3, 4), 23.0, Color(pal["shade"], 0.35))
 		if k < _stars_shown:
 			Icons.draw_star(ov_stars, c, 23.0, pal["yellow"] if k < _stars_got else Color(pal["blue"], 0.3))
 
@@ -828,9 +836,9 @@ func _load(i: int) -> void:
 	session.load_level(i, d)
 	_apply_board_style()
 	store.set_setting("last", i)
-	floor_badge.set_text(String(d["floor"]).replace("층", "F"))
+	floor_badge.set_text(String(d["floor"]))
 	room_label.text = d["title"]
-	room_sub.text = "%s · 방 %d / %d" % [d["floor"], i + 1, levels.size()]
+	room_sub.text = "%s 구역 · 방 %d / %d" % [d["floor"], i + 1, levels.size()]
 	tip_text.text = d["tip"]
 	board.set_level(session.level, session.cur)
 	_show_tip()
@@ -843,10 +851,7 @@ func _update_hud() -> void:
 	var s = session.cur
 	var has_tubes := int(session.def.get("tubes", 0)) > 0
 	hud.set_data(s.moves, session.par(), s.color, int(Rules.DRY.get(s.color, 0)), s.tubes, has_tubes)
-	if session.level.octo:
-		hud.set_water(s.water, session.level.max_water, Rules.trail_duration(s.water))
-	else:
-		hud.set_water(-1, 0, 0)
+	hud.set_water(s.water, session.level.max_water, Rules.trail_duration(s.water))
 	throw_btn.visible = has_tubes
 	throw_btn.disabled = s.tubes <= 0 or s.status != "play"
 	undo_btn.disabled = not session.can_undo()
@@ -876,14 +881,11 @@ func _act(a: int) -> void:
 	if r.is_empty():
 		board.nudge()
 		if a >= 5:
-			_toast("거기로는 못 던져요")
+			_toast("거기로는 먹물을 못 뿜어요")
 		return
 	board.play(r)
 	var n = r["next"]
 	var g_delay := 320 if not n.last_throw.is_empty() else 0
-	for e in r["events"]:
-		if e["type"] == "color":
-			_toast("신발에 %s 물감 · %d턴 뒤 마름" % [NAMES[n.color], Rules.DRY[n.color]] if n.color != "" else "신발을 씻었다 · 발자국 안 남음")
 	if n.status == "caught":
 		_after(650 + g_delay, _show_caught)
 	elif n.status == "dried":
@@ -926,9 +928,9 @@ func _set_aim(on: bool) -> void:
 	if throw_btn:
 		throw_btn.set_meta("role", "blue" if aiming else "primary")
 		_paint_button(throw_btn)
-		throw_btn.set_text("방향은?" if aiming else "던지기")
+		throw_btn.set_text("방향은?" if aiming else "먹물")
 	if aiming:
-		_toast("던질 방향으로 밀거나 누르세요")
+		_toast("먹물을 뿜을 방향으로 밀거나 누르세요")
 
 
 func _toast(msg: String) -> void:
@@ -964,13 +966,10 @@ func _show_caught() -> void:
 	var kind: String = g.type if g else "aide"
 	ov_stamp.text = "들켰다!"
 	ov_stamp.add_theme_color_override("font_color", pal["red"])
-	ov_stamp.add_theme_color_override("font_shadow_color", Color(pal["blue"], 0.8))
-	ov_title.text = "경비에게 걸렸다" if kind == "guard" else "조교에게 걸렸다"
-	var arr: Array = LINES[kind]
+	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
+	ov_title.text = "감시 카메라에 찍혔다" if kind == "guard" else "연구원에게 들켰다"
+	var arr: Array = LINES.get(kind, LINES["aide"])
 	ov_line.text = arr[(s.moves + session.index) % arr.size()]
-	if session.level.octo:
-		ov_title.text = "감시 카메라에 찍혔다" if kind == "guard" else "연구원에게 들켰다"
-		ov_line.text = "물자국을 따라온 것 같다. 다시 수조로…"
 	ov_art.visible = false
 	ov_stars.visible = false
 	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)
@@ -984,7 +983,7 @@ func _show_dried() -> void:
 		return
 	ov_stamp.text = "말라 버렸다"
 	ov_stamp.add_theme_color_override("font_color", pal["red"])
-	ov_stamp.add_theme_color_override("font_shadow_color", Color(pal["blue"], 0.8))
+	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
 	ov_title.text = "수분이 다 떨어졌다"
 	ov_line.text = "물 칸을 떠나면 다섯 번까지만 움직일 수 있어요. 여섯 번째엔 물이나 배수구에 닿아야 해요."
 	ov_art.visible = false
@@ -1001,11 +1000,11 @@ func _show_win() -> void:
 	store.set_best(session.def["id"], st)
 	ov_stamp.text = "탈출!"
 	ov_stamp.add_theme_color_override("font_color", pal["blue"])
-	ov_stamp.add_theme_color_override("font_shadow_color", Color(pal["yellow"], 0.95))
+	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
 	ov_title.text = session.def["title"]
-	ov_line.text = "%d수 · 최소 %d수 · 당신의 동선이 남긴 작품" % [s.moves, session.par()]
+	ov_line.text = "%d수 · 최소 %d수 · 실험체 08의 탈출 기록" % [s.moves, session.par()]
 	ov_art.visible = true
-	ov_art.setup(session.level, s.art, style, board.pal, _px)
+	ov_art.setup(session.level, s.art, "octo", board.pal, _px)
 	ov_stars.visible = true
 	_stars_shown = 0
 	_stars_got = st
@@ -1062,12 +1061,6 @@ func _toggle_sound() -> void:
 	if sound_on:
 		sfx.play("star", 0)
 	_refresh_settings()
-
-
-func _toggle_style() -> void:
-	style = {"riso": "sketch", "sketch": "pixel", "pixel": "riso"}.get(style, "riso")
-	store.set_setting("style", style)
-	_apply_theme()
 
 
 func _toggle_theme() -> void:
@@ -1131,7 +1124,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 # ---------- 개발용: 명령줄 ----------
-# godot --path . -- --level=4 --style=pixel --theme=dark --play=solution --rooms --menu --tip --pad --shot=out.png
+# godot --path . -- --level=4 --theme=dark --play=solution --rooms --menu --tip --pad --shot=out.png
 
 func _handle_cmdline() -> void:
 	var args := {}
@@ -1144,8 +1137,6 @@ func _handle_cmdline() -> void:
 		store.readonly = true
 	if args.has("theme"):
 		theme_mode = args["theme"]
-	if args.has("style"):
-		style = args["style"]
 	if args.has("pad"):
 		show_pad = true
 	_apply_theme()

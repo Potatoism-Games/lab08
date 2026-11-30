@@ -24,6 +24,20 @@ static func draw(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color,
 			ci.draw_rect(Rect2(c + Vector2(s * 0.14, -s * 0.08), Vector2(s * 0.1, s * 0.16)), col)
 			ci.draw_rect(Rect2(c + Vector2(s * 0.26, -s * 0.06), Vector2(s * 0.08, s * 0.12)), col)
 			ci.draw_line(c + Vector2(-s * 0.38, -s * 0.16), c + Vector2(-s * 0.38, s * 0.16), col, w, true)
+		"ink":
+			# 먹물 방울 + 튄 점 두 개
+			var drop := PackedVector2Array()
+			for i in 21:
+				var t := TAU * i / 20.0
+				var rr := s * 0.24
+				var pt := c + Vector2(cos(t) * rr, sin(t) * rr + s * 0.06)
+				if sin(t) < -0.3:  # 위쪽을 뾰족하게
+					pt.x = lerpf(pt.x, c.x, (-sin(t) - 0.3) / 0.7)
+					pt.y = lerpf(pt.y, c.y - s * 0.36, (-sin(t) - 0.3) / 0.7)
+				drop.append(pt)
+			ci.draw_colored_polygon(drop, col)
+			ci.draw_circle(c + Vector2(s * 0.3, -s * 0.12), s * 0.06, col)
+			ci.draw_circle(c + Vector2(-s * 0.3, s * 0.2), s * 0.045, col)
 		"menu":
 			for i in 3:
 				var y := (i - 1) * s * 0.22

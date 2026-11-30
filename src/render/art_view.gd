@@ -1,5 +1,6 @@
 # 클리어 작품: 지나온 경로를 순서대로 다시 찍어 한 장의 그림으로 (prototype ui.js drawArt)
 # 깨끗한 신발로 걸은 길은 연필 선, 물감 발자국은 색 붓 자국.
+# 문어 버전(style "octo"): 실험실 바닥 위에 지나온 길은 가는 선, 물자국은 물방울, 먹물은 먹물 자국.
 extends Control
 
 const Palette = preload("res://src/render/palette.gd")
@@ -39,6 +40,9 @@ func _ellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
 
 func _draw() -> void:
 	if L == null:
+		return
+	if style == "octo":
+		_draw_octo()
 		return
 	var s := floorf(minf(size.x / L.w, size.y / L.h))
 	var o := ((size - Vector2(L.w, L.h) * s) / 2.0).floor()
@@ -87,4 +91,63 @@ func _draw() -> void:
 				_ellipse(oo, s * 0.11, s * 0.2, col)
 				_ellipse(oo + Vector2(0, s * 0.24), s * 0.08, s * 0.066, col)
 			draw_set_transform(o)
+	draw_set_transform(Vector2.ZERO)
+
+
+var _tex := {}
+
+
+func _octo_tex(name: String) -> Texture2D:
+	if not _tex.has(name):
+		_tex[name] = load("res://assets/sprites/octo/%s.png" % name)
+	return _tex[name]
+
+
+## 문어 탈출 기록: 판과 같은 바닥·벽 색 위에 경로를 다시 찍는다
+func _draw_octo() -> void:
+	var s := floorf(minf(size.x / L.w, size.y / L.h))
+	var o := ((size - Vector2(L.w, L.h) * s) / 2.0).floor()
+	draw_set_transform(o)
+	for y in L.h:
+		for x in L.w:
+			var r := Rect2(Vector2(x, y) * s, Vector2(s, s))
+			var t: String = L.rows[y][x]
+			if t == "#":
+				draw_rect(r, pal["wall_dark"])
+				continue
+			draw_rect(r, pal["floor_a"] if (x + y) % 2 == 0 else pal["floor_b"])
+			draw_rect(r, Color(pal["grout"], 0.6), false, 1.0)
+			if t == "~":
+				draw_rect(r.grow(-s * 0.18), Color(pal["water"], 0.35))
+			elif t == "E":
+				draw_texture_rect(_octo_tex("drain"), r.grow(-s * 0.08), false, Color(1, 1, 1, 0.8))
+	var shown := art.slice(0, count)
+	var pts: Array = shown.filter(func(a): return not a.get("splat", false))
+	var line_col := Color(pal["wall_dark"], 0.55)
+	for i in range(1, pts.size()):
+		var a: Dictionary = pts[i - 1]
+		var b: Dictionary = pts[i]
+		if absi(a["x"] - b["x"]) + absi(a["y"] - b["y"]) != 1:
+			continue
+		var p0 := Vector2(a["x"] * s + s / 2, a["y"] * s + s / 2)
+		var p1 := Vector2(b["x"] * s + s / 2, b["y"] * s + s / 2)
+		draw_line(p0, p1, line_col, maxf(2.0, s * 0.08))
+	for a in shown:
+		if a["c"] == "":
+			continue
+		var c := Vector2(a["x"] * s + s / 2, a["y"] * s + s / 2)
+		var sc := 0.65 if a.get("small", false) else 1.0
+		var sz := s * 0.8 * sc
+		var tex := _octo_tex("ink") if a.get("splat", false) or a["c"] == "K" else _octo_tex("trail_big")
+		if tex:
+			draw_texture_rect(tex, Rect2((c - Vector2(sz, sz) / 2).round(), Vector2(sz, sz)), false)
+		else:
+			draw_circle(c, s * 0.25 * sc, Palette.paint(pal, a["c"]))
+	# 지금까지 찍힌 마지막 칸에 문어
+	if not pts.is_empty():
+		var last: Dictionary = pts[pts.size() - 1]
+		var c2 := Vector2(last["x"] * s + s / 2, last["y"] * s + s / 2)
+		var otex := _octo_tex("octo_front")
+		if otex:
+			draw_texture_rect(otex, Rect2((c2 - Vector2(s, s) * 0.45).round(), Vector2(s, s) * 0.9), false)
 	draw_set_transform(Vector2.ZERO)

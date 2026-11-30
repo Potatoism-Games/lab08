@@ -1,4 +1,4 @@
-# 방 선택 카드의 작은 평면도 (리소 잉크로)
+# 방 선택 카드의 작은 평면도 (리소 잉크로. 문어 방은 판과 같은 픽셀 색으로)
 extends Control
 
 const Rules = preload("res://src/core/rules.gd")
@@ -15,6 +15,9 @@ func setup(level, p: Dictionary) -> void:
 
 func _draw() -> void:
 	if L == null:
+		return
+	if L.octo:
+		_draw_octo()
 		return
 	var s := floorf(minf(size.x / L.w, size.y / L.h))
 	var o := ((size - Vector2(L.w, L.h) * s) / 2.0).floor()
@@ -38,3 +41,34 @@ func _draw() -> void:
 		var p := Vector2(g["path"][0][0], g["path"][0][1]) if g["type"] == "aide" else Vector2(g["x"], g["y"])
 		draw_circle(o + p * s + Vector2(s, s) / 2, s * 0.34, pal["blue"])
 	draw_circle(o + Vector2(L.start) * s + Vector2(s, s) / 2, s * 0.34, pal["red"])
+
+
+## 문어 방: 청록 벽, 베이지 바닥, 물 칸, 배수구, 연구원·카메라, 문어
+func _draw_octo() -> void:
+	var s := floorf(minf(size.x / L.w, size.y / L.h))
+	var o := ((size - Vector2(L.w, L.h) * s) / 2.0).floor()
+	draw_rect(Rect2(o, Vector2(L.w, L.h) * s), pal["wall"])
+	for y in L.h:
+		for x in L.w:
+			var t: String = L.rows[y][x]
+			var r := Rect2(o + Vector2(x, y) * s, Vector2(s, s))
+			if t == "#":
+				continue
+			draw_rect(r, pal["floor_a"] if (x + y) % 2 == 0 else pal["floor_b"])
+			match t:
+				Rules.WATER:
+					draw_rect(r.grow(-s * 0.12), pal["water"])
+				"E":
+					draw_circle(r.get_center(), s * 0.34, pal["wall_dark"])
+					draw_circle(r.get_center(), s * 0.2, pal["grout"])
+	for st in L.statues:
+		draw_rect(Rect2(o + Vector2(st) * s, Vector2(s, s)).grow(-s * 0.18), pal["wall_dark"])
+	for g in L.def.get("guards", []):
+		var p := Vector2(g["path"][0][0], g["path"][0][1]) if g["type"] == "aide" else Vector2(g["x"], g["y"])
+		var cc := o + p * s + Vector2(s, s) / 2
+		if g["type"] == "aide":
+			draw_circle(cc, s * 0.34, Color("#f4efe3"))
+			draw_arc(cc, s * 0.34, 0, TAU, 16, pal["wall_dark"], 1.5, true)
+		else:
+			draw_rect(Rect2(cc - Vector2(s, s) * 0.28, Vector2(s, s) * 0.56), pal["yellow"])
+	draw_circle(o + Vector2(L.start) * s + Vector2(s, s) / 2, s * 0.36, pal["red"])

@@ -1,4 +1,4 @@
-# 게임 화면 상태 줄: 별 목표 + 수, 신발 색, 튜브. 잉크 칩 세 개로 그린다.
+# 게임 화면 상태 줄: 별 목표 + 수, 수분·물자국, 먹물. 칩 세 개로 그린다.
 extends Control
 
 const Icons = preload("res://src/ui/icons.gd")
@@ -49,7 +49,7 @@ func _chip(r: Rect2) -> void:
 	sb.set_corner_radius_all(int(r.size.y / 2))
 	sb.anti_aliasing = true
 	var sh := sb.duplicate()
-	sh.bg_color = Color(pal["red"], 0.85)
+	sh.bg_color = pal.get("shade", Color(pal["red"], 0.85))
 	sh.border_color = Color(0, 0, 0, 0)
 	draw_style_box(sh, Rect2(r.position + Vector2(2, 3), r.size))
 	draw_style_box(sb, r)
@@ -91,6 +91,7 @@ func _draw() -> void:
 		var frac := clampf(float(water) / float(maxi(1, max_water)), 0.0, 1.0)
 		var low := water <= 2
 		draw_circle(c, 8, Color(blue, 0.15))
+		blue = pal.get("water", blue)
 		var top := c.y + 8 - 16 * frac
 		var pts := PackedVector2Array()
 		for i in 25:
@@ -112,5 +113,5 @@ func _draw() -> void:
 		var x3 := x2 + w2 + gap
 		var w3 := 64.0
 		_chip(Rect2(x3, 0, w3, h))
-		Icons.draw(self, "throw", Vector2(x3 + 20, cy), 22, pal["red"] if tubes > 0 else Color(blue, 0.3))
+		Icons.draw(self, "ink", Vector2(x3 + 20, cy), 22, ink if tubes > 0 else Color(blue, 0.3))
 		_str("×%d" % tubes, x3 + 36, cy, 15, ink, font_bold)
