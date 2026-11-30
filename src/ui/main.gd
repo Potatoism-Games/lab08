@@ -27,7 +27,7 @@ const LINES := {
 }
 const COL_MAX := 520.0
 # 첫 화면 키 아트. 미대 버전 원본(keyart.jpg)은 남겨 두고 문어용 파일이 생기면 여기만 바꾼다
-const KEYART := "res://assets/art/keyart.jpg"
+const KEYART := "res://assets/art/keyart_octo.png"
 
 var levels: Array = Levels.all()
 var session := Session.new()
@@ -385,7 +385,8 @@ func _build_title() -> void:
 func _style_title() -> void:
 	if title_fade == null:
 		return
-	var b: Color = pal["bg"]
+	# 키 아트가 저녁 실험실이라 라이트 테마에서도 어두운 바닥색으로 덮는다
+	var b: Color = Palette.OCTO_UI_DARK["bg"]
 	title_fade.set_color(0, Color(b, 0.0))
 	title_fade.set_color(1, Color(b, 0.97))
 	title_logo.add_theme_color_override("font_color", pal["on_fill"])
