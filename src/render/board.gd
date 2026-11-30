@@ -47,6 +47,21 @@ var _shock := {}  # {"cells": [...], "start": ms} 감전 번개
 var _eye_pop := {}  # 연구원 번호 -> 눈 표시가 튀어나온 시각
 var _wipe := {}  # 연구원·카메라 번호 -> 먹물이 닦여 떨어지기 시작한 시각
 # 새 요소 소개 (레벨 "teach" 키). 방에 들어오면 켜지고, 첫 행동을 하면 사라진다
+# 게임 주스 (2026-12-01): 히트스톱용 연출 시계, 방향 있는 흔들림, 고리·임팩트·스파크·빨려 들어가기
+var _vt := 1000.0  # 연출 시계 (ms). 히트스톱 동안 멈춘다. 모든 연출 시각은 이 시계로 잰다
+var _freeze := 0.0  # 남은 히트스톱 (실제 ms)
+var _kick := Vector2.ZERO  # 방향 있는 흔들림 (맞은 쪽으로 밀렸다 돌아옴)
+var _zoom := {}  # {"at": 판 좌표, "start": ms} 짧은 줌
+var _rings: Array = []  # 충격파 고리 {"p", "start", "dur", "col", "r0", "r1"}
+var _impact := {}  # 먹물 명중 임팩트 프레임 {"p", "start"}
+var _sparks := -100000.0  # 합선 큰 스파크 시작 시각
+var _win_t := -1.0  # 배수구로 빨려 들어가기 시작 시각
+var _push := {}  # 카트 밀기 {"i", "d": Vector2, "start"}
+var _bump := {}  # 벽에 부딪힘 {"d": Vector2, "start"}
+var _last_dir := -1  # 마지막 스와이프 방향 (부딪힌 방향 추정)
+var _last_dir_t := -100000.0
+var _p_spin := 0.0  # 빨려 들어갈 때 문어 회전·크기
+var _p_scale := 1.0
 var _death := {}  # 보스에게 잡힌 순간 다시 보기: {"kind": "zap"|"grab", "start": ms, "path": [...]}
 var _p_flash := Color(0, 0, 0, 0)  # 문어 몸에 겹칠 경고색 (a = 세기)
 var _p_lift := 0.0  # 집게에 집혀 들린 높이
@@ -60,6 +75,10 @@ var _drag_from = null
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	resized.connect(_layout)
+	# 부딪힌 방향을 알려고 스와이프만 엿듣는다 (입력 코드는 건드리지 않음)
+	swiped.connect(func(d: int):
+		_last_dir = d
+		_last_dir_t = _now())
 
 
 func set_level(level, state) -> void:
@@ -118,6 +137,17 @@ func clear_fx() -> void:
 	_eye_pop = {}
 	_wipe = {}
 	_death = {}
+	_freeze = 0.0
+	_kick = Vector2.ZERO
+	_zoom = {}
+	_rings = []
+	_impact = {}
+	_sparks = -100000.0
+	_win_t = -1.0
+	_push = {}
+	_bump = {}
+	_p_spin = 0.0
+	_p_scale = 1.0
 	_p_flash = Color(0, 0, 0, 0)
 	_p_lift = 0.0
 	queue_redraw()
@@ -137,8 +167,26 @@ func board_rect() -> Rect2:
 	return Rect2(_origin, Vector2(L.w, L.h) * S) if L else Rect2()
 
 
-static func _now() -> float:
-	return Time.get_ticks_usec() / 1000.0
+## 연출 시계 (히트스톱 동안 멈춤). 규칙과는 상관없다
+func _now() -> float:
+	return _vt
+
+
+## 히트스톱: 판 연출을 ms 동안 멈춘다 (움직임 줄이기면 안 멈춤)
+func _hitstop(ms: float) -> void:
+	if not reduce_motion:
+		_freeze = maxf(_freeze, ms)
+
+
+## 방향 있는 흔들림: d 쪽으로 판이 밀렸다가 돌아온다
+func _punch(d: Vector2, amt: float) -> void:
+	if d.length() < 0.001:
+		return
+	_kick += d.normalized() * amt * (0.3 if reduce_motion else 1.0)
+
+
+func _ring(p: Vector2, col: Color, r0: float, r1: float, dur: float) -> void:
+	_rings.append({"p": p, "col": col, "r0": r0, "r1": r1, "dur": dur, "start": _now()})
 
 
 static func _ease(t: float) -> float:
@@ -180,8 +228,19 @@ func paint_col(c: String) -> Color:
 
 
 ## 잘못된 행동: 판을 살짝 흔든다
-func nudge() -> void:
-	_shake = maxf(_shake, 5.0)
+func nudge(dir := -1) -> void:
+	if dir < 0 and _now() - _last_dir_t < 400.0:
+		dir = _last_dir
+	if dir >= 0 and dir < 4:
+		# 그쪽으로 몸을 내밀었다가 튕겨 돌아온다 + 판이 그쪽으로 툭
+		var d := Vector2(Rules.DX[dir], Rules.DY[dir])
+		_bump = {"d": d, "start": _now()}
+		_punch(d, 4.0)
+		if cur != null:
+			var wall := _center(Vector2i(cur.px, cur.py)) + d * S * 0.5
+			_later(60, func(): _burst(wall, pal["ink_soft"], 5, 120, S * 0.035, 300))
+	else:
+		_shake = maxf(_shake, 5.0)
 	_sfx("bump")
 
 
@@ -200,17 +259,33 @@ func play(result: Dictionary) -> void:
 	if _teach != "" and _teach_out < 0.0:
 		_teach_out = t
 	var g_delay := 320.0 if (not n.last_throw.is_empty() and not reduce_motion) else 0.0
-	_anim = {"start": t, "dur": 1.0 if reduce_motion else 150.0, "g_delay": g_delay, "prev": prev}
+	_anim = {"start": t, "dur": 1.0 if reduce_motion else 150.0, "g_delay": g_delay, "prev": prev,
+		"moved": prev.px != n.px or prev.py != n.py}
 	var pc := _center(Vector2i(n.px, n.py))
 	for e in events:
 		match e["type"]:
 			"move":
 				_sfx("step")
+				if L.octo and n.water > 0 and not Rules.is_water(L, n, n.px, n.py):
+					# 착지 물방울: 몸에서 튄 물이 사방으로
+					var wc: Color = pal.get("water", pal["blue"])
+					_later(140, func(): _burst(pc + Vector2(0, S * 0.3), wc, 6, 130, S * 0.035, 520))
 			"push":
 				_sfx("push")
-				_shake = maxf(_shake, 3.0)
 				var sp: Vector2 = _center(e["pos"])
-				_later(120, func(): _burst(sp + Vector2(0, S * 0.3), pal["ink_soft"], 10, 120, S * 0.05, 300))
+				var pd := Vector2.ZERO
+				for si in n.statues.size():
+					if n.statues[si] != prev.statues[si]:
+						pd = Vector2(n.statues[si] - prev.statues[si])
+						_push = {"i": si, "d": pd, "start": t}
+				# 무거운 카트: 살짝 늦게 따라오고, 멈출 때 쿵 + 바퀴 먼지 양옆
+				_later(180, func():
+					_shake = maxf(_shake, 2.5)
+					_punch(pd, 3.0)
+					_hitstop(30)
+					var side := Vector2(-pd.y, pd.x)
+					_burst(sp + Vector2(0, S * 0.32) + side * S * 0.3, pal["ink_soft"], 7, 110, S * 0.05, 250)
+					_burst(sp + Vector2(0, S * 0.32) - side * S * 0.3, pal["ink_soft"], 7, 110, S * 0.05, 250))
 			"pool":
 				var col := paint_col(e["c"])
 				_later(120, func():
@@ -240,8 +315,15 @@ func play(result: Dictionary) -> void:
 				var hit: int = e["hit"]
 				_projectile = {"from": _center(e["from"]), "to": to_p, "start": t, "dur": 1.0 if reduce_motion else 300.0, "keys": keys}
 				_sfx("whoosh")
+				var tdir: Vector2 = Vector2(e["to"] - e["from"])
+				_punch(-tdir, 2.5)  # 뿜는 반동
 				_later(300, func():
 					_projectile = {}
+					# 명중: 히트스톱 + 임팩트 프레임 + 맞은 쪽으로 판이 밀림
+					_hitstop(70 if hit >= 0 else 35)
+					_impact = {"p": to_p, "start": _now(), "hit": hit >= 0}
+					_punch(tdir, 7.0 if hit >= 0 else 4.0)
+					_ring(to_p, Color.WHITE, S * 0.2, S * 1.0, 320)
 					_burst(to_p, pal["red"], 34, 360, S * 0.1)
 					_sfx("splat")
 					_shake = maxf(_shake, 9.0)
@@ -255,7 +337,10 @@ func play(result: Dictionary) -> void:
 				_later(150 + g_delay, func():
 					_sfx("alert")
 					pop("발견!", gp - Vector2(0, S * 0.75), pal["red"], S * 0.4)
-					_shake = maxf(_shake, 3.0))
+					# 연구원이 자국을 봤다: 짧게 멈추고 그쪽으로 살짝 줌
+					_hitstop(45)
+					_zoom = {"at": gp, "start": _now()}
+					_shake = maxf(_shake, 2.0))
 			"eye":
 				_eye_pop[e["guard"]] = t + 150 + g_delay
 			"unblind":
@@ -297,7 +382,12 @@ func play(result: Dictionary) -> void:
 				var sp2 := _center(e["pos"])
 				_later(180 + g_delay, func():
 					_sfx("push")
-					_shake = maxf(_shake, 5.0)
+					# 집게 내려치기: 히트스톱 + 아래로 쿵 + 충격파 고리
+					_hitstop(50)
+					_punch(Vector2.DOWN, 5.0)
+					_shake = maxf(_shake, 3.0)
+					_ring(sp2 + Vector2(0, S * 0.2), Color.WHITE, S * 0.15, S * 1.1, 380)
+					_ring(sp2 + Vector2(0, S * 0.2), pal["ink_soft"], S * 0.1, S * 0.7, 300)
 					_burst(sp2 + Vector2(0, S * 0.2), pal["ink_soft"], 12, 180, S * 0.06, 400))
 			"tank_break":
 				var tb := _center(e["pos"])
@@ -311,6 +401,11 @@ func play(result: Dictionary) -> void:
 				var hp2 := Vector2(cur.bx * S + S / 2, cur.by * S)
 				_later(140, func():
 					_claw_hit = _now()
+					# 합선: 긴 히트스톱 + 큰 스파크 + 집게 쪽으로 세게 흔들림
+					_hitstop(90)
+					_sparks = _now()
+					_punch(hp2 - pc, 9.0)
+					_ring(hp2, pal["yellow"], S * 0.2, S * 1.6, 420)
 					_sfx("caught")
 					_flash = maxf(_flash, 0.25)
 					_shake = maxf(_shake, 11.0)
@@ -340,6 +435,8 @@ func play(result: Dictionary) -> void:
 						var g = cur.guards[cg]
 						pop("들켰다!", _center(Vector2i(g.x, g.y)) - Vector2(0, S * 0.7), pal["red"], S * 0.55, 1200))
 			"win":
+				_win_t = t + 120.0
+				_ring(pc, pal.get("water", pal["blue"]), S * 0.9, S * 0.1, 450)  # 안쪽으로 모이는 고리
 				_later(150, func():
 					_sfx("win")
 					_burst(pc, pal["yellow"], 30, 300, S * 0.08)
@@ -350,6 +447,15 @@ func play(result: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
+	if _freeze > 0.0:
+		# 히트스톱: 연출 시계와 파티클을 멈춘 채 그 장면만 다시 그린다
+		_freeze -= delta * 1000.0
+		queue_redraw()
+		return
+	_vt += dt * 1000.0
+	_kick *= pow(0.0015, dt)  # 약 0.15초에 거의 돌아옴
+	if _kick.length() < 0.15:
+		_kick = Vector2.ZERO
 	for p in _particles:
 		p["life"] += dt
 		var v: Vector2 = p["v"]
@@ -360,6 +466,7 @@ func _process(delta: float) -> void:
 	_particles = _particles.filter(func(p): return p["life"] < p["max"])
 	var ts := _now()
 	_pops = _pops.filter(func(p): return ts - p["start"] < p["dur"])
+	_rings = _rings.filter(func(r): return ts - r["start"] < r["dur"])
 	_shake *= 0.82
 	if _shake < 0.2:
 		_shake = 0.0
@@ -498,7 +605,16 @@ func _draw() -> void:
 	var shake_off := Vector2.ZERO
 	if _shake > 0.0 and not reduce_motion:
 		shake_off = Vector2((_rng.randf() - 0.5) * _shake, (_rng.randf() - 0.5) * _shake)
+	shake_off += _kick
 	_base = Transform2D(0.0, _origin + shake_off)
+	if not _zoom.is_empty():
+		var zk: float = (ts - _zoom["start"]) / 340.0
+		if zk >= 1.0 or reduce_motion:
+			_zoom = {}
+		elif zk > 0.0:
+			var z := 1.0 + 0.05 * sin(PI * zk)
+			var at: Vector2 = _zoom["at"]
+			_base = _base * Transform2D(0.0, Vector2(z, z), 0.0, at * (1.0 - z))
 	_cur_xf = _base
 	_reset_xf()
 	var pixel := style == "pixel"
@@ -680,6 +796,7 @@ func _draw() -> void:
 	if riso or octo:
 		if cur.has_boss:
 			_boss_player_fx(ts)
+		_juice_under(ts)
 		_riso_actors(prev, e, prev_g, e_g, g_raw, raw, ts)
 	if octo:
 		_octo_cart_hints(prev, v_alpha, ts)
@@ -688,6 +805,8 @@ func _draw() -> void:
 	if cur.has_boss:
 		_draw_claw(prev_g, e_g, ts)
 		_boss_overlay(ts)
+	if octo:
+		_juice_over(ts)
 
 	# 석고상
 	for i in cur.statues.size():
@@ -1128,6 +1247,65 @@ func _boss_overlay(ts: float) -> void:
 			_text("!", bc + Vector2(0, -S * 0.01), S * 0.36, Color("#fbf6ea"))
 
 
+## 액터 밑: 클리어 때 배수구 소용돌이
+func _juice_under(ts: float) -> void:
+	if _win_t < 0.0 or ts < _win_t - 120.0:
+		return
+	var c := _center(Vector2i(cur.px, cur.py))
+	var wk := clampf((ts - _win_t + 120.0) / 600.0, 0.0, 1.0)
+	var al := sin(PI * wk)
+	var water_c: Color = pal.get("water", pal["blue"])
+	for i in 3:
+		var a0 := (0.0 if reduce_motion else ts / 90.0) + i * TAU / 3.0
+		draw_arc(c, S * (0.18 + 0.1 * i), a0, a0 + PI * 1.1, 14, Color(water_c, 0.85 * al), maxf(2.0, S * 0.05), true)
+
+
+## 액터 위: 충격파 고리, 먹물 임팩트 프레임, 합선 스파크
+func _juice_over(ts: float) -> void:
+	for r in _rings:
+		var k: float = (ts - r["start"]) / r["dur"]
+		if k < 0.0 or k >= 1.0:
+			continue
+		var ek := _ease(k)
+		var rad: float = lerpf(r["r0"], r["r1"], ek)
+		var col: Color = r["col"]
+		draw_arc(r["p"], rad, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), maxf(1.5, S * 0.09 * (1.0 - k)), true)
+	if not _impact.is_empty():
+		# 임팩트 프레임 (약 0.1초): 흰 별 모양 + 짙은 테두리, 명중이면 더 크게
+		var k2: float = (ts - _impact["start"]) / 110.0
+		if k2 >= 1.0:
+			_impact = {}
+		elif k2 >= 0.0:
+			var p: Vector2 = _impact["p"]
+			var big: float = 1.0 if _impact.get("hit", false) else 0.7
+			var star := PackedVector2Array()
+			for j in 16:
+				var a := j * TAU / 16.0 + 0.2
+				var rr := S * (0.75 if j % 2 == 0 else 0.3) * big * (1.0 - 0.3 * k2)
+				star.append(p + Vector2(cos(a), sin(a)) * rr)
+			var ring := star.duplicate()
+			ring.append(star[0])
+			draw_colored_polygon(star, Color(1, 1, 1, 0.95 * (1.0 - k2)))
+			draw_polyline(ring, Color(OCTO_INK, 0.9 * (1.0 - k2)), maxf(2.0, S * 0.06), true)
+			draw_circle(p, S * 0.22 * big, Color(OCTO_INK, 0.95 * (1.0 - k2)))
+	var sk := (ts - _sparks) / 420.0
+	if sk >= 0.0 and sk < 1.0 and cur.has_boss:
+		# 합선: 집게에서 사방으로 튀는 큰 번개 10줄
+		var c := Vector2(cur.bx * S + S / 2, cur.by * S + S * 0.18)
+		var yel: Color = pal["yellow"]
+		for j in 10:
+			var a2 := j * TAU / 10.0 + (0.0 if reduce_motion else float(int(ts / 50.0)) * 0.37)
+			var len := S * (0.9 + 0.7 * ((j * 7) % 3) / 2.0) * _ease(minf(sk * 2.5, 1.0))
+			var dirv := Vector2(cos(a2), sin(a2))
+			var side := Vector2(-dirv.y, dirv.x)
+			var pts := PackedVector2Array([c])
+			for q in 4:
+				var f := (q + 1) / 4.0
+				pts.append(c + dirv * len * f + side * S * 0.08 * (1.0 if (q + j + int(ts / 40.0)) % 2 == 0 else -1.0) * (1.0 if q < 3 else 0.0))
+			draw_polyline(pts, Color(Color.WHITE, 1.0 - sk), maxf(3.0, S * 0.08))
+			draw_polyline(pts, Color(yel, 1.0 - sk), maxf(1.5, S * 0.04))
+
+
 ## 보스 체력바: 판 맨 윗줄(벽) 위에 크게
 func _draw_boss_hp() -> void:
 	var hp_max := int(L.def["boss"].get("hp", 3))
@@ -1415,9 +1593,11 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 	for i in cur.statues.size():
 		var sp := Vector2(cur.statues[i])
 		if prev != null:
-			sp = Vector2(prev.statues[i]).lerp(sp, e)
+			# 무거운 카트: 문어보다 살짝 늦게 출발한다
+			var lag := _ease(clampf((raw - 0.3) / 0.7, 0.0, 1.0)) if style == "octo" else e
+			sp = Vector2(prev.statues[i]).lerp(sp, lag)
 		var foot := sp * S + Vector2(S / 2, S * 0.9)
-		items.append({"y": foot.y, "kind": "statue", "foot": foot})
+		items.append({"y": foot.y, "kind": "statue", "foot": foot, "i": i})
 	# 적
 	for i in cur.guards.size():
 		var g = cur.guards[i]
@@ -1438,8 +1618,37 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 		fp = Vector2(prev.px, prev.py).lerp(fp, e)
 		var moved: bool = prev.px != cur.px or prev.py != cur.py
 		phop = sin(PI * raw) * S * (0.22 if moved else 0.05)
-		sq = 1.0 - 0.12 * sin(PI * (raw - 0.75) / 0.25) if raw > 0.75 else 1.0 + 0.06 * sin(PI * raw)
+		if style == "octo" and moved:
+			# 출발: 위로 쭉 늘어남 (착지 찌그러짐은 아래에서 이동이 끝난 뒤)
+			sq = 1.0 + 0.2 * sin(PI * clampf(raw / 0.6, 0.0, 1.0))
+		else:
+			sq = 1.0 - 0.12 * sin(PI * (raw - 0.75) / 0.25) if raw > 0.75 else 1.0 + 0.06 * sin(PI * raw)
+	elif style == "octo" and not _anim.is_empty() and _anim.get("moved", false):
+		# 착지: 납작하게 찌그러졌다가 살짝 튕기며 돌아온다
+		var lt: float = (ts - _anim["start"] - _anim["dur"]) / 200.0
+		if lt >= 0.0 and lt < 1.0:
+			sq = 1.0 - 0.24 * sin(PI * minf(lt / 0.5, 1.0)) * (1.0 - lt) + 0.06 * sin(PI * clampf((lt - 0.5) / 0.5, 0.0, 1.0))
+	if reduce_motion:
+		sq = lerpf(1.0, sq, 0.4)
+	# 벽에 부딪힘: 그쪽으로 몸을 내밀었다가 튕겨 돌아옴
+	if not _bump.is_empty():
+		var bk: float = (ts - _bump["start"]) / 220.0
+		if bk >= 1.0:
+			_bump = {}
+		elif bk >= 0.0:
+			var bd: Vector2 = _bump["d"]
+			fp += bd * 0.16 * sin(PI * bk) * (0.4 if reduce_motion else 1.0)
+			sq *= 1.0 - (0.12 * sin(PI * bk) if bd.y == 0 else -0.1 * sin(PI * bk))
 	var pfoot := fp * S + Vector2(S / 2, S * 0.86)
+	# 클리어: 배수구로 빙글빙글 빨려 들어간다
+	_p_spin = 0.0
+	_p_scale = 1.0
+	if _win_t >= 0.0 and ts >= _win_t:
+		var wk := clampf((ts - _win_t) / 420.0, 0.0, 1.0)
+		var ek := wk * wk
+		_p_scale = 1.0 - ek
+		_p_spin = 0.0 if reduce_motion else ek * TAU * 1.25
+		pfoot.y -= S * 0.3 * ek  # 몸 가운데(배수구 구멍)로 모인다
 	items.append({"y": pfoot.y + 0.1, "kind": "player", "foot": pfoot, "hop": phop + _p_lift, "sq": sq})
 	items.sort_custom(func(a, b): return a["y"] < b["y"])
 
@@ -1451,7 +1660,18 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 		match it["kind"]:
 			"statue":
 				_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, Color(shadow, 0.25) if not octo else shadow)
-				_tex_bottom(_sprite("octo/cart" if octo else "statue"), foot + Vector2(0, S * 0.02), S * (0.95 if octo else 1.12), Color.WHITE)
+				var csq := Vector2.ONE
+				if octo and not _push.is_empty() and _push["i"] == it["i"]:
+					# 멈출 때 쿵: 살짝 찌그러졌다 돌아옴
+					var ck: float = (ts - float(_push["start"]) - 150.0) / 200.0
+					if ck >= 0.0 and ck < 1.0:
+						var amt := 0.1 * sin(PI * ck) * (0.4 if reduce_motion else 1.0)
+						csq = Vector2(1.0 + amt, 1.0 - amt)
+					elif ck >= 1.0:
+						_push = {}
+				_xf(foot + Vector2(0, S * 0.02), 0.0, csq)
+				_tex_bottom(_sprite("octo/cart" if octo else "statue"), Vector2.ZERO, S * (0.95 if octo else 1.12), Color.WHITE)
+				_reset_xf()
 			"guard":
 				var g = it["g"]
 				var kind := "aide" if g.type == "aide" else "guard"
@@ -1536,7 +1756,9 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	var shake := Vector2.ZERO
 	if low and w > 0 and not reduce_motion:
 		shake.x = sin(ts / 35.0) * S * 0.012
-	_xf(foot - Vector2(0, hop) + shake, 0.0, Vector2(1.0 / sqrt(sq), sq))
+	if _p_scale <= 0.01:
+		return
+	_xf(foot - Vector2(0, hop) + shake, _p_spin, Vector2(1.0 / sqrt(sq), sq) * _p_scale)
 	_tex_bottom(_sprite(spec[0]), Vector2.ZERO, h, tint, spec[1])
 	# 마른 몸: 미리 만든 허연 그림(_dry_sprite)을 마른 만큼 겹친다
 	var dryness := 1.0 - frac
@@ -1548,6 +1770,8 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		draw_circle(Vector2(-h * 0.16, -h * 0.78), S * 0.035, Color(1, 1, 1, a))
 		draw_circle(Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
 	_reset_xf()
+	if _p_scale < 1.0:
+		return  # 빨려 들어가는 중엔 물방울 점을 숨긴다
 	# 물방울 점 줄: 발밑 칸 아래 끝
 	# 크게: 작은 폰에서도 한눈에 보이도록 (2026-11-30 사용자 요청)
 	var gap := S * 0.2
