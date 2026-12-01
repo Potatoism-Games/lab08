@@ -197,7 +197,7 @@ func _card(e: Dictionary, placeholder: bool) -> Control:
 	card.add_child(v)
 	# 미리보기 (눌러서 크게 보기)
 	var pv := Control.new()
-	pv.custom_minimum_size = Vector2(0, 112)
+	pv.custom_minimum_size = Vector2(0, 126)
 	pv.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	pv.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	pv.draw.connect(func(): _draw_card_preview(pv, e, owned, sel, placeholder))
@@ -262,6 +262,17 @@ func _action(e: Dictionary, sel: bool, owned: bool, placeholder: bool) -> Contro
 	b.custom_minimum_size = Vector2(0, 40)
 	m._paint_button(b)
 	return b
+
+
+## 무대 높이 avail 안에 들어가는 가장 큰 정수 도트 (모자·헬멧이 있는 스킨은 그림이 더 높다)
+func _fit_dot(id: String, avail: float, max_dot: float) -> float:
+	var sk = skins_script()
+	if sk == null:
+		return max_dot
+	var t: Texture2D = sk.tex("octo/octo_front", id)
+	if t == null:
+		return max_dot
+	return clampf(floorf(avail / t.get_height()), 1.0, max_dot)
 
 
 ## 스킨 한 마리를 정수 도트로 그린다. view = front|side|back, flip = 좌우 뒤집기
@@ -339,7 +350,7 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, plac
 		var hop := u if int(Time.get_ticks_msec() / 400) % 2 == 0 else 0.0
 		var foot := Vector2(r.get_center().x, r.end.y - u * 7 - hop)
 		ci.draw_rect(Rect2(Vector2(r.get_center().x - u * 9, r.end.y - u * 7), Vector2(u * 18, u * 2)), Color(0, 0, 0, 0.35))
-		_draw_skin(ci, id, "front", false, foot, u)
+		_draw_skin(ci, id, "front", false, foot, _fit_dot(id, foot.y - r.position.y - u * 2, u))
 	elif _octo_tex:
 		var th := r.size.y * 0.62
 		var tw := th * _octo_tex.get_width() / _octo_tex.get_height()
@@ -432,8 +443,8 @@ func _draw_detail() -> void:
 	var view: String = ["front", "side", "back", "side"][step]
 	var flip := step == 3
 	var hop := u if int(Time.get_ticks_msec() / 350) % 2 == 0 else 0.0
-	var dot := u * 2.0
 	var foot := Vector2(r.get_center().x, r.end.y - u * 9 - hop)
+	var dot := _fit_dot(String(e.get("id", "")), foot.y - r.position.y - u * 2, u * 2.0)
 	ci.draw_rect(Rect2(Vector2(r.get_center().x - dot * 9, r.end.y - u * 9), Vector2(dot * 18, dot * 2)), Color(0, 0, 0, 0.35))
 	_draw_skin(ci, String(e.get("id", "")), view, flip, foot, dot)
 

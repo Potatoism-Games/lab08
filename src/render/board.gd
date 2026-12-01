@@ -2246,11 +2246,16 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	_xf(foot - Vector2(0, hop + piv * sc_v.y) + shake, spin_px, sc_v)
 	var bot := Vector2(0, piv)
 	var body_tex := Skins.tex(spec[0], skin)
-	_tex_bottom(body_tex, bot, h, tint, spec[1])
+	# 스킨 전용 그림(모자·헬멧 때문에 기본 문어보다 클 수 있음)은 도트 크기를 기본 문어와 같게: 높이를 도트 수 비율만큼
+	var hb := h
+	var base_tex := _sprite(spec[0])
+	if body_tex != null and base_tex != null and body_tex != base_tex:
+		hb = h * body_tex.get_height() / float(base_tex.get_height())
+	_tex_bottom(body_tex, bot, hb, tint, spec[1])
 	# 마른 몸: 미리 만든 허연 그림(_dry_sprite)을 마른 만큼 겹친다
 	var dryness := 1.0 - frac
 	if dryness > 0.0:
-		_tex_bottom(_dry_sprite(spec[0]), bot, h, Color(1, 1, 1, clampf(dryness * 1.15, 0.0, 1.0)), spec[1])
+		_tex_bottom(_dry_sprite(spec[0]), bot, hb, Color(1, 1, 1, clampf(dryness * 1.15, 0.0, 1.0)), spec[1])
 	# 윤기: 머리 위 반짝임 두 점. 수분이 반 넘게 있을 때만
 	if frac > 0.5:
 		var a := (frac - 0.5) * 2.0 * 0.85

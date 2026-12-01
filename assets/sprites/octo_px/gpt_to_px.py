@@ -11,7 +11,7 @@ from collections import Counter
 from PIL import Image
 
 
-def load_keyed(path):
+def load_keyed_full(path):
     im = Image.open(path).convert('RGBA')
     px = im.load()
     w, h = im.size
@@ -20,6 +20,11 @@ def load_keyed(path):
             r, g, b, a = px[x, y]
             if g > 150 and g > r * 1.4 and g > b * 1.4:
                 px[x, y] = (0, 0, 0, 0)
+    return im
+
+
+def load_keyed(path):
+    im = load_keyed_full(path)
     return im.crop(im.getbbox())
 
 
