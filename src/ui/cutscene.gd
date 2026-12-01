@@ -145,63 +145,83 @@ func _draw_cut(c: Dictionary, tex: Texture2D, t: float, a: float) -> void:
 	if c.get("card", false):
 		_draw_card(c, t, a)
 		return
-	# 그림: 화면을 덮도록 맞추고 천천히 다가간다 (켄 번스)
-	var zoom := 1.0 + minf(t, 6.0) * 0.012
-	var area := Rect2(Vector2.ZERO, size)
+	# 그림: 화면 가득 늘리지 않고 액자 패널로. 도트 하나가 정수 배(보통 2px)가 되게 맞춰서
+	# 픽셀이 고르게 보이게 한다. 확대(켄 번스)는 도트 격자를 깨므로 쓰지 않고, 들어올 때 살짝 내려앉기만
+	var pr := _panel_rect(tex)
+	var drop := (1.0 - minf(1.0, t / 0.25)) * 6.0
+	pr.position.y -= roundf(drop / 2.0) * 2.0
+	_draw_frame(pr, a)
 	if tex:
-		var ts := tex.get_size()
-		var sc := maxf(size.x / ts.x, size.y / ts.y) * zoom
-		var ds := ts * sc
-		draw_texture_rect(tex, Rect2((size - ds) / 2, ds), false, Color(1, 1, 1, a))
+		draw_texture_rect(tex, pr, false, Color(1, 1, 1, a))
 	else:
-		_draw_placeholder(c, area, zoom, a)
-	# 아래쪽 어둡게 (자막 자리)
-	var band_h := 190.0
-	# 위는 투명, 자막 줄부터 아래는 진하게 (줄무늬 없이 한 번에)
-	var top := size.y - band_h
-	var mid := size.y - band_h * 0.62
-	var dark := Color(0, 0, 0, 0.78 * a)
-	var clear := Color(0, 0, 0, 0)
-	draw_polygon(PackedVector2Array([Vector2(0, top), Vector2(size.x, top), Vector2(size.x, mid), Vector2(0, mid)]),
-		PackedColorArray([clear, clear, dark, dark]))
-	draw_rect(Rect2(0, mid, size.x, size.y - mid), dark)
-	# 자막: 타자 치듯
+		_draw_placeholder(c, pr, 1.0, a)
+	# 자막: 패널 아래, 타자 치듯
 	var text := String(c.get("text", ""))
 	var n := clampi(int(t * TYPE_CPS), 0, text.length())
 	var shown := text.substr(0, n)
-	var fs := 26
+	var fs := 24
 	var f := font_bold if font_bold else ThemeDB.fallback_font
 	# 좁은 화면에서는 한 줄에 들어가게 글자를 줄인다 (양옆 여백 28)
 	while fs > 16 and f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > size.x - 56:
 		fs -= 1
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var x := (size.x - w) / 2
-	var y := size.y - 104
+	var y := minf(pr.end.y + 52.0, size.y - 76.0)
 	draw_string(f, Vector2(x + 2, y + 3), shown, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.6 * a))
 	draw_string(f, Vector2(x, y), shown, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, a))
 
 
+const SRC_SCALE := 4.0     # assets/story/*.png 은 도트 하나를 4x4로 키워 저장 (tools/pixelize_story.py SCALE)
+const PANEL_TOP := 70.0    # 건너뛰기 버튼 아래
+const PANEL_BOTTOM := 150.0  # 자막·진행 점 자리
+
+
+## 그림 패널 자리: 화면 안에 들어가는 가장 큰 정수 배율 (도트 = k px). 1배도 안 들어가면 그냥 맞춘다
+func _panel_rect(tex: Texture2D) -> Rect2:
+	var dots := Vector2(170, 302)
+	if tex:
+		dots = tex.get_size() / SRC_SCALE
+	var avail := Vector2(size.x - 32.0, size.y - PANEL_TOP - PANEL_BOTTOM)
+	var fit := minf(avail.x / dots.x, avail.y / dots.y)
+	var k := floorf(fit) if fit >= 1.0 else fit
+	var ds := dots * k
+	var pos := Vector2(roundf((size.x - ds.x) / 2.0), PANEL_TOP + roundf((avail.y - ds.y) / 2.0))
+	return Rect2(pos, ds)
+
+
+## 픽셀 액자: 바깥 그림자 + 밝은 테 + 어두운 안쪽 선, 모서리는 한 칸 깎는다
+func _draw_frame(r: Rect2, a: float) -> void:
+	var u := 3.0
+	var shadow := Color(0, 0, 0, 0.5 * a)
+	var rim := Color(Color("#e8dcc0"), a)
+	var inner := Color(Color("#1a1410"), a)
+	draw_rect(Rect2(r.position + Vector2(u * 2, u * 2), r.size + Vector2(u * 2, u * 2)), shadow)
+	var o := r.grow(u * 2)
+	draw_rect(Rect2(o.position + Vector2(u, 0), Vector2(o.size.x - u * 2, o.size.y)), rim)
+	draw_rect(Rect2(o.position + Vector2(0, u), Vector2(o.size.x, o.size.y - u * 2)), rim)
+	draw_rect(r.grow(u), inner)
+
+
 ## 그림이 아직 없을 때: 컷 색 면 + 픽셀 격자 + 장면 설명 (어떤 그림이 들어갈지)
-func _draw_placeholder(c: Dictionary, area: Rect2, zoom: float, a: float) -> void:
+func _draw_placeholder(c: Dictionary, area: Rect2, _zoom: float, a: float) -> void:
 	var tint: Color = c.get("tint", Color("#24403f"))
 	draw_rect(area, Color(tint, a))
-	var cell := 24.0 * zoom
-	var off := (size - size * zoom) / 2
+	var cell := 24.0
 	var line := Color(1, 1, 1, 0.04 * a)
-	var gx := fmod(off.x, cell)
-	while gx < size.x:
-		draw_line(Vector2(gx, 0), Vector2(gx, size.y), line, 1.0)
+	var gx := area.position.x
+	while gx < area.end.x:
+		draw_line(Vector2(gx, area.position.y), Vector2(gx, area.end.y), line, 1.0)
 		gx += cell
-	var gy := fmod(off.y, cell)
-	while gy < size.y:
-		draw_line(Vector2(0, gy), Vector2(size.x, gy), line, 1.0)
+	var gy := area.position.y
+	while gy < area.end.y:
+		draw_line(Vector2(area.position.x, gy), Vector2(area.end.x, gy), line, 1.0)
 		gy += cell
 	var f := font if font else ThemeDB.fallback_font
 	var lines := String(c.get("scene", "")).split("\n")
-	var y := size.y * 0.38
-	draw_string(f, Vector2(0, y - 40), "[ 그림 자리 ]", HORIZONTAL_ALIGNMENT_CENTER, size.x, 14, Color(1, 1, 1, 0.35 * a))
+	var y := area.position.y + area.size.y * 0.38
+	draw_string(f, Vector2(area.position.x, y - 40), "[ 그림 자리 ]", HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 14, Color(1, 1, 1, 0.35 * a))
 	for ln in lines:
-		draw_string(f, Vector2(0, y), ln, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color(1, 1, 1, 0.55 * a))
+		draw_string(f, Vector2(area.position.x, y), ln, HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 18, Color(1, 1, 1, 0.55 * a))
 		y += 28
 
 
