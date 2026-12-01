@@ -99,7 +99,7 @@ var _tex := {}
 
 func _octo_tex(name: String) -> Texture2D:
 	if not _tex.has(name):
-		_tex[name] = load("res://assets/sprites/octo/%s.png" % name)
+		_tex[name] = load("res://assets/sprites/octo_px/%s.png" % name)
 	return _tex[name]
 
 

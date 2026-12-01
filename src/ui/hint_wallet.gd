@@ -69,9 +69,10 @@ func ad_status() -> Dictionary:
 	return {"ok": true, "why": ""}
 
 
-## 보상형 광고를 보여 주고, 끝까지 봤을 때만 on_done(true).
-## TODO(BM): AdMob 등 SDK의 rewarded 광고로 바꾸고 "earned reward" 콜백에서만 grant 할 것
-func show_rewarded(host: Node, on_done: Callable) -> void:
+## 보상형 광고를 보여 주고, 끝까지 봤을 때만 보상을 주고 on_done(true).
+## reward 를 주면 힌트 대신 그걸 부른다 (예: 스킨 지급). 보상은 시청 완료 뒤에만
+## TODO(BM): AdMob 등 SDK의 rewarded 광고로 바꾸고 "earned reward" 콜백에서만 보상할 것
+func show_rewarded(host: Node, on_done: Callable, reward := Callable()) -> void:
 	if not ad_status()["ok"]:
 		on_done.call(false)
 		return
@@ -79,10 +80,43 @@ func show_rewarded(host: Node, on_done: Callable) -> void:
 	_last_ad_time = Time.get_ticks_msec() / 1000.0
 	# stub: 1.2초 "광고"를 본 것으로 친다
 	host.get_tree().create_timer(1.2).timeout.connect(func():
-		grant(AD_REWARD, "ad")
+		if reward.is_valid():
+			reward.call()
+		else:
+			grant(AD_REWARD, "ad")
 		on_done.call(true))
 
 
 ## TODO(BM): 다이아 재화가 생기면 차감하고 grant. 지금은 항상 false
 func purchase_with_gems(_hints: int) -> bool:
+	return false
+
+
+# ---------- 스킨 (보유 목록은 저장 파일 [wallet] skins) ----------
+# 무료 스킨·방 클리어 스킨은 목록에 없어도 쓸 수 있다 (skin_screen.gd 가 판단). 여기엔 산 것·광고로 받은 것만 쌓인다
+
+func skins_owned() -> Array:
+	return store.cfg.get_value("wallet", "skins", [])
+
+
+func owns_skin(id: String) -> bool:
+	return skins_owned().has(id)
+
+
+func grant_skin(id: String, _reason := "") -> void:
+	var owned := skins_owned().duplicate()
+	if not owned.has(id):
+		owned.append(id)
+		store.cfg.set_value("wallet", "skins", owned)
+		store.save()
+	changed.emit()
+
+
+## 다이아 잔액. TODO(BM): 실제 재화가 생기면 저장·검증 (지금은 항상 0)
+func gems() -> int:
+	return int(store.cfg.get_value("wallet", "gems", 0))
+
+
+## TODO(BM): 다이아로 스킨 사기 (잔액 확인 → 차감 → grant_skin). 지금은 항상 false ("준비 중")
+func purchase_skin_with_gems(_id: String, _price: int) -> bool:
 	return false

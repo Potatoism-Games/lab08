@@ -50,13 +50,19 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## 픽셀 꽃가루: 회전 대신 납작↔네모 두 모양을 박자에 맞춰 번갈아, 위치·크기는 3px 격자에.
+## 사라질 땐 반투명 대신 깜빡임 (판 이펙트와 같은 규칙, board.gd 픽셀 이펙트 도구 참고)
+const U := 3.0
+
+
 func _draw() -> void:
+	var tick := int(Time.get_ticks_msec() / 83.0)
 	for b in _bits:
 		var t: float = b["life"] / b["max"]
-		var a := 1.0 if t < 0.75 else 1.0 - (t - 0.75) / 0.25
-		var flip := absf(cos(b["life"] * 9.0 + b["phase"]))  # 뒤집히며 납작해짐
-		draw_set_transform(b["p"], b["rot"], Vector2(1.0, 0.25 + 0.75 * flip))
-		var w: float = b["w"]
-		var h: float = b["h"]
-		draw_rect(Rect2(Vector2(-w / 2, -h / 2), Vector2(w, h)), Color(b["col"], a))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if t > 0.75 and (tick + int(b["phase"] * 10.0)) % 2 == 1:
+			continue
+		var flat := (tick + int(b["phase"] * 10.0)) % 4 < 2
+		var w := maxf(U, roundf(b["w"] / U) * U)
+		var h := U if flat else maxf(U * 2.0, roundf(b["h"] / U) * U)
+		var pos: Vector2 = (b["p"] / U).floor() * U
+		draw_rect(Rect2(pos - Vector2(w, h) / 2.0, Vector2(w, h)).abs(), b["col"])

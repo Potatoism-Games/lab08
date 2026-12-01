@@ -124,6 +124,7 @@ trail[도착 칸] = { t: turn, d: turn + trailDuration(W) }
 - 거리: 연구원 순찰·접근 3, 연구원 추적 1, 연구원 길잃음 2, 카메라 3
 - `blind > 0`이면 시야 없음
 - **들킴:** 문어가 적과 같은 칸에 있거나, 적의 시야 칸 안에 있으면
+- **카메라는 돌아본 곳만 잡는다 (2026-12-01):** 카메라는 6절 4단계(돌기 전)에는 보지 않고, 9단계(시계방향으로 돈 뒤)에만 본다. 그래서 지금 비추는 칸에 들어가도 카메라가 다른 쪽으로 돌면 괜찮고, 카메라가 돌아볼 칸으로 움직이면 들킨다. 판에는 카메라 그림과 노란 시야 칸을 **지금 방향**(`facing`)으로 그리고, 다음에 돌 쪽(`Rules.cam_look`: 보통 `facing + 1`, 먹물이 이번 턴에 풀리는 `blind == 1`이면 그대로)은 카메라 옆 짧은 호 화살표로만 살짝 보여 준다. 그래서 행동이 끝난 판에서 문어가 노란 칸 안에 서 있는 일은 없다(있으면 이미 들킨 것). 다음 시야 칸을 미리 칠해 보기도 했지만 헷갈린다는 의견이라 화살표만 남겼다. 연구원은 그대로 4단계·9단계 둘 다 본다.
 
 ## 6. 한 턴의 처리 순서
 
@@ -132,7 +133,7 @@ trail[도착 칸] = { t: turn, d: turn + trailDuration(W) }
 1. **행동 처리** (7, 8절). 불가능한 행동이면 아무것도 바뀌지 않고 턴도 안 지나간다. 수분도 줄지 않는다
 2. `moves += 1`
 3. **수분 갱신** (4-2)
-4. **들킴 검사 1** → 들키면 `status = 'caught'`, 끝
+4. **들킴 검사 1** (연구원만, 카메라는 빼고) → 들키면 `status = 'caught'`, 끝
 5. 문어가 `E` 위면 `status = 'win'`, 끝
 6. `water <= 0`이면 `status = 'dried'`, 끝
 7. **적 행동:** 적 배열 순서대로. `blind > 0`인 적은 `blind -= 1`하고 이번 턴 행동 생략
@@ -329,7 +330,7 @@ noWait?: bool           // 대기 불가
 | 5 | B1 | `o1_tank.gd` | 08번 수조 | 16 |  | `water` |
 | 6 | B1 | `o1a_cam_show.gd` | 돌아가는 눈 | 4 | **camera** (보여 주기) |  |
 | 7 | B1 | `o6a_camera.gd` | 감시 카메라 | 8 |  | `water`, `enemy` |
-| 8 | B1 | `o1b_cam_wait.gd` | 물가의 카메라 | 7 |  | `water`, `enemy` |
+| 8 | B1 | `o1b_cam_wait.gd` | 물가의 카메라 | 9 |  | `water`, `enemy` |
 | 9 | B1 | `o6b_cameras.gd` | 카메라 두 대 | 8 |  | `water`, `enemy` |
 | 10 | B2 | `o2a_res_show.gd` | 복도 너머 | 4 | **researcher** (보여 주기) |  |
 | 11 | B2 | `o2b2_res_cross.gd` | 엇갈린 길 | 8 |  | `water`, `enemy` |
@@ -347,8 +348,8 @@ noWait?: bool           // 대기 불가
 | 23 | B3 | `o4d_cart_shelf.gd` | 선반 사이 | 6 |  | `statue` |
 | 24 | B3 | `o3_cart.gd` | 장비 보관실 | 15 |  | `water`, `statue` |
 | 25 | B4 | `o6g_ink_show.gd` | 먹물 한 방 | 7 | **ink_blind** (보여 주기) | `water`, `tube`, `ink_blind` |
-| 26 | B4 | `o6d_ink_cam.gd` | 카메라에 먹물 | 8 |  | `water`, `tube`, `ink_blind` |
-| 27 | B4 | `o6h_ink_two_cams.gd` | 카메라 둘에 먹물 | 7 |  | `water`, `tube`, `ink_blind` |
+| 26 | B4 | `o6d_ink_cam.gd` | 카메라에 먹물 | 9 |  | `water`, `tube`, `ink_blind` |
+| 27 | B4 | `o6h_ink_two_cams.gd` | 카메라 둘에 먹물 | 10 |  | `water`, `tube`, `ink_blind` |
 | 28 | B4 | `o6i_bait_show.gd` | 먹물 미끼 | 7 | **ink_bait** (보여 주기) | `water`, `tube`, `ink_bait` |
 | 29 | B4 | `o6c_ink.gd` | 길목의 연구원 | 7 |  | `water`, `tube`, `ink_bait` |
 | 30 | B4 | `o6e_ink_patrol.gd` | 먹물과 순찰 | 7 |  | `water`, `tube`, `ink_bait` |
@@ -360,6 +361,8 @@ noWait?: bool           // 대기 불가
 | 36 | B5 | `o7b_boss.gd` | 포획 로봇팔 | 18 |  | `lure` |
 | 도전 | B2 | `o4_pair.gd` | 야간 당직실 | 14 | | `water`, `lure` |
 | 도전 | B3 | `o5_center.gd` | 중앙 수조실 | 20 | | `water`, `lure`, `statue` |
+
+카메라 규칙을 바꾸면서(2026-12-01, 5절: 돈 뒤에만 봄) 7·8·25·26·27번 방은 카메라 없이 또는 먹물 없이도 풀리게 돼서 생성기로 다시 뽑았다. 8번은 par 7 → 9. 26·27번은 너무 쉬워져서(솔버 상태 62, 16개) par 8 이상·상태 수 많은 후보로 한 번 더 뽑았다: 26번 par 9 (상태 2284), 27번 par 10 (상태 3873).
 
 **방 고르기 기준 (모바일 입문자):** 5x5~7x7 안쪽의 작은 방. 생성기 후보 중 풀이에 "바로 되돌아가기"(→← 같은 연속)와 대기가 적은 방을 고른다 (`noback=1`). 보스 방은 집게를 꾀느라 되돌아가기가 생기는데 그대로 둔다.
 
