@@ -348,8 +348,8 @@ noWait?: bool           // 대기 불가
 | 23 | B3 | `o4d_cart_shelf.gd` | 선반 사이 | 6 |  | `statue` |
 | 24 | B3 | `o3_cart.gd` | 장비 보관실 | 15 |  | `water`, `statue` |
 | 25 | B4 | `o6g_ink_show.gd` | 먹물 한 방 | 7 | **ink_blind** (보여 주기) | `water`, `tube`, `ink_blind` |
-| 26 | B4 | `o6d_ink_cam.gd` | 카메라에 먹물 | 8 |  | `water`, `tube`, `ink_blind` |
-| 27 | B4 | `o6h_ink_two_cams.gd` | 카메라 둘에 먹물 | 7 |  | `water`, `tube`, `ink_blind` |
+| 26 | B4 | `o6d_ink_cam.gd` | 카메라에 먹물 | 9 |  | `water`, `tube`, `ink_blind` |
+| 27 | B4 | `o6h_ink_two_cams.gd` | 카메라 둘에 먹물 | 10 |  | `water`, `tube`, `ink_blind` |
 | 28 | B4 | `o6i_bait_show.gd` | 먹물 미끼 | 7 | **ink_bait** (보여 주기) | `water`, `tube`, `ink_bait` |
 | 29 | B4 | `o6c_ink.gd` | 길목의 연구원 | 7 |  | `water`, `tube`, `ink_bait` |
 | 30 | B4 | `o6e_ink_patrol.gd` | 먹물과 순찰 | 7 |  | `water`, `tube`, `ink_bait` |
@@ -362,7 +362,7 @@ noWait?: bool           // 대기 불가
 | 도전 | B2 | `o4_pair.gd` | 야간 당직실 | 14 | | `water`, `lure` |
 | 도전 | B3 | `o5_center.gd` | 중앙 수조실 | 20 | | `water`, `lure`, `statue` |
 
-카메라 규칙을 바꾸면서(2026-12-01, 5절: 돈 뒤에만 봄) 7·8·25·26·27번 방은 카메라 없이 또는 먹물 없이도 풀리게 돼서 생성기로 다시 뽑았다. 8번은 par 7 → 9.
+카메라 규칙을 바꾸면서(2026-12-01, 5절: 돈 뒤에만 봄) 7·8·25·26·27번 방은 카메라 없이 또는 먹물 없이도 풀리게 돼서 생성기로 다시 뽑았다. 8번은 par 7 → 9. 26·27번은 너무 쉬워져서(솔버 상태 62, 16개) par 8 이상·상태 수 많은 후보로 한 번 더 뽑았다: 26번 par 9 (상태 2284), 27번 par 10 (상태 3873).
 
 **방 고르기 기준 (모바일 입문자):** 5x5~7x7 안쪽의 작은 방. 생성기 후보 중 풀이에 "바로 되돌아가기"(→← 같은 연속)와 대기가 적은 방을 고른다 (`noback=1`). 보스 방은 집게를 꾀느라 되돌아가기가 생기는데 그대로 둔다.
 
