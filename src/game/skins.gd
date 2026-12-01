@@ -125,6 +125,11 @@ static func tex(name: String, id: String) -> Texture2D:
 	var key := name + "|" + id
 	if _cache.has(key):
 		return _cache[key]
+	# 따로 그린 스킨 그림이 있으면 그걸 쓴다 (octo_px/skins/<id>_<front|side|back>.png, 색 바꾸기·소품 없음)
+	var own := _own_art(name, id)
+	if own != "":
+		_cache[key] = load(own)
+		return _cache[key]
 	# 판과 같은 도트 격자: 문어 스프라이트는 octo_px(원래 도트 크기로 줄인 것)를 쓴다
 	var path := "res://assets/sprites/%s.png" % name
 	if name.begins_with("octo/") and ResourceLoader.exists("res://assets/sprites/octo_px/%s.png" % name.trim_prefix("octo/")):
@@ -156,6 +161,12 @@ static func tex(name: String, id: String) -> Texture2D:
 
 
 ## 몸 픽셀: 불투명하고, 빨강 계열이고, 채도·명도가 충분한 픽셀
+## 스킨 전용 그림 경로 (없으면 ""). 2026-12-01 냥문어부터: 바르코 GPT 이미지로 뽑아 도트 크기로 줄인 그림
+static func _own_art(name: String, id: String) -> String:
+	var p := "res://assets/sprites/octo_px/skins/%s_%s.png" % [id, _view(name)]
+	return p if ResourceLoader.exists(p) else ""
+
+
 static func _body_mask(img: Image) -> PackedByteArray:
 	var w := img.get_width()
 	var h := img.get_height()
@@ -348,6 +359,8 @@ static func draw_props(ci: CanvasItem, id: String, name: String, h: float, w: fl
 	# 소품도 문어 스프라이트와 같은 도트 격자: 도트 한 칸 = 그린 높이 / 스프라이트 도트 수
 	var bt := tex(name, id)
 	_q = h / float(bt.get_height()) if bt != null else maxf(1.0, h / 26.0)
+	if _own_art(name, id) != "":
+		return  # 그림에 이미 다 그려져 있다
 	var view := _view(name)
 	var fx := -1.0 if flip else 1.0
 	var P := func(u: float, v: float) -> Vector2:
