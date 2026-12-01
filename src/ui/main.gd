@@ -193,8 +193,8 @@ func _show_title() -> void:
 	_set_aim(false)
 	_overlay_gen += 1
 	_show_only(title_screen)
-	var last := _last_room()
-	continue_btn.set_text("이어하기 · %d. %s" % [last + 1, levels[last]["title"]] if last > 0 else "시작하기")
+	var nxt := _next_room()
+	continue_btn.set_text("이어하기 · %d. %s" % [nxt + 1, levels[nxt]["title"]] if nxt > 0 else "시작하기")
 	_refresh_settings()
 
 
@@ -250,6 +250,7 @@ func _load(i: int) -> void:
 	_update_hud()
 	_room_intro()
 	_maybe_talk(d)
+	_lock_input()  # 방에 들어온 직후 눌린 탭·스페이스가 대기로 새지 않게
 
 
 ## 방 시작: 판이 살짝 작게 떴다가 탁 자리 잡고, 방 이름이 옆에서 미끄러져 들어온다
@@ -270,6 +271,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	var k: int = event.keycode
+	if cutscene.visible:
+		return  # 컷씬이 직접 받는다
+	if hint_panel and hint_panel.visible:
+		if k == KEY_ESCAPE:
+			hint_panel.visible = false
+		get_viewport().set_input_as_handled()
+		return
 	if menu.visible:
 		if k == KEY_ESCAPE:
 			menu.visible = false

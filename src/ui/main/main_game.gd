@@ -49,7 +49,10 @@ func _build_game() -> void:
 	board.sfx = sfx
 	_full(board)
 	board.swiped.connect(_act)
-	board.tapped.connect(func(): _act(Rules.WAIT))
+	board.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_press_pos = ev.position)
+	board.tapped.connect(_on_board_tap)
 	stage.add_child(board)
 	guide_ov = GuideArrows.new()
 	guide_ov.visible = false
@@ -122,7 +125,8 @@ func _build_tip(stage: Control) -> void:
 	v.add_child(tip_text)
 	tip_card.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed:
-			tip_card.visible = false)
+			tip_card.visible = false
+			_lock_input())
 
 
 func _style_tip() -> void:
@@ -168,13 +172,29 @@ func _update_hud() -> void:
 		_set_aim(false)
 
 
+## 판을 톡: 대기. 판 밖 빈 곳(판 둘레 여백)을 누르면 아무 일도 없다 (먹물 조준 중이면 조준만 취소)
+func _on_board_tap() -> void:
+	if not board.board_rect().has_point(_press_pos) and not aiming:
+		return
+	_act(Rules.WAIT)
+
+
 func _act(a: int) -> void:
-	if not game_screen.visible or overlay.visible or menu.visible:
+	if not game_screen.visible or overlay.visible or menu.visible or cutscene.visible:
+		return
+	if hint_panel and hint_panel.visible:
 		return
 	if session.cur == null or session.cur.status != "play":
 		return
+	# 글(대화창·팁)이 떠 있으면 스페이스·탭은 글만 넘기거나 닫는다. 대기로 새지 않게
 	if talk_box.is_open():
 		talk_box.advance()
+		return
+	if _input_locked():
+		return
+	if a == Rules.WAIT and tip_card.visible:
+		tip_card.visible = false
+		_lock_input()
 		return
 	tip_card.visible = false
 	if aiming and a < 4:

@@ -43,6 +43,7 @@ func _talk_seen(id: String) -> bool:
 
 
 func _on_talk_done() -> void:
+	_lock_input()
 	var seen: Array = store.get_setting("talked", [])
 	var id := String(session.def.get("id", ""))
 	if id != "" and not seen.has(id):

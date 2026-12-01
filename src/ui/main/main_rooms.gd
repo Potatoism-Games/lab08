@@ -1,4 +1,6 @@
-# main.gd 의 일부: 방 고르기 화면: 구역별 카드 격자 (평면도 미리보기 · 이름 · 별).
+# main.gd 의 일부: 방 고르기 화면(지하 지도): 구역별 카드 격자 (평면도 미리보기 · 이름 · 별 · 최고 기록).
+# "시작하기"도 여기로 온다. 다음에 할 방(_next_room)이 빨간 테두리로 숨쉬고, 화면이 그 카드로 스크롤된다.
+# 모든 방은 늘 열려 있다.
 # 같은 노드의 상속 단계라 변수·함수를 그대로 함께 쓴다 (main_base.gd 에 상태가 모여 있다).
 
 
@@ -32,6 +34,8 @@ func _build_rooms() -> void:
 func _fill_rooms() -> void:
 	for c in rooms_list.get_children():
 		c.queue_free()
+	var focus_i := _next_room()
+	var focus_card: Control = null
 	var by_floor := {}
 	var order: Array = []
 	for i in levels.size():
@@ -59,8 +63,10 @@ func _fill_rooms() -> void:
 		grid.add_theme_constant_override("v_separation", 14)
 		rooms_list.add_child(grid)
 		for i in by_floor[fl]:
-			var card := _room_card(i)
+			var card := _room_card(i, i == focus_i)
 			grid.add_child(card)
+			if i == focus_i:
+				focus_card = card
 			# 카드 등장: 차례로 톡톡 튀어나온다
 			card.modulate.a = 0.0
 			card.scale = Vector2(0.8, 0.8)
@@ -71,16 +77,37 @@ func _fill_rooms() -> void:
 			tw.tween_property(card, "scale", Vector2.ONE, 0.32).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 			if i < 8:
 				tw.tween_callback(func(): sfx.play("card")).set_delay(delay)
+			if i == focus_i:
+				tw.finished.connect(func():
+					if not is_instance_valid(card):
+						return
+					var pulse := card.create_tween().set_loops()
+					pulse.tween_property(card, "scale", Vector2(1.04, 1.04), 0.45).set_trans(Tween.TRANS_SINE)
+					pulse.tween_property(card, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE)
+					pulse.tween_interval(0.5))
 		rooms_list.add_child(_gap(6))
+	if focus_card:
+		_scroll_to_room(focus_card)
 
 
-func _room_card(i: int) -> Control:
+## 다음 방 카드가 화면 가운데쯤 오게 스크롤 (배치가 끝난 뒤)
+func _scroll_to_room(card: Control) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(card):
+		return
+	var scroll := rooms_list.get_parent() as ScrollContainer
+	var grid := card.get_parent() as Control
+	var y := grid.position.y + card.position.y  # 크기 애니메이션 영향 없는 배치 좌표
+	scroll.scroll_vertical = int(maxf(0.0, y - (scroll.size.y - card.size.y) / 2.0))
+
+
+func _room_card(i: int, focus := false) -> Control:
 	var d: Dictionary = levels[i]
 	var st := store.best(d["id"])
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var cur_i := _last_room()
-	var box := _card_box(pal["paper"], pal["red"] if i == cur_i else pal["blue"], pal["shade"], 14)
+	var box := _card_box(pal["paper"], pal["red"] if focus else pal["blue"], pal["shade"], 14)
 	box.set_content_margin_all(12)
 	card.add_theme_stylebox_override("panel", box)
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -97,6 +124,7 @@ func _room_card(i: int) -> Control:
 	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(t)
+	# 별, 그리고 (깬 방만) 그 아래 "최고 7 / 목표 6". 안 해 본 방은 별 자리만
 	var stars := Control.new()
 	stars.custom_minimum_size = Vector2(0, 16)
 	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -104,6 +132,19 @@ func _room_card(i: int) -> Control:
 		for k in 3:
 			Icons.draw_star(stars, Vector2(10 + k * 24, 8), 9.0, pal["yellow"] if k < st else Color(pal["blue"], 0.2)))
 	v.add_child(stars)
+	var bm := store.best_moves(d["id"])
+	var par := int(d.get("par", 0))
+	if bm > 0:
+		var rec := _label("최고 %d" % bm + (" / 목표 %d" % par if par > 0 else ""), 13, f_bold)
+		rec.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rec.clip_text = true  # 글 길이로 카드(격자)가 넓어지지 않게
+		if par > 0 and bm <= par:
+			rec.add_theme_color_override("font_color", pal["yellow"])  # 목표 달성
+		else:
+			rec.modulate.a = 0.75
+		v.add_child(rec)
+	if focus:
+		t.add_theme_color_override("font_color", pal["red"])  # 다음 방: 빨간 이름 (테두리도 빨강, 등장 뒤 숨쉬기)
 	card.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			sfx.play("tap")

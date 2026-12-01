@@ -348,3 +348,25 @@ func dev_all() -> bool:
 func _last_room() -> int:
 	var i := int(store.get_setting("last", 0))
 	return i if i >= 0 and i < levels.size() else 0
+
+
+## 다음에 할 방: 마지막에 연 방을 이미 깼으면 그다음 방
+func _next_room() -> int:
+	var i := _last_room()
+	if store.best(levels[i]["id"]) > 0 and i < levels.size() - 1:
+		i += 1
+	return i
+
+
+# ---------- 실수 대기 막기 (2026-12-02 플레이테스트: 팁을 닫으려다 스페이스·탭이 대기로 새서 카메라가 돎) ----------
+const INPUT_LOCK_MS := 300
+var _input_lock_until := 0  # 이 시각(ms)까지 이동·대기 입력을 무시 (방에 들어온 직후, 글 상자가 닫힌 직후)
+var _press_pos := Vector2(-1, -1)  # 판을 누른 자리 (판 밖 빈 곳 탭은 대기가 아님)
+
+
+func _lock_input() -> void:
+	_input_lock_until = Time.get_ticks_msec() + INPUT_LOCK_MS
+
+
+func _input_locked() -> bool:
+	return Time.get_ticks_msec() < _input_lock_until

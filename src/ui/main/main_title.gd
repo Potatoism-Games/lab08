@@ -50,7 +50,7 @@ func _build_title() -> void:
 	bottom.name = "TitleBottom"
 	bottom.add_theme_constant_override("separation", 12)
 	title_screen.add_child(bottom)
-	continue_btn = _ink("시작하기", "play", "primary", func(): _start(_last_room()), 20, 20)
+	continue_btn = _ink("시작하기", "play", "primary", _show_rooms, 20, 20)  # 시작하기 = 지하 지도 (다음 방이 빛나고 거기로 스크롤)
 	continue_btn.custom_minimum_size = Vector2(0, 62)
 	bottom.add_child(continue_btn)
 	var row := HBoxContainer.new()
