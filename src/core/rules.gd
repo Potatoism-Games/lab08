@@ -1,8 +1,21 @@
-# 게임 규칙 (docs/02-RULES-SPEC.md 구현). reference/prototype/logic.js 와 동작이 같아야 한다.
-# 레벨에 "rules": "octopus" 가 있으면 문어 규칙(docs/octopus/02-RULES-SPEC.md)으로 동작한다:
-# 신발 색 대신 수분, 물 칸 "~", 수분 단계에 따른 물자국, 말라 버림('dried').
+# 게임 규칙. 미대 규칙(docs/02-RULES-SPEC.md, reference/prototype/logic.js 와 같은 동작)과
+# 문어 규칙(docs/octopus/02-RULES-SPEC.md, 레벨에 "rules": "octopus")을 함께 구현한다.
 # 순수 코드: 노드·타이머·랜덤을 쓰지 않는다. 같은 상태 + 같은 입력 = 같은 결과.
+#
+# 구역 (위에서 아래로):
+#   1. 상수와 자료형      Paint, Guard, Level, State
+#   2. 레벨 읽기·첫 상태  parse_level, create_state
+#   3. 판 조회            tile_at, blocked, is_water, statue_at, guard_at, is_wet ...
+#   4. 시야               vision_range, vision_tiles, seen_by, cam_look
+#   5. 연구원 행동        _aide_act (명세 9절)
+#   6. 보스: 포획 로봇팔  _boss_pick, shock_cells, claw_next_to (명세 9-B)
+#   7. 한 턴 처리         step, step_alive (명세 6절)
+#   8. 솔버               state_key, prune_dry, solve, solve_from, search_begin/search_run (A*)
+#   9. 풀이 문자열        path_to_string, parse_path
 extends RefCounted
+
+
+# ======== 1. 상수와 자료형 ========
 
 const DX: Array[int] = [0, 1, 0, -1]
 const DY: Array[int] = [-1, 0, 1, 0]
@@ -13,10 +26,10 @@ const WATER := "~"
 const DEFAULT_MAX_WATER := 6
 const INK_DRY := 8
 const TANK := "T"  # 보스 방의 유리 수조 (명세 9-B)
-const CAUGHT_BY_BOSS := -2
-const CAUGHT_BY_SHOCK := -3
+const CAUGHT_BY_BOSS := -2  # State.caught_by: 집게에 잡힘
+const CAUGHT_BY_SHOCK := -3  # State.caught_by: 감전
 
-# 행동 번호: 0~3 이동, 4 대기, 5~8 튜브 던지기 (a - 5 = 방향)
+# 행동 번호: 0~3 이동(DX/DY 방향), 4 대기, 5~8 먹물 던지기(미대 규칙은 튜브, a - 5 = 방향)
 const WAIT := 4
 const THROW := 5
 
@@ -69,19 +82,18 @@ class Level:
 	var w := 0
 	var h := 0
 	var rows: PackedStringArray = []
+	var cells := PackedStringArray()  # rows 를 한 칸씩 편 것 (tile_at 이 글자를 새로 만들지 않게)
+	var solid := PackedByteArray()  # 칸마다 0 열림, 1 벽, 2 유리 수조 (시야·이동 판정용)
 	var start := Vector2i.ZERO
 	var statues: Array[Vector2i] = []
 	var octo := false  # 문어 규칙
 	var max_water := 0
 	var trail_override := -1  # 검증용: 0 이상이면 수분과 관계없이 물자국 지속 턴 고정
-	var trail_table: Array = []  # 실험용: 수분 w -> 물자국 지속 턴 (비면 trail_duration)
-	var track_vision := 0  # 실험용: 추적 중 시야 (0 = 기본 1)
-	var track_speed := 1  # 실험용: 추적 중 한 턴에 따라가는 칸 수
 	var ink_no_trail := false  # 검증용: 먹물이 자국을 남기지 않음 (먹물 미끼가 필수인지)
 	var ink_no_blind := false  # 검증용: 먹물이 눈을 가리지 않음 (먹물 눈가림이 필수인지)
 	var no_shock := false  # 검증용: 감전 없음
 	var no_wait := false  # 검증용: 대기 불가
-	var splash := 0  # 실험용: 물 칸에 들어갈 때 상하좌우 바닥에 튀는 물자국 지속 턴 (0 = 없음)
+	var exit_dist := PackedInt32Array()  # exit_dist() 가 처음 부를 때 채운다
 	var paths: Array = []  # 적마다 순찰 경로 Array[Vector2i] (조교만, 경비는 빈 배열). 매 턴 사전 조회를 피하려고 미리 바꿔 둔다
 
 
@@ -141,6 +153,9 @@ class State:
 		return n
 
 
+# ======== 2. 레벨 읽기·첫 상태 ========
+
+
 static func parse_level(def: Dictionary) -> Level:
 	var L := Level.new()
 	L.def = def
@@ -160,6 +175,10 @@ static func parse_level(def: Dictionary) -> Level:
 				ch = "."
 			out += ch
 		L.rows.append(out)
+		for x in L.w:
+			var c := out[x]
+			L.cells.append(c)
+			L.solid.append(1 if c == "#" else (2 if c == TANK else 0))
 	for gd in def.get("guards", []):
 		var pv: Array[Vector2i] = []
 		if gd["type"] == "aide":
@@ -170,29 +189,11 @@ static func parse_level(def: Dictionary) -> Level:
 	if L.octo:
 		L.max_water = int(def.get("maxWater", DEFAULT_MAX_WATER))
 		L.trail_override = int(def.get("trailOverride", -1))
-		L.trail_table = def.get("trailTable", [])
-		L.splash = int(def.get("splash", 0))
-		L.track_vision = int(def.get("trackVision", 0))
-		L.track_speed = int(def.get("trackSpeed", 1))
 		L.ink_no_trail = bool(def.get("inkNoTrail", false))
 		L.ink_no_blind = bool(def.get("inkNoBlind", false))
 		L.no_shock = bool(def.get("noShock", false))
 		L.no_wait = bool(def.get("noWait", false))
 	return L
-
-
-static func dir_to(a: Array, b: Array) -> int:
-	for d in 4:
-		if int(a[0]) + DX[d] == int(b[0]) and int(a[1]) + DY[d] == int(b[1]):
-			return d
-	return 2
-
-
-static func dir_to_v(a: Vector2i, b: Vector2i) -> int:
-	for d in 4:
-		if a.x + DX[d] == b.x and a.y + DY[d] == b.y:
-			return d
-	return 2
 
 
 static func start_color(def: Dictionary) -> String:
@@ -240,50 +241,47 @@ static func create_state(L: Level) -> State:
 	return s
 
 
-## 문어 규칙: 행동 직전 수분 w 로 이번 이동이 남길 물자국 지속 턴 (명세 4-1)
-static func trail_duration(w: int) -> int:
-	if w >= 5:
-		return 4
-	if w >= 3:
-		return 2
-	return 0
+static func dir_to(a: Array, b: Array) -> int:
+	for d in 4:
+		if int(a[0]) + DX[d] == int(b[0]) and int(a[1]) + DY[d] == int(b[1]):
+			return d
+	return 2
+
+
+static func dir_to_v(a: Vector2i, b: Vector2i) -> int:
+	for d in 4:
+		if a.x + DX[d] == b.x and a.y + DY[d] == b.y:
+			return d
+	return 2
+
+
+# ======== 3. 판 조회 ========
 
 
 static func tile_at(L: Level, x: int, y: int) -> String:
 	if x < 0 or y < 0 or x >= L.w or y >= L.h:
 		return "#"
-	return L.rows[y][x]
+	return L.cells[y * L.w + x]
+
+
+## 시야와 연구원 걸음을 막는 칸인가: 벽, 안 깨진 수조, 카트 (판 밖도 막힘)
+static func blocked(L: Level, s: State, x: int, y: int) -> bool:
+	if x < 0 or y < 0 or x >= L.w or y >= L.h:
+		return true
+	var c := L.solid[y * L.w + x]
+	if c == 1:
+		return true
+	if c == 2 and not s.broken.has(Vector2i(x, y)):
+		return true
+	for st in s.statues:
+		if st.x == x and st.y == y:
+			return true
+	return false
 
 
 ## 안 깨진 유리 수조 칸인가 (벽처럼 막고 시야도 가림)
 static func tank_intact(L: Level, s: State, x: int, y: int) -> bool:
 	return tile_at(L, x, y) == TANK and not s.broken.has(Vector2i(x, y))
-
-
-## 집게가 (x, y) 칸의 바로 상하좌우에 있는가
-static func claw_next_to(s: State, x: int, y: int) -> bool:
-	return s.has_boss and s.bhp > 0 and absi(s.bx - x) + absi(s.by - y) == 1
-
-
-## 집게가 (cx, cy)를 내려칠 때 전기가 흐르는 칸: 그 칸이 물 칸이면 이어진 물 칸 전체 (명세 9-B)
-static func shock_cells(L: Level, s: State, cx: int, cy: int) -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
-	var seen := {}
-	var q: Array[Vector2i] = []
-	if is_water(L, s, cx, cy):
-		seen[Vector2i(cx, cy)] = true
-		q.append(Vector2i(cx, cy))
-	var head := 0
-	while head < q.size():
-		var c: Vector2i = q[head]
-		head += 1
-		out.append(c)
-		for d in 4:
-			var n := Vector2i(c.x + DX[d], c.y + DY[d])
-			if not seen.has(n) and is_water(L, s, n.x, n.y):
-				seen[n] = true
-				q.append(n)
-	return out
 
 
 ## 물 칸인가: 원래 물 칸 + 깨진 수조 칸 + 깨진 수조 상하좌우의 바닥 (명세 9-B)
@@ -301,28 +299,6 @@ static func is_water(L: Level, s: State, x: int, y: int) -> bool:
 		if absi(b.x - x) + absi(b.y - y) == 1:
 			return true
 	return false
-
-
-## 집게의 다음 목표: 문어 칸을 뺀 가장 신선한 젖은 자국 (t > blast), 없으면 문어 칸
-static func _boss_pick(s: State) -> void:
-	var best_t := -1
-	var best := Vector2i(-1, -1)
-	for c in s.paint:
-		var p: Paint = s.paint[c]
-		if s.turn >= p.d or p.t <= s.blast:
-			continue
-		if c.x == s.px and c.y == s.py:
-			continue  # 문어가 서 있는 칸의 자국은 빼고 (뒤에 남긴 자국을 노림)
-		if p.t > best_t or (p.t == best_t and (c.y < best.y or (c.y == best.y and c.x < best.x))):
-			best_t = p.t
-			best = c
-	if best_t >= 0:
-		s.btx = best.x
-		s.bty = best.y
-		s.blast = best_t
-	else:
-		s.btx = s.px
-		s.bty = s.py
 
 
 static func statue_at(s: State, x: int, y: int) -> int:
@@ -344,19 +320,28 @@ static func is_wet(s: State, k: Vector2i) -> bool:
 	return p != null and s.turn < p.d
 
 
-static func vision_range(g: Guard, L: Level = null) -> int:
+## 문어 규칙: 행동 직전 수분 w 로 이번 이동이 남길 물자국 지속 턴 (명세 4-1)
+static func trail_duration(w: int) -> int:
+	if w >= 5:
+		return 4
+	if w >= 3:
+		return 2
+	return 0
+
+
+static func passable_for_guard(L: Level, s: State, x: int, y: int, gi: int) -> bool:
+	return not blocked(L, s, x, y) and guard_at(s, x, y, gi) < 0
+
+
+# ======== 4. 시야 (명세 5절) ========
+
+
+static func vision_range(g: Guard, _L: Level = null) -> int:
 	if g.mode == "lost":
 		return VISION["lost"]
 	if g.mode == "track":
-		if L != null and L.track_vision > 0:
-			return L.track_vision
 		return VISION["track"]
 	return VISION["guard"] if g.type == "guard" else VISION["aide"]
-
-
-## 문어 규칙 카메라가 다음 행동 뒤에 돌아갈 방향 (판의 작은 화살표). 먹물이 이번 턴에 풀리면(blind 1) 돌지 않는다
-static func cam_look(g: Guard) -> int:
-	return g.facing if g.blind > 0 else (g.facing + 1) % 4
 
 
 ## 그릴 시야 = 적이 지금 보는 칸. 문어 규칙 카메라는 돈 뒤(6절 9단계)에만 보므로,
@@ -372,7 +357,7 @@ static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
 	for i in r:
 		x += DX[f]
 		y += DY[f]
-		if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0 or tank_intact(L, s, x, y):
+		if blocked(L, s, x, y):
 			break
 		out.append(Vector2i(x, y))
 	return out
@@ -380,10 +365,15 @@ static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
 
 ## before_turn: 6절 4단계(적이 움직이기 전) 검사. 문어 규칙 카메라는 이때 보지 않는다 (돌아간 뒤 9단계에서만)
 static func seen_by(L: Level, s: State, before_turn := false) -> int:
+	return _seen_at(L, s, s.px, s.py, before_turn)
+
+
+## seen_by 의 본체: 문어가 (px, py)에 있다고 치고 본다. 솔버가 복제 전에 미리 판정할 때도 쓴다
+static func _seen_at(L: Level, s: State, px: int, py: int, before_turn: bool) -> int:
 	# 시야 판정을 배열 없이 한다 (매 step 마다 불려서)
 	for i in s.guards.size():
 		var g: Guard = s.guards[i]
-		if g.x == s.px and g.y == s.py:
+		if g.x == px and g.y == py:
 			return i
 		if g.blind > 0:
 			continue
@@ -393,64 +383,51 @@ static func seen_by(L: Level, s: State, before_turn := false) -> int:
 		var dy := DY[g.facing]
 		# 플레이어가 시선 직선 위에 없으면 볼 필요 없음
 		if dx == 0:
-			if s.px != g.x or (s.py - g.y) * dy <= 0:
+			if px != g.x or (py - g.y) * dy <= 0:
 				continue
-		elif s.py != g.y or (s.px - g.x) * dx <= 0:
+		elif py != g.y or (px - g.x) * dx <= 0:
 			continue
 		var x := g.x
 		var y := g.y
 		for k in vision_range(g, L):
 			x += dx
 			y += dy
-			if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0 or tank_intact(L, s, x, y):
+			if blocked(L, s, x, y):
 				break
-			if x == s.px and y == s.py:
+			if x == px and y == py:
 				return i
 	return -1
 
 
-static func passable_for_guard(L: Level, s: State, x: int, y: int, gi: int) -> bool:
-	if tile_at(L, x, y) == "#" or tank_intact(L, s, x, y):
-		return false
-	if statue_at(s, x, y) >= 0:
-		return false
-	if guard_at(s, x, y, gi) >= 0:
-		return false
-	return true
+## 문어 규칙 카메라가 다음 행동 뒤에 돌아갈 방향 (판의 작은 화살표). 먹물이 이번 턴에 풀리면(blind 1) 돌지 않는다
+static func cam_look(g: Guard) -> int:
+	return g.facing if g.blind > 0 else (g.facing + 1) % 4
 
 
-static func _best_trail(L: Level, s: State, g: Guard, gi: int) -> Dictionary:
-	var best := {}
-	for d in 4:
-		var nx := g.x + DX[d]
-		var ny := g.y + DY[d]
-		var k := Vector2i(nx, ny)
-		if not is_wet(s, k):
-			continue
-		var p: Paint = s.paint[k]
-		if p.t <= g.last:
-			continue
-		if not passable_for_guard(L, s, nx, ny, gi):
-			continue
-		if best.is_empty() or p.t > int(best["t"]):
-			best = {"d": d, "nx": nx, "ny": ny, "t": p.t}
-	return best
+# ======== 5. 연구원 행동 (명세 9절) ========
 
 
 static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 	if g.mode == "patrol" or g.mode == "lost":
 		# 1) 자기 칸의 젖은 발자국
-		var own := Vector2i(g.x, g.y)
-		if is_wet(s, own) and s.paint[own].t > g.last:
+		var own = s.paint.get(Vector2i(g.x, g.y))
+		if own != null and s.turn < own.d and own.t > g.last:
 			g.mode = "track"
-			g.last = s.paint[own].t
-		else:
-			# 2) 시야 안의 가장 가까운 젖은 발자국
-			for v in vision_tiles(L, s, g):
-				if is_wet(s, v) and s.paint[v].t > g.last:
+			g.last = own.t
+		elif g.blind <= 0:
+			# 2) 시야 안의 가장 가까운 젖은 발자국 (vision_tiles 와 같은 칸을 배열 없이 훑는다)
+			var x := g.x
+			var y := g.y
+			for i in vision_range(g, L):
+				x += DX[g.facing]
+				y += DY[g.facing]
+				if blocked(L, s, x, y):
+					break
+				var p = s.paint.get(Vector2i(x, y))
+				if p != null and s.turn < p.d and p.t > g.last:
 					g.mode = "approach"
-					g.tx = v.x
-					g.ty = v.y
+					g.tx = x
+					g.ty = y
 					break
 	if g.mode == "approach":
 		var nx := g.x + DX[g.facing]
@@ -473,18 +450,6 @@ static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 			g.facing = b["d"]
 			g.x = b["nx"]
 			g.y = b["ny"]
-			# 실험용: 신선한 자국이면 한 턴에 더 따라간다 (플레이어 칸에 닿으면 멈춤)
-			for extra in L.track_speed - 1:
-				g.last = b["t"]
-				if g.x == s.px and g.y == s.py:
-					break
-				var b2 := _best_trail(L, s, g, gi)
-				if b2.is_empty():
-					break
-				g.facing = b2["d"]
-				g.x = b2["nx"]
-				g.y = b2["ny"]
-				b = b2
 			g.last = b["t"]
 			return
 		g.mode = "lost"
@@ -524,6 +489,78 @@ static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 	g.facing = dir_to_v(path[ni], path[nn])
 
 
+static func _best_trail(L: Level, s: State, g: Guard, gi: int) -> Dictionary:
+	var best := {}
+	for d in 4:
+		var nx := g.x + DX[d]
+		var ny := g.y + DY[d]
+		var k := Vector2i(nx, ny)
+		if not is_wet(s, k):
+			continue
+		var p: Paint = s.paint[k]
+		if p.t <= g.last:
+			continue
+		if not passable_for_guard(L, s, nx, ny, gi):
+			continue
+		if best.is_empty() or p.t > int(best["t"]):
+			best = {"d": d, "nx": nx, "ny": ny, "t": p.t}
+	return best
+
+
+# ======== 6. 보스: 포획 로봇팔 (명세 9-B) ========
+
+
+## 집게가 (x, y) 칸의 바로 상하좌우에 있는가
+static func claw_next_to(s: State, x: int, y: int) -> bool:
+	return s.has_boss and s.bhp > 0 and absi(s.bx - x) + absi(s.by - y) == 1
+
+
+## 집게가 (cx, cy)를 내려칠 때 전기가 흐르는 칸: 그 칸이 물 칸이면 이어진 물 칸 전체 (명세 9-B)
+static func shock_cells(L: Level, s: State, cx: int, cy: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var seen := {}
+	var q: Array[Vector2i] = []
+	if is_water(L, s, cx, cy):
+		seen[Vector2i(cx, cy)] = true
+		q.append(Vector2i(cx, cy))
+	var head := 0
+	while head < q.size():
+		var c: Vector2i = q[head]
+		head += 1
+		out.append(c)
+		for d in 4:
+			var n := Vector2i(c.x + DX[d], c.y + DY[d])
+			if not seen.has(n) and is_water(L, s, n.x, n.y):
+				seen[n] = true
+				q.append(n)
+	return out
+
+
+## 집게의 다음 목표: 문어 칸을 뺀 가장 신선한 젖은 자국 (t > blast), 없으면 문어 칸
+static func _boss_pick(s: State) -> void:
+	var best_t := -1
+	var best := Vector2i(-1, -1)
+	for c in s.paint:
+		var p: Paint = s.paint[c]
+		if s.turn >= p.d or p.t <= s.blast:
+			continue
+		if c.x == s.px and c.y == s.py:
+			continue  # 문어가 서 있는 칸의 자국은 빼고 (뒤에 남긴 자국을 노림)
+		if p.t > best_t or (p.t == best_t and (c.y < best.y or (c.y == best.y and c.x < best.x))):
+			best_t = p.t
+			best = c
+	if best_t >= 0:
+		s.btx = best.x
+		s.bty = best.y
+		s.blast = best_t
+	else:
+		s.btx = s.px
+		s.bty = s.py
+
+
+# ======== 7. 한 턴 처리 (명세 6절) ========
+
+
 ## 행동 a 를 적용한 새 상태를 돌려준다. 불가능한 행동이면 null.
 static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 	if s.status != "play":
@@ -559,7 +596,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		for i in 3:
 			var tx := lx + DX[d]
 			var ty := ly + DY[d]
-			if tile_at(L, tx, ty) == "#" or statue_at(n, tx, ty) >= 0 or tank_intact(L, n, tx, ty):
+			if blocked(L, n, tx, ty):
 				break
 			lx = tx
 			ly = ty
@@ -625,17 +662,8 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		if L.octo:
 			# 수분 단계로 물자국 (명세 4-3). 갱신 전 수분 s.water 를 쓴다
 			var dur := trail_duration(s.water)
-			if not L.trail_table.is_empty():
-				dur = int(L.trail_table[clampi(s.water, 0, L.trail_table.size() - 1)])
 			if L.trail_override >= 0:
 				dur = L.trail_override
-			if t == WATER and L.splash > 0:
-				# 실험용: 물에 뛰어들면 사방으로 물이 튄다
-				for k in 4:
-					var sx := nx + DX[k]
-					var sy := ny + DY[k]
-					if tile_at(L, sx, sy) == "." and statue_at(n, sx, sy) < 0:
-						n.paint[Vector2i(sx, sy)] = Paint.new(WATER, n.turn, n.turn + L.splash)
 			if t == "." and dur > 0 and not is_water(L, n, nx, ny):
 				n.paint[Vector2i(nx, ny)] = Paint.new(WATER, n.turn, n.turn + dur)
 				if keep_art:
@@ -702,6 +730,34 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 	return n
 
 
+## 솔버용 step: 불가능하거나 **지는**(잡힘·마름) 행동이면 null. 결과는 step 과 같고,
+## 흔한 패배(그냥 이동·대기로 시야에 들어감, 말라 버림)는 상태를 복제하기 전에 걸러서 빠르다.
+static func step_alive(L: Level, s: State, a: int) -> State:
+	if s.status != "play":
+		return null
+	if a <= WAIT and L.octo:
+		var nx := s.px
+		var ny := s.py
+		if a < 4:
+			nx += DX[a]
+			ny += DY[a]
+		var t := tile_at(L, nx, ny)
+		# 카트 밀기·수조 깨기·배수구는 판이 바뀌거나 이기므로 그대로 step 에 맡긴다
+		if t != "#" and t != "E" and t != TANK and statue_at(s, nx, ny) < 0:
+			if a == WAIT and L.no_wait:
+				return null
+			if _seen_at(L, s, nx, ny, true) >= 0:
+				return null  # 6절 4단계에서 잡힘
+			if s.water <= 1 and not is_water(L, s, nx, ny):
+				return null  # 6절 6단계에서 마름
+	var n := step(L, s, a, false)
+	if n == null or n.status == "caught" or n.status == "dried":
+		return null
+	return n
+
+
+# ======== 8. 솔버 (명세 11절) ========
+
 const _COLOR_ID := {"": 0, "Y": 1, "R": 2, "B": 3}
 const _MODE_ID := {"patrol": 0, "approach": 1, "track": 2, "lost": 3}
 const _NO_LAST := -1000000
@@ -719,13 +775,16 @@ static func state_key(s: State) -> PackedInt32Array:
 		st.sort()
 		k.append_array(st)
 	for g in s.guards:
+		# 적 하나를 정수 몇 개로 (위치·방향을 한 정수에, 실명을 따로)
+		k.append((g.x << 12) | (g.y << 4) | g.facing)
+		k.append(g.blind)
 		if g.type == "aide":
 			var appr: bool = g.mode == "approach"
-			k.append_array([1, g.x, g.y, g.facing, _MODE_ID[g.mode], g.idx, g.step_dir,
-				g.last - s.turn if g.last >= 0 else _NO_LAST,
-				g.tx if appr else -1, g.ty if appr else -1, g.blind])
+			k.append((_MODE_ID[g.mode] << 16) | (g.idx << 2) | (g.step_dir + 1))
+			k.append(g.last - s.turn if g.last >= 0 else _NO_LAST)
+			k.append(((g.tx << 8) | g.ty) if appr else -1)
 		else:
-			k.append_array([0, g.x, g.y, g.facing, g.blind])
+			k.append(-2)
 	if s.has_boss:
 		k.append_array([7, s.bx, s.by, s.btx, s.bty, s.bhp, s.blast - s.turn if s.blast >= 0 else _NO_LAST])
 		var bk := PackedInt32Array()
@@ -794,53 +853,202 @@ static func state_key_text(s: State) -> String:
 	return ";".join(parts)
 
 
-## BFS 솔버. {"ok": true, "path": [...], "states": n} 또는 {"ok": false, "overflow": bool}
+## 처음 상태에서 최단 풀이. {"ok": true, "path": [...], "states": n} 또는 {"ok": false, "overflow": bool, "states": n}
+## overflow 는 한도(상태 수·깊이)에 걸려 "못 푼다"고 단정할 수 없다는 뜻이다.
 static func solve(L: Level, max_depth := 80, max_states := 3000000) -> Dictionary:
 	return solve_from(L, create_state(L), max_depth, max_states)
 
 
-## 주어진 상태에서 시작하는 BFS (힌트가 지금 자리에서 길을 찾을 때 쓴다). s0 는 바꾸지 않는다.
+## 주어진 상태에서 최단 풀이 (힌트가 지금 자리에서 길을 찾을 때 쓴다). s0 는 바꾸지 않는다.
 static func solve_from(L: Level, s0: State, max_depth := 80, max_states := 3000000) -> Dictionary:
-	if s0.status == "win":
-		return {"ok": true, "path": [], "states": 1}
-	if s0.status != "play":
-		return {"ok": false, "overflow": false, "states": 0}
-	var k0 := state_key(s0)
-	var seen := {k0: true}
-	var parent := {}  # 키 -> [부모 키, 행동]
-	var frontier: Array = [[s0, k0]]
-	for depth in max_depth:
-		var next: Array = []
-		for node in frontier:
-			var s: State = node[0]
-			var n_act := 9 if s.tubes > 0 else 5
-			for a in n_act:
-				var ns := step(L, s, a, false)
-				if ns == null or ns.status == "caught" or ns.status == "dried":
-					continue
-				if ns.status == "win":
-					var actions: Array[int] = [a]
-					var cur: PackedInt32Array = node[1]
-					while parent.has(cur):
-						var p: Array = parent[cur]
-						actions.append(p[1])
-						cur = p[0]
-					actions.reverse()
-					return {"ok": true, "path": actions, "states": seen.size()}
-				prune_dry(ns)
-				var k := state_key(ns)
-				if seen.has(k):
-					continue
-				seen[k] = true
-				parent[k] = [node[1], a]
-				next.append([ns, k])
-				if seen.size() > max_states:
-					return {"ok": false, "overflow": true, "depth": depth, "states": seen.size()}
-		if next.is_empty():
-			return {"ok": false, "overflow": false, "states": seen.size()}
-		frontier = next
-	return {"ok": false, "overflow": true, "depth": max_depth, "states": seen.size()}
+	var sr := search_begin(L, s0, max_depth, max_states)
+	search_run(sr, -1)
+	return sr.result
 
+
+## 진행 중인 탐색 하나. search_begin 으로 만들고 search_run 으로 조금씩(또는 끝까지) 돌린다.
+## 웹처럼 스레드가 없는 곳에서 힌트 계산을 여러 프레임에 나눠 화면이 멈추지 않게 하려고 나눴다.
+class Search:
+	extends RefCounted
+	var L: Level
+	var max_depth := 0
+	var max_states := 0
+	var done := false
+	var result := {}  # done 이 되면 solve_from 과 같은 형식
+	var hd := PackedInt32Array()  # exit_dist
+	var best := {}  # 상태 키 -> 가장 짧은 g (지금까지 본 상태 전부)
+	var parent := {}  # 상태 키 -> [부모 키, 행동]
+	var heap := Heap.new()
+	var seq := 0
+	var cut := false  # 깊이 한도 때문에 펼치지 않은 상태가 있었다
+
+
+## A* 탐색 시작. 휴리스틱(exit_dist)이 일관적이라 처음 만나는 승리가 최단이다 (BFS 와 같은 최소 수).
+## 같은 f 면 더 깊은 쪽, 그다음 먼저 넣은 쪽을 먼저 펼친다 (늘 같은 순서 = 같은 풀이).
+static func search_begin(L: Level, s0: State, max_depth := 80, max_states := 3000000) -> Search:
+	var sr := Search.new()
+	sr.L = L
+	sr.max_depth = max_depth
+	sr.max_states = max_states
+	if s0.status == "win":
+		sr.done = true
+		sr.result = {"ok": true, "path": [], "states": 1}
+		return sr
+	if s0.status != "play":
+		sr.done = true
+		sr.result = {"ok": false, "overflow": false, "states": 0}
+		return sr
+	sr.hd = exit_dist(L)
+	var k0 := state_key(s0)
+	sr.best[k0] = 0
+	sr.heap.push(_pri(sr.hd[s0.py * L.w + s0.px], 0, 0), [s0, k0, 0])
+	return sr
+
+
+## 상태를 최대 budget 개 펼친다 (budget < 0 이면 끝날 때까지). 끝났으면 true 이고 sr.result 에 답이 있다.
+static func search_run(sr: Search, budget := -1) -> bool:
+	if sr.done:
+		return true
+	var L := sr.L
+	var expanded := 0
+	while not sr.heap.is_empty():
+		if budget >= 0 and expanded >= budget:
+			return false
+		var node: Array = sr.heap.pop()
+		var s: State = node[0]
+		var g: int = node[2]
+		if sr.best.get(node[1], -1) != g:
+			continue  # 더 짧은 길로 이미 넣은 상태
+		if g >= sr.max_depth:
+			sr.cut = true
+			continue
+		expanded += 1
+		var n_act := 9 if s.tubes > 0 else 5
+		for a in n_act:
+			var ns := step_alive(L, s, a)
+			if ns == null:
+				continue
+			if ns.status == "win":
+				var actions: Array[int] = [a]
+				var cur: PackedInt32Array = node[1]
+				while sr.parent.has(cur):
+					var p: Array = sr.parent[cur]
+					actions.append(p[1])
+					cur = p[0]
+				actions.reverse()
+				return _search_end(sr, {"ok": true, "path": actions, "states": sr.best.size()})
+			prune_dry(ns)
+			var k := state_key(ns)
+			var g2 := g + 1
+			if sr.best.get(k, 1 << 30) <= g2:
+				continue
+			sr.best[k] = g2
+			sr.parent[k] = [node[1], a]
+			sr.seq += 1
+			sr.heap.push(_pri(sr.hd[ns.py * L.w + ns.px], g2, sr.seq), [ns, k, g2])
+			if sr.best.size() > sr.max_states:
+				return _search_end(sr, {"ok": false, "overflow": true, "states": sr.best.size()})
+	return _search_end(sr, {"ok": false, "overflow": sr.cut, "states": sr.best.size()})
+
+
+static func _search_end(sr: Search, r: Dictionary) -> bool:
+	sr.done = true
+	sr.result = r
+	# 다 쓴 탐색 자료는 바로 놓아 준다 (힌트가 결과만 오래 들고 있어도 메모리가 남지 않게)
+	sr.best = {}
+	sr.parent = {}
+	sr.heap = Heap.new()
+	return true
+
+
+## 우선순위 (작을수록 먼저): f = g + h, 같으면 g 가 큰 쪽(목표에 가까움), 같으면 먼저 넣은 쪽
+static func _pri(h: int, g: int, seq: int) -> int:
+	return ((g + h) << 40) | ((1023 - mini(g, 1023)) << 28) | (seq & 0xFFFFFFF)
+
+
+## 벽만 보고 잰 각 칸에서 배수구까지 걸음 수 (적·카트 무시, 수조는 지나갈 수 있다고 봄).
+## 한 행동에 문어는 최대 한 칸 움직이므로 실제 남은 수보다 절대 크지 않다 (A* 휴리스틱).
+static func exit_dist(L: Level) -> PackedInt32Array:
+	if L.exit_dist.size() == L.w * L.h:
+		return L.exit_dist
+	var far := L.w * L.h + 1
+	var dist := PackedInt32Array()
+	dist.resize(L.w * L.h)
+	dist.fill(far)
+	var q: Array[Vector2i] = []
+	for y in L.h:
+		for x in L.w:
+			if tile_at(L, x, y) == "E":
+				dist[y * L.w + x] = 0
+				q.append(Vector2i(x, y))
+	var head := 0
+	while head < q.size():
+		var c: Vector2i = q[head]
+		head += 1
+		var dc := dist[c.y * L.w + c.x]
+		for d in 4:
+			var nx := c.x + DX[d]
+			var ny := c.y + DY[d]
+			if tile_at(L, nx, ny) == "#":
+				continue
+			var i := ny * L.w + nx
+			if dist[i] > dc + 1:
+				dist[i] = dc + 1
+				q.append(Vector2i(nx, ny))
+	L.exit_dist = dist
+	return dist
+
+
+## 이진 힙 (우선순위가 작은 것부터). 우선순위가 모두 달라서 꺼내는 순서가 늘 같다.
+class Heap:
+	extends RefCounted
+	var pri := PackedInt64Array()
+	var val: Array = []
+
+	func is_empty() -> bool:
+		return pri.is_empty()
+
+	func push(p: int, v) -> void:
+		pri.append(p)
+		val.append(v)
+		var i := pri.size() - 1
+		while i > 0:
+			var up := (i - 1) >> 1
+			if pri[up] <= p:
+				break
+			pri[i] = pri[up]
+			val[i] = val[up]
+			i = up
+		pri[i] = p
+		val[i] = v
+
+	func pop():
+		var top = val[0]
+		var last_p := pri[pri.size() - 1]
+		var last_v = val[val.size() - 1]
+		pri.resize(pri.size() - 1)
+		val.resize(val.size() - 1)
+		var n := pri.size()
+		if n == 0:
+			return top
+		var i := 0
+		while true:
+			var c := i * 2 + 1
+			if c >= n:
+				break
+			if c + 1 < n and pri[c + 1] < pri[c]:
+				c += 1
+			if pri[c] >= last_p:
+				break
+			pri[i] = pri[c]
+			val[i] = val[c]
+			i = c
+		pri[i] = last_p
+		val[i] = last_v
+		return top
+
+
+# ======== 9. 풀이 문자열 ========
 
 const ARROWS := ["↑", "→", "↓", "←", "·"]
 
