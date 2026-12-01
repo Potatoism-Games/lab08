@@ -26,6 +26,7 @@ const WATER := "~"
 const DEFAULT_MAX_WATER := 6
 const INK_DRY := 8
 const TANK := "T"  # 보스 방의 유리 수조 (명세 9-B)
+const ICE := "I"  # 어시장 얼음 진열대 (명세 15-2)
 const CAUGHT_BY_BOSS := -2  # State.caught_by: 집게에 잡힘
 const CAUGHT_BY_SHOCK := -3  # State.caught_by: 감전
 
@@ -94,6 +95,10 @@ class Level:
 	var no_shock := false  # 검증용: 감전 없음
 	var no_wait := false  # 검증용: 대기 불가
 	var cart_fixed := false  # 검증용: 카트를 밀 수 없음 (카트를 밀어야 풀리는지)
+	var hose_no_erase := false  # 검증용: 호스가 자국을 지우지 않음 (명세 15-3)
+	var hoses: Array = []  # 어시장 호스 (명세 15-1). {"x", "y", "dir", "period", "phase"} 정수 사전
+	var theme := ""  # 렌더 전용 ("market" 등). 규칙은 읽지 않는다
+	var looks: Array = []  # 적마다 렌더 전용 모습 ("merchant", "cat", "stall", 없으면 "")
 	var exit_dist := PackedInt32Array()  # exit_dist() 가 처음 부를 때 채운다
 	var paths: Array = []  # 적마다 순찰 경로 Array[Vector2i] (조교만, 경비는 빈 배열). 매 턴 사전 조회를 피하려고 미리 바꿔 둔다
 
@@ -125,6 +130,8 @@ class State:
 	var bhp := 0
 	var blast := -1  # 마지막으로 노린 물자국의 t
 	var broken: Array[Vector2i] = []  # 깨진 수조
+	var hose_mod := 0  # 호스 주기들의 최소공배수 (솔버 키용, 호스 없으면 0). 레벨마다 고정
+	var frozen := false  # 얼음 진열대에 들어가 얼어 있음: 다음 행동은 대기만 (명세 15-2)
 
 	func clone():
 		var n := State.new()
@@ -151,6 +158,8 @@ class State:
 		n.bhp = bhp
 		n.blast = blast
 		n.broken = broken.duplicate()
+		n.frozen = frozen
+		n.hose_mod = hose_mod
 		return n
 
 
@@ -186,6 +195,8 @@ static func parse_level(def: Dictionary) -> Level:
 			for q in gd["path"]:
 				pv.append(Vector2i(int(q[0]), int(q[1])))
 		L.paths.append(pv)
+		L.looks.append(String(gd.get("look", "")))
+	L.theme = String(def.get("theme", ""))
 	L.octo = String(def.get("rules", "")) == "octopus"
 	if L.octo:
 		L.max_water = int(def.get("maxWater", DEFAULT_MAX_WATER))
@@ -195,6 +206,10 @@ static func parse_level(def: Dictionary) -> Level:
 		L.no_shock = bool(def.get("noShock", false))
 		L.no_wait = bool(def.get("noWait", false))
 		L.cart_fixed = bool(def.get("cartFixed", false))
+		L.hose_no_erase = bool(def.get("hoseNoErase", false))
+		for hd in def.get("hoses", []):
+			L.hoses.append({"x": int(hd["x"]), "y": int(hd["y"]), "dir": int(hd["dir"]),
+				"period": maxi(2, int(hd["period"])), "phase": int(hd.get("phase", 0))})
 	return L
 
 
@@ -233,6 +248,17 @@ static func create_state(L: Level) -> State:
 	s.statues = L.statues.duplicate()
 	s.art = [{"x": L.start.x, "y": L.start.y, "c": "", "t": -1, "d": 0}]
 	s.tubes = int(L.def.get("tubes", 0))
+	if not L.hoses.is_empty():
+		s.hose_mod = 1
+		for h in L.hoses:
+			var p: int = h["period"]
+			var a := s.hose_mod
+			var b := p
+			while b != 0:
+				var r := a % b
+				a = b
+				b = r
+			s.hose_mod = s.hose_mod / a * p
 	if L.def.has("boss"):
 		var bd: Dictionary = L.def["boss"]
 		s.has_boss = true
@@ -289,7 +315,7 @@ static func tank_intact(L: Level, s: State, x: int, y: int) -> bool:
 ## 물 칸인가: 원래 물 칸 + 깨진 수조 칸 + 깨진 수조 상하좌우의 바닥 (명세 9-B)
 static func is_water(L: Level, s: State, x: int, y: int) -> bool:
 	var t := tile_at(L, x, y)
-	if t == WATER:
+	if t == WATER or t == ICE:
 		return true
 	if s.broken.is_empty():
 		return false
@@ -329,6 +355,32 @@ static func trail_duration(w: int) -> int:
 	if w >= 3:
 		return 2
 	return 0
+
+
+## 호스 h 가 이번 행동(턴 turn)에 물을 뿌리는가 (명세 15-1)
+static func hose_fires(h: Dictionary, turn: int) -> bool:
+	return turn % int(h["period"]) == int(h["phase"])
+
+
+## 호스 h 의 물줄기 칸: 걸린 벽에서 dir 로 나아가 벽·카트·수조 앞까지. 적·문어는 막지 않는다
+static func hose_cells(L: Level, s: State, h: Dictionary) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var d: int = h["dir"]
+	var x: int = int(h["x"]) + DX[d]
+	var y: int = int(h["y"]) + DY[d]
+	while not blocked(L, s, x, y):
+		out.append(Vector2i(x, y))
+		x += DX[d]
+		y += DY[d]
+	return out
+
+
+## (x, y)가 이번 행동(턴 turn)에 물줄기를 맞는 칸인가
+static func hose_wet(L: Level, s: State, x: int, y: int, turn: int) -> bool:
+	for h in L.hoses:
+		if hose_fires(h, turn) and hose_cells(L, s, h).has(Vector2i(x, y)):
+			return true
+	return false
 
 
 static func passable_for_guard(L: Level, s: State, x: int, y: int, gi: int) -> bool:
@@ -567,6 +619,8 @@ static func _boss_pick(s: State) -> void:
 static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 	if s.status != "play":
 		return null
+	if s.frozen and a != WAIT:
+		return null  # 얼어 있으면 대기만 (명세 15-2)
 	# 불가능한 이동은 복제 전에 거른다 (솔버에서 벽 쪽 이동이 많아 복제 비용이 큼)
 	if a < 4:
 		var mx := s.px + DX[a]
@@ -587,9 +641,11 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 				return null
 	elif a >= 5 and s.tubes <= 0:
 		return null
-	elif a == WAIT and L.no_wait:
+	elif a == WAIT and L.no_wait and not s.frozen:
 		return null
 	var n: State = s.clone()
+	if a == WAIT:
+		n.frozen = false
 	if a >= 5 and a <= 8:
 		var d := a - 5
 		if n.tubes <= 0:
@@ -663,6 +719,8 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		n.px = nx
 		n.py = ny
 		var t := tile_at(L, nx, ny)
+		if t == ICE:
+			n.frozen = true
 		if L.octo:
 			# 수분 단계로 물자국 (명세 4-3). 갱신 전 수분 s.water 를 쓴다
 			var dur := trail_duration(s.water)
@@ -686,9 +744,21 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			elif keep_art:
 				n.art = n.art + [{"x": nx, "y": ny, "c": "", "t": n.turn, "d": a}]
 	n.moves += 1
+	var sprayed := false
+	if not L.hoses.is_empty():
+		# 호스 뿌리기 (명세 6절 2-1, 15-1): 밀기가 끝난 카트 위치로 물줄기 칸을 잰다
+		for h in L.hoses:
+			if not hose_fires(h, n.turn):
+				continue
+			var cells := hose_cells(L, n, h)
+			if cells.has(Vector2i(n.px, n.py)):
+				sprayed = true
+			if not L.hose_no_erase:
+				for c in cells:
+					n.paint.erase(c)
 	if L.octo:
-		# 수분 갱신 (명세 4-2)
-		if is_water(L, n, n.px, n.py):
+		# 수분 갱신 (명세 4-2, 15절: 얼음·이번 턴 물줄기도 물)
+		if sprayed or is_water(L, n, n.px, n.py):
 			n.water = L.max_water
 		else:
 			n.water -= 1
@@ -752,7 +822,7 @@ static func step_alive(L: Level, s: State, a: int) -> State:
 				return null
 			if _seen_at(L, s, nx, ny, true) >= 0:
 				return null  # 6절 4단계에서 잡힘
-			if s.water <= 1 and not is_water(L, s, nx, ny):
+			if s.water <= 1 and not is_water(L, s, nx, ny) and not (not L.hoses.is_empty() and hose_wet(L, s, nx, ny, s.turn)):
 				return null  # 6절 6단계에서 마름
 	var n := step(L, s, a, false)
 	if n == null or n.status == "caught" or n.status == "dried":
@@ -771,7 +841,9 @@ const _NO_LAST := -1000000
 ## 문자열을 만들고 정렬하는 것보다 빠르고, Dictionary 키로 내용 비교된다.
 ## 석고상·적 수는 레벨마다 고정이라 칸 구분 없이 이어 붙여도 겹치지 않는다.
 static func state_key(s: State) -> PackedInt32Array:
-	var k := PackedInt32Array([s.px, s.py, _COLOR_ID.get(s.color, 4), s.tubes, s.water])
+	var k := PackedInt32Array([s.px, s.py, _COLOR_ID.get(s.color, 4), s.tubes, s.water, 1 if s.frozen else 0])
+	if s.hose_mod > 0:
+		k.append(s.turn % s.hose_mod)
 	if s.statues.size() > 0:
 		var st := PackedInt32Array()
 		for a in s.statues:
@@ -833,6 +905,10 @@ static func state_key_text(s: State) -> String:
 	var parts := PackedStringArray([str(s.px), str(s.py), s.color if s.color != "" else "-", str(s.tubes)])
 	if s.water != 0:
 		parts.append("w%d" % s.water)
+	if s.frozen:
+		parts.append("frozen")
+	if s.hose_mod > 0:
+		parts.append("h%d" % (s.turn % s.hose_mod))
 	var st := PackedStringArray()
 	for a in s.statues:
 		st.append("%d:%d" % [a.x, a.y])

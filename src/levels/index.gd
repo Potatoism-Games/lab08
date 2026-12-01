@@ -45,6 +45,20 @@ const FILES := [
 	preload("res://src/levels/o7d_shock_show.gd"),
 	preload("res://src/levels/o7e_shock.gd"),
 	preload("res://src/levels/o7b_boss.gd"),
+	# ---- 2부 어시장 (명세 15절). 1부 규칙 그대로 + 호스·얼음. theme "market" ----
+	# M1 활어 골목: 복습 (상인·고양이 = 연구원, 좌판 주인 = 카메라, 상자 = 카트)
+	preload("res://src/levels/m1a_alley.gd"),
+	preload("res://src/levels/m1b_cat.gd"),
+	preload("res://src/levels/m1c_stall.gd"),
+	# M2 얼음 창고: 얼음 → 얼음 + 상인 → 호스 → 호스로 자국 지우기
+	preload("res://src/levels/m2a_ice_show.gd"),
+	preload("res://src/levels/m2b_ice_merchant.gd"),
+	preload("res://src/levels/m2c_hose_show.gd"),
+	preload("res://src/levels/m2d_hose_erase.gd"),
+	# M3 경매장: 바닥 물웅덩이 없음 (물은 호스·얼음뿐)
+	preload("res://src/levels/m3a_auction_gate.gd"),
+	preload("res://src/levels/m3b_auction_back.gd"),
+	preload("res://src/levels/m3c_auction.gd"),
 ]
 
 # 풀이가 길고 왔다 갔다가 많아 초반에 너무 어려운 방. 나중 구역의 도전 방 후보로 남겨 둔다.

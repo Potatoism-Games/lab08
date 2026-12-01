@@ -11,6 +11,12 @@ extends SceneTree
 #     ink_bait    먹물 자국이 안 남으면 못 풂, ink_blind  먹물이 눈을 못 가리면 못 풂
 #     wait        대기를 못 하면 못 풂, wet_timing  늘 촉촉(자국 2턴)이면 못 풂
 #     enemy       적을 빼면 par 가 줄어야 함 (적이 실제로 방해하는지)
+#     hose        호스를 빼면 못 풂, ice  얼음을 바닥으로 하면 못 풂
+#     hose_erase  호스가 자국을 안 지우면 par 가 mingain(기본 1) 수 이상 늘어야 함 (도움 요소)
+#   ice: 얼음 진열대 칸 수, hoses: 호스 수 (어시장, 명세 15절), pools=0-0: 물웅덩이 수 범위 (기본 1-3)
+#   hosenear=1: 호스 물줄기가 연구원 순찰 칸 2칸 안을 지나게 (hose_erase 방 찾기용)
+#   maxwait=N: 풀이의 대기 수가 N 보다 많으면 버린다 (호스 기다리기만 하는 방 거르기)
+#   market=1: theme market, 연구원 look merchant(또는 look=cat), 카메라 look stall 을 붙여 출력
 #   noback=1 이면 풀이에 바로 되돌아가기(→← 등)가 있는 방은 버린다
 # 출력된 방은 사람이 보고 다듬은 뒤 levels_check 로 다시 검증한다.
 # 속도: 싼 검사부터 한다. 출구까지 걸어서 못 가는 방은 솔버 전에 버리고,
@@ -24,6 +30,11 @@ var H := 9
 var PAR_MIN := 12
 var PAR_MAX := 26
 var EXTRA := {}  # 실험용 레벨 수치 (maxWater)
+var POOL_MIN := 1
+var POOL_MAX := 3
+var N_ICE := 0
+var N_HOSES := 0
+var HOSE_NEAR := false
 
 
 func carve() -> Array:
@@ -74,7 +85,7 @@ func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 	var g := carve()
 	var fl := floors(g)
 	shuffle(fl)
-	if fl.size() < 12 + n_guards * 2 + n_carts + n_cams:
+	if fl.size() < 12 + n_guards * 2 + n_carts + n_cams + N_ICE:
 		return {}
 	var s: Vector2i = fl[0]
 	var e: Vector2i = fl[1]
@@ -83,11 +94,15 @@ func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 	g[s.y][s.x] = "S"
 	g[e.y][e.x] = "E"
 	var k := 2
-	var nw := rng.randi_range(1, 3)
+	var nw := rng.randi_range(POOL_MIN, POOL_MAX)
 	for i in nw:
 		var wp: Vector2i = fl[k]
 		k += 1
 		g[wp.y][wp.x] = "~"
+	for i in N_ICE:
+		var ip: Vector2i = fl[k]
+		k += 1
+		g[ip.y][ip.x] = "I"
 	for i in n_carts:
 		var cp: Vector2i = fl[k]
 		k += 1
@@ -126,6 +141,20 @@ func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 	for row in g:
 		m.append("".join(row))
 	var def := {"rules": "octopus", "map": m, "guards": guards}
+	if N_HOSES > 0:
+		var near := {}
+		if HOSE_NEAR:
+			# 연구원 순찰 칸 주변 2칸 안을 지나는 호스만 (자국 지우기 방을 찾기 쉽게)
+			for gd in guards:
+				for q in gd.get("path", []):
+					for dy in range(-2, 3):
+						for dx in range(-2, 3):
+							if absi(dx) + absi(dy) <= 2:
+								near[Vector2i(int(q[0]) + dx, int(q[1]) + dy)] = true
+		var hoses := make_hoses(g, near)
+		if hoses.size() < N_HOSES:
+			return {}
+		def["hoses"] = hoses
 	if n_ink > 0:
 		def["tubes"] = n_ink
 	def.merge(EXTRA, true)
@@ -134,6 +163,41 @@ func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 	if Rules.seen_by(L, Rules.create_state(L)) >= 0:
 		return {}
 	return def
+
+
+## 호스: 바닥(벽이 아닌 칸)을 바라보는 벽 칸에 건다. 물줄기가 2칸 이상인 곳만, 같은 벽에 둘은 안 건다
+func make_hoses(g: Array, near := {}) -> Array:
+	var cand: Array = []
+	for y in H:
+		for x in W:
+			if g[y][x] != "#":
+				continue
+			for d in 4:
+				var run := 0
+				var hits := near.is_empty()
+				var cx := x + Rules.DX[d]
+				var cy := y + Rules.DY[d]
+				while cx >= 0 and cy >= 0 and cx < W and cy < H and g[cy][cx] != "#" and g[cy][cx] != "O":
+					run += 1
+					if near.has(Vector2i(cx, cy)):
+						hits = true
+					cx += Rules.DX[d]
+					cy += Rules.DY[d]
+				if run >= 2 and hits:
+					cand.append([x, y, d])
+	shuffle(cand)
+	var out: Array = []
+	var used := {}
+	for c in cand:
+		if out.size() >= N_HOSES:
+			break
+		var key := Vector2i(c[0], c[1])
+		if used.has(key):
+			continue
+		used[key] = true
+		var period := rng.randi_range(2, 4)
+		out.append({"x": c[0], "y": c[1], "dir": c[2], "period": period, "phase": rng.randi() % period})
+	return out
 
 
 func solve(def: Dictionary, depth := 45, states := 300000) -> Dictionary:
@@ -189,6 +253,13 @@ func _init() -> void:
 	# 실험용 수치: maxw=4 (최대 수분)
 	if args.has("maxw"):
 		EXTRA["maxWater"] = int(args["maxw"])
+	if args.has("pools"):
+		var pr: PackedStringArray = String(args["pools"]).split("-")
+		POOL_MIN = int(pr[0])
+		POOL_MAX = int(pr[pr.size() - 1])
+	N_ICE = int(args.get("ice", "0"))
+	N_HOSES = int(args.get("hoses", "0"))
+	HOSE_NEAR = args.get("hosenear", "0") == "1"
 	var n_guards := int(args["guards"])
 	var n_carts := int(args["carts"])
 	var n_cams := int(args.get("cams", "0"))
@@ -216,7 +287,7 @@ func _init() -> void:
 		# need 변형: 하나라도 풀리면(또는 판정 불가면) 그 메카닉이 필수가 아니다
 		var bad := false
 		for mech in needs:
-			if Check.RELAXED.has(mech):
+			if Check.RELAXED.has(mech) or Check.HELPFUL.has(mech):
 				continue
 			var rv := solve(variant(def, mech))
 			if rv["ok"] or rv.get("overflow", false):
@@ -237,25 +308,38 @@ func _init() -> void:
 		if args.get("noback", "0") == "1" and has_backtrack(r["path"]):
 			stats["par"] += 1
 			continue
+		if args.has("maxwait") and r["path"].count(Rules.WAIT) > int(args["maxwait"]):
+			stats["par"] += 1
+			continue
 		var relaxed_bad := false
 		for mech in needs:
 			if Check.RELAXED.has(mech):
 				var rr := solve(variant(def, mech), par)
 				if rr["ok"] and rr["path"].size() >= par:
 					relaxed_bad = true
+			elif Check.HELPFUL.has(mech):
+				# 도움 요소: 없으면 par 가 mingain 수 이상 늘어야 한다 (par + mingain - 1 수 안에 풀리면 탈락)
+				if solve(variant(def, mech), par + int(args.get("mingain", "1")) - 1)["ok"]:
+					relaxed_bad = true
 		if relaxed_bad:
 			stats["need"] += 1
 			continue
 		# 참고 정보: 다른 메카닉도 필수인지
 		var also: PackedStringArray = []
-		for mech in ["lure", "dry_timing", "statue", "water", "tube"]:
+		for mech in ["lure", "dry_timing", "statue", "water", "tube", "ice", "hose"]:
 			if needs.has(mech) or (mech == "statue" and n_carts == 0) or (mech == "tube" and n_ink == 0):
+				continue
+			if (mech == "ice" and N_ICE == 0) or (mech == "hose" and N_HOSES == 0):
 				continue
 			if not solve(variant(def, mech))["ok"]:
 				also.append(mech)
 		var rg := solve(variant(def, "lure").merged({"guards": []}, true))
 		print("---- par %d  noGuardPar %s  alsoNeeds %s" % [par, str(rg["path"].size()) if rg["ok"] else "x", ",".join(also)])
 		print("  ", Rules.path_to_string(r["path"]))
+		if args.get("market", "0") == "1":
+			def["theme"] = "market"
+			for gd in def["guards"]:
+				gd["look"] = String(args.get("look", "merchant")) if gd["type"] == "aide" else "stall"
 		print("  ", JSON.stringify(def))
 		found += 1
 		if found >= int(args["n"]):

@@ -33,6 +33,7 @@ func play(L, actions: Array):
 func _init() -> void:
 	test_rules()
 	test_octopus()
+	test_market()
 	test_boss()
 	test_hints()
 	test_events()
@@ -204,6 +205,89 @@ func test_octopus() -> void:
 	check(Events.has(Events.diff(L, n, m), "refill"), "문어 이벤트: 수분 회복")
 
 
+# 어시장: 호스와 얼음 (docs/octopus/02-RULES-SPEC.md 15-4)
+func test_market() -> void:
+	var map := ["#########", "#.......#", "#.......#", "#......E#", "#########"]
+	var hose := {"x": 3, "y": 0, "dir": 2, "period": 3, "phase": 1}
+	var base := {"rules": "octopus", "guards": [], "hoses": [hose], "map": map,
+		"theme": "market"}
+	# 1: 물줄기 칸 위에서 대기. turn 1(발사)에만 회복
+	var L = Rules.parse_level(base.merged({"map": ["#########", "#..S....#", "#.......#", "#......E#", "#########"]}, true))
+	var h: Dictionary = L.hoses[0]
+	check(Rules.hose_cells(L, Rules.create_state(L), h) == [Vector2i(3, 1), Vector2i(3, 2), Vector2i(3, 3)], "호스: 물줄기 칸은 벽 앞까지")
+	check(not Rules.hose_fires(h, 0) and Rules.hose_fires(h, 1) and not Rules.hose_fires(h, 2) and Rules.hose_fires(h, 4), "호스: period 3 phase 1 발사 턴")
+	var s = Rules.create_state(L)
+	var ws: Array = []
+	for i in 4:
+		s = Rules.step(L, s, Rules.WAIT, true)
+		ws.append(s.water)
+	check(ws == [5, 6, 5, 4], "호스: turn 1 행동에만 물줄기로 회복 (got %s)" % str(ws))
+	# 2: 물줄기 칸 위 자국은 발사 턴에 지워지고 (이번 행동으로 찍힌 것도), 줄 밖 자국은 남는다
+	L = Rules.parse_level(base.merged({"map": ["#########", "#.......#", "#S......#", "#......E#", "#########"]}, true))
+	s = Rules.create_state(L)
+	s = Rules.step(L, s, 1, true)  # turn 0: (2,2)
+	var n = Rules.step(L, s, 1, true)  # turn 1: (3,2), 발사
+	check(n.status == "play" and not n.paint.has(Vector2i(3, 2)), "호스: 물줄기 칸 자국은 지워짐")
+	check(Rules.is_wet(n, Vector2i(2, 2)), "호스: 줄 밖 자국은 그대로")
+	check(n.water == 6, "호스: 발사 턴에 물줄기 칸 위면 수분 최대")
+	var ev := Events.diff(L, s, n)
+	check(Events.has(ev, "hose_spray") and Events.has(ev, "refill"), "호스 이벤트: hose_spray + refill")
+	check(not Events.has(Events.diff(L, n, Rules.step(L, n, 1, true)), "hose_spray"), "호스 이벤트: 발사 턴이 아니면 없음")
+	var nL = Rules.parse_level(base.merged({"map": L.def["map"], "hoseNoErase": true}, true))
+	var ns = Rules.step(nL, Rules.step(nL, Rules.create_state(nL), 1, true), 1, true)
+	check(Rules.is_wet(ns, Vector2i(3, 2)) and ns.water == 6, "hoseNoErase: 자국은 남고 수분은 찬다")
+	# 3: 같은 턴에 카트를 밀어 물줄기를 막으면 카트 뒤 칸은 물줄기가 아니다
+	L = Rules.parse_level(base.merged({"map": ["#########", "#.......#", "#SO.....#", "#......E#", "#########"]}, true))
+	s = Rules.create_state(L)
+	s.paint[Vector2i(3, 1)] = Rules.Paint.new("~", 0, 9)
+	s.paint[Vector2i(3, 3)] = Rules.Paint.new("~", 0, 9)
+	s = Rules.step(L, s, Rules.WAIT, true)  # turn 0
+	n = Rules.step(L, s, 1, true)  # turn 1: 카트 (2,2) → (3,2), 발사
+	check(Rules.hose_cells(L, n, h) == [Vector2i(3, 1)], "호스: 카트가 물줄기를 막음")
+	check(not n.paint.has(Vector2i(3, 1)) and n.paint.has(Vector2i(3, 3)), "호스: 같은 턴에 민 카트 뒤 자국은 남음")
+	# 4: 수분 1에서 발사 턴에 물줄기 칸으로 → 마르지 않고 최대
+	L = Rules.parse_level(base.merged({"startWater": 1, "map": ["#########", "#.S.....#", "#.......#", "#......E#", "#########"],
+		"hoses": [{"x": 3, "y": 0, "dir": 2, "period": 3, "phase": 0}]}, true))
+	s = Rules.create_state(L)
+	n = Rules.step(L, s, 1, true)
+	check(n.status == "play" and n.water == 6, "호스: 수분 1에서 발사 칸으로 → 회복 (got %s %d)" % [n.status, n.water])
+	check(Rules.step_alive(L, s, 1) != null and Rules.step_alive(L, s, 3) == null, "호스: step_alive 도 물줄기를 물로 본다")
+	# 5: 얼음 진열대
+	L = Rules.parse_level({"rules": "octopus", "guards": [], "tubes": 1, "startWater": 3, "map": ["#######", "#SI..E#", "#######"]})
+	s = Rules.create_state(L)
+	n = Rules.step(L, s, 1, true)
+	check(n.frozen and n.water == 6 and n.paint.is_empty(), "얼음: 들어가면 얼고 수분 최대, 자국 없음")
+	check(Rules.step(L, n, 1, true) == null and Rules.step(L, n, 3, true) == null and Rules.step(L, n, 5 + 1, true) == null, "얼음: 얼어 있으면 이동·먹물 불가")
+	check(Rules.state_key(n) != Rules.state_key(s), "얼음: frozen 은 상태 키에 들어감")
+	var m = Rules.step(L, n, Rules.WAIT, true)
+	check(m != null and not m.frozen and m.water == 6, "얼음: 대기하면 풀림 (얼음 위라 수분 최대)")
+	check(Events.has(Events.diff(L, s, n), "freeze") and Events.has(Events.diff(L, n, m), "thaw"), "얼음 이벤트: freeze, thaw")
+	var m2 = Rules.step(L, m, 1, true)
+	check(m2 != null and not m2.frozen, "얼음: 풀린 뒤 이동 가능, 대기로는 다시 얼지 않음")
+	var fz = Rules.parse_level({"rules": "octopus", "guards": [], "noWait": true, "map": ["#######", "#SI..E#", "#######"]})
+	check(Rules.step(fz, Rules.step(fz, Rules.create_state(fz), 1, true), Rules.WAIT, true) != null, "얼음: noWait 변형에서도 얼었을 때 대기는 가능")
+	# 6: 연구원이 따라오던 자국이 물줄기에 지워지면 길을 잃는다
+	var td := {"rules": "octopus", "map": ["#########", "#......E#", "#########"],
+		"guards": [{"type": "aide", "path": [[1, 1], [1, 1]], "facing": 1}],
+		"hoses": [{"x": 2, "y": 0, "dir": 2, "period": 2, "phase": 0}]}
+	for erase in [true, false]:
+		L = Rules.parse_level(td.merged({"hoseNoErase": not erase}, true))
+		s = Rules.create_state(L)
+		s.px = 6
+		s.py = 1
+		s.guards[0].mode = "track"
+		s.paint[Vector2i(2, 1)] = Rules.Paint.new("~", 0, 3)
+		n = Rules.step(L, s, Rules.WAIT, true)
+		if erase:
+			check(n.guards[0].mode == "lost", "호스: 따라가던 자국이 지워지면 lost (got %s)" % n.guards[0].mode)
+		else:
+			check(n.guards[0].mode == "track" and n.guards[0].x == 2, "hoseNoErase: 자국을 계속 따라감")
+	# 렌더 전용 키는 규칙이 읽지 않는다
+	L = Rules.parse_level({"rules": "octopus", "theme": "market", "map": ["#####", "#S.E#", "#####"],
+		"guards": [{"type": "guard", "x": 2, "y": 1, "facing": 0, "look": "stall"}]})
+	check(L.theme == "market" and L.looks == ["stall"], "어시장: theme·look 은 읽어 둠 (렌더용)")
+
+
 # 보스: 포획 로봇팔 (docs/octopus/02-RULES-SPEC.md 9-B)
 func test_boss() -> void:
 	var base := {"rules": "octopus", "guards": [], "boss": {"x": 1, "y": 1, "hp": 1}, "map": [
@@ -367,10 +451,11 @@ func test_levels() -> void:
 			taught[def["teach"]] = true
 			# 이미 배운 요소를 조금 넓히는 방(자국 세기 = 자국 유인의 연장)은 화살표 없이 스스로 풀게 한다
 			# (2026-12-01 사용자: "흔적 보고 따라가는 건 전 방에서 알려 줬으니 알아서 하게")
-			var self_try: bool = def["teach"] in ["trail_strength"]
+			# 호스로 자국 지우기 = 호스 + 자국 유인을 합친 것이라 마찬가지로 스스로 풀게 한다
+			var self_try: bool = def["teach"] in ["trail_strength", "hose_erase"]
 			check(def.get("tutorial", false) and (def.has("guide") != self_try), "teach 방 '%s' 는 tutorial + guide (스스로 풀기 방은 guide 없음)" % def["title"])
 	for id in ["move", "water", "camera", "researcher", "wait_water", "trail_lure", "trail_strength",
-			"cart_push", "cart_block", "ink_blind", "ink_bait", "claw", "shock"]:
+			"cart_push", "cart_block", "ink_blind", "ink_bait", "claw", "shock", "ice", "hose", "hose_erase"]:
 		check(taught.has(id), "요소 '%s' 를 소개하는 방이 있음" % id)
 	# 검증용 키: 대기 불가, 먹물 자국·눈가림 없음
 	var vd := {"rules": "octopus", "tubes": 1, "map": ["#######", "#S...E#", "#######"],

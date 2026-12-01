@@ -9,9 +9,13 @@ const MAX_DEPTH := 70
 const MAX_STATES := 4000000
 # 방해 요소(적·감전)는 없애도 풀린다. 대신 없애면 par 가 줄어야 의미가 있다
 const RELAXED := ["enemy", "shock"]
+# 도움 요소: 없애도 풀릴 수 있다. 대신 없애면 par 가 **늘거나** 못 풀어야 의미가 있다.
+# hose_erase: 자국은 길어야 4턴이고 연구원은 문어와 같은 속도라, 자국을 안 지워도 어디선가
+# 기다려서 마르게 하면 거의 늘 풀린다 (생성기·템플릿 3만여 개 중 엄격히 필수인 방 0개, 명세 15-3).
+const HELPFUL := ["hose_erase"]
 # 세 세션 공통 teach id (그 방이 처음 소개하는 요소)
 const TEACH_IDS := ["move", "water", "camera", "researcher", "wait_water", "trail_lure", "trail_strength",
-	"cart_push", "cart_block", "ink_blind", "ink_bait", "claw", "shock"]
+	"cart_push", "cart_block", "ink_blind", "ink_bait", "claw", "shock", "ice", "hose", "hose_erase"]
 
 
 func _init() -> void:
@@ -48,12 +52,10 @@ func _init() -> void:
 					break
 				gs = Rules.step(L, gs, a, false)
 			if gs == null or gs.status != "win":
-				line += "
-     FAIL guide 를 따라 해도 못 이김"
+				line += "\n     FAIL guide 를 따라 해도 못 이김"
 				ok = false
 		if def.has("teach") and not TEACH_IDS.has(def["teach"]):
-			line += "
-     FAIL 모르는 teach id '%s'" % def["teach"]
+			line += "\n     FAIL 모르는 teach id '%s'" % def["teach"]
 			ok = false
 		# 메카닉 필수 검사
 		var mechs: Array = def.get("requires", []).duplicate()
@@ -61,15 +63,22 @@ func _init() -> void:
 			mechs.append("push")  # 카트 방은 카트를 실제로 밀어야 풀려야 한다 (가만히 있는 카트만 쓰면 안 됨)
 		for mech in mechs:
 			var vr: Dictionary = Rules.solve(Rules.parse_level(variant(def, mech)), MAX_DEPTH, MAX_STATES)
-			if RELAXED.has(mech):
-				# 방해 요소: 없애면 더 쉬워야(최소 수가 줄거나 원래 방만 못 풀거나) 그 요소가 의미 있다
-				if vr["ok"] and vr["path"].size() >= par:
+			if HELPFUL.has(mech):
+				if vr["ok"] and vr["path"].size() <= par:
 					line += "
      FAIL '%s' 가 없어도 par 그대로 (%d)" % [mech, vr["path"].size()]
 					ok = false
 				else:
 					line += "
-     ok   '%s' 없으면 %s" % [mech, ("%d수" % vr["path"].size()) if vr["ok"] else "판정 불가"]
+     ok   '%s' 없으면 %s" % [mech, ("%d수" % vr["path"].size()) if vr["ok"] else "못 품"]
+				continue
+			if RELAXED.has(mech):
+				# 방해 요소: 없애면 더 쉬워야(최소 수가 줄거나 원래 방만 못 풀거나) 그 요소가 의미 있다
+				if vr["ok"] and vr["path"].size() >= par:
+					line += "\n     FAIL '%s' 가 없어도 par 그대로 (%d)" % [mech, vr["path"].size()]
+					ok = false
+				else:
+					line += "\n     ok   '%s' 없으면 %s" % [mech, ("%d수" % vr["path"].size()) if vr["ok"] else "판정 불가"]
 				continue
 			if vr["ok"]:
 				line += "\n     FAIL '%s' 없이도 풀림: %s" % [mech, Rules.path_to_string(vr["path"])]
@@ -130,6 +139,12 @@ static func variant(def: Dictionary, mech: String) -> Dictionary:
 			v["inkNoBlind"] = true
 		"wait":  # 대기를 못 하면 못 풀어야 함
 			v["noWait"] = true
+		"hose":  # 어시장: 호스를 모두 뺀다 (호스 물이 필수인지)
+			v["hoses"] = []
+		"hose_erase":  # 어시장: 호스가 자국을 안 지우면 못 풀어야 함
+			v["hoseNoErase"] = true
+		"ice":  # 어시장: 얼음 진열대를 바닥으로
+			repl = "I"
 		"enemy":  # 적을 모두 뺀다 (RELAXED)
 			v["guards"] = []
 		"shock":  # 감전 없음 (RELAXED)

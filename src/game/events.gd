@@ -58,6 +58,17 @@ static func diff(L, prev, next) -> Array:
 			ev.append({"type": "unblind", "guard": i, "pos": Vector2i(next.guards[i].x, next.guards[i].y)})
 	if prev.color != next.color:
 		ev.append({"type": "color", "c": next.color})
+	# 어시장 (명세 15절): 호스 물줄기, 얼음
+	if next.moves > prev.moves:
+		for hi in L.hoses.size():
+			var h: Dictionary = L.hoses[hi]
+			if Rules.hose_fires(h, prev.turn):
+				ev.append({"type": "hose_spray", "hose": hi, "from": Vector2i(h["x"], h["y"]), "dir": h["dir"],
+					"cells": Rules.hose_cells(L, next, h)})
+	if next.frozen and not prev.frozen:
+		ev.append({"type": "freeze", "pos": Vector2i(next.px, next.py)})
+	elif prev.frozen and not next.frozen:
+		ev.append({"type": "thaw", "pos": Vector2i(next.px, next.py)})
 	if L.octo and prev.water != next.water:
 		ev.append({"type": "water_change", "from": prev.water, "to": next.water})
 		if next.water > prev.water:
