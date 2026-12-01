@@ -580,10 +580,6 @@ static func _disc(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
 	PX.disc(ci, _q, c, r, col)
 
 
-static func _rect(ci: CanvasItem, r: Rect2, col: Color) -> void:
-	PX.rect(ci, _q, r, col)
-
-
 static func _sparkle(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
 	var pts := PackedVector2Array()
 	for j in 8:

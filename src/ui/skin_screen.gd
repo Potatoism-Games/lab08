@@ -1,40 +1,22 @@
 # 스킨 고르기 화면 (제목 화면 → "스킨"). 격자 카드: 미리보기 · 이름 · 상태 · 버튼.
-# 스킨 목록과 그림은 시각 세션이 만드는 src/game/skins.gd (Skins.LIST, get_skin, draw_preview) 를 쓴다.
-# 그 파일이 아직 없으면 preload 대신 load 로 확인하고, 없으면 자리표시 카드만 보여 준다.
+# 스킨 목록과 그림은 src/game/skins.gd (Skins.LIST, tex, draw_props, draw_preview), 이펙트 색은 board.gd SKIN_FX.
 # 상태: 사용 중 / 보유(사용하기) / 잠김(다이아 N개 · 광고 보기 · 방 클리어 시)
 # 과금은 아직 가짜: 다이아 구매는 "준비 중", 광고는 힌트 광고 stub 과 같은 방식 (hint_wallet.gd)
 extends Control
 
-const SKINS_PATH := "res://src/game/skins.gd"
-const DEFAULT_SKIN := "default"
+const Skins = preload("res://src/game/skins.gd")
 const Icons = preload("res://src/ui/icons.gd")
-const Board = preload("res://src/render/board.gd")  # SKIN_FX (비싼 스킨 이펙트 색) 만 읽는다
-
-# Skins.LIST 가 아직 없을 때 화면 모양만 보이는 자리표시 (실제 목록 아님)
-const PLACEHOLDER := [
-	{"id": "default", "name": "기본 문어", "unlock": "free"},
-	{"id": "_ph_gems", "name": "준비 중", "unlock": "gems", "price": 30},
-	{"id": "_ph_ad", "name": "준비 중", "unlock": "ad"},
-	{"id": "_ph_clear", "name": "준비 중", "unlock": "clear", "room": ""},
-]
+const Board = preload("res://src/render/board.gd")
+const PUDDLE_TEX := preload("res://assets/sprites/octo_px/puddle.png")  # SKIN_FX·idle_anim·웅덩이 무늬 (정적 함수·상수만 읽는다)
 
 var m  # main.gd (글꼴·팔레트·버튼 도우미·저장·지갑을 빌려 쓴다)
 var column: VBoxContainer
 var grid: GridContainer
 var note: Label
-var _octo_tex: Texture2D
-
-
-## skins.gd 스크립트 (없으면 null). 다른 화면(결과 창 마스코트)도 이걸 쓴다
-static func skins_script():
-	if ResourceLoader.exists(SKINS_PATH):
-		return load(SKINS_PATH)
-	return null
 
 
 func setup(main_) -> void:
 	m = main_
-	_octo_tex = load("res://assets/sprites/octo_px/octo_front.png")
 	column = VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
 	add_child(column)
@@ -65,19 +47,12 @@ func layout(pos: Vector2, sz: Vector2) -> void:
 
 
 func entries() -> Array:
-	var sk = skins_script()
-	if sk != null:
-		return sk.LIST
-	return PLACEHOLDER
+	return Skins.LIST
 
 
 ## 고른 스킨 id. 고른 적 없으면 목록 첫 스킨(Skins.LIST[0], 무료 기본)
 static func current(store) -> String:
-	var d := DEFAULT_SKIN
-	var sk = skins_script()
-	if sk != null and not sk.LIST.is_empty():
-		d = String(sk.LIST[0]["id"])
-	return String(store.get_setting("skin", d))
+	return String(store.get_setting("skin", Skins.LIST[0]["id"]))
 
 
 ## 쓸 수 있는 스킨인가: 무료 / 지갑에 있음 / 정해진 방을 깼음
@@ -149,11 +124,21 @@ func _ready() -> void:
 	set_process(true)
 
 
+var _last_beat := -1
+
+
+## 미리보기 애니메이션은 모두 12fps 계단이라 박자가 바뀔 때만, 화면에 보이는 카드만 다시 그린다
+## (예전엔 18장 전부를 매 프레임 그렸다: 무대 띠·스프라이트·웅덩이 무늬 픽셀 검사까지)
 func _process(_dt: float) -> void:
 	if not visible:
 		return
+	var beat := int(Time.get_ticks_msec() / 83)
+	if beat == _last_beat:
+		return
+	_last_beat = beat
+	var view := get_viewport_rect()
 	for pv in _previews:
-		if is_instance_valid(pv):
+		if is_instance_valid(pv) and pv.is_visible_in_tree() and view.intersects(pv.get_global_rect()):
 			pv.queue_redraw()
 
 
@@ -169,11 +154,9 @@ func refresh() -> void:
 	for c in grid.get_children():
 		c.queue_free()
 	_previews.clear()
-	var placeholder := skins_script() == null
-	note.text = "스킨 그림은 곧 들어와요. 지금은 자리만 보여요." if placeholder else "카드를 누르면 크게 돌려 볼 수 있어요"
-	note.visible = true
+	note.text = "카드를 누르면 크게 돌려 볼 수 있어요"
 	for e in entries():
-		grid.add_child(_card(e, placeholder))
+		grid.add_child(_card(e))
 	# 개발용: --skin_detail=id 로 상세 창 바로 열기 (스크린샷)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--skin_detail="):
@@ -183,7 +166,7 @@ func refresh() -> void:
 					open_detail(e)
 
 
-func _card(e: Dictionary, placeholder: bool) -> Control:
+func _card(e: Dictionary) -> Control:
 	var id := String(e.get("id", ""))
 	var sel := current(m.store) == id
 	var owned := is_owned(e)
@@ -201,8 +184,8 @@ func _card(e: Dictionary, placeholder: bool) -> Control:
 	pv.custom_minimum_size = Vector2(0, 150)  # 모자·헬멧 있는 스킨(37 도트)도 줄이지 않고 들어가게
 	pv.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	pv.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	pv.draw.connect(func(): _draw_card_preview(pv, e, owned, sel, placeholder))
-	pv.gui_input.connect(func(ev): _on_preview_input(ev, e, placeholder))
+	pv.draw.connect(func(): _draw_card_preview(pv, e, owned, sel))
+	pv.gui_input.connect(func(ev): _on_preview_input(ev, e))
 	v.add_child(pv)
 	_previews.append(pv)
 	var name_l: Label = m._label(String(e.get("name", id)), 15, m.f_black)
@@ -213,12 +196,12 @@ func _card(e: Dictionary, placeholder: bool) -> Control:
 	st.modulate.a = 0.7
 	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(st)
-	v.add_child(_action(e, sel, owned, placeholder))
+	v.add_child(_action(e, sel, owned))
 	return card
 
 
-func _on_preview_input(ev: InputEvent, e: Dictionary, placeholder: bool) -> void:
-	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and not placeholder:
+func _on_preview_input(ev: InputEvent, e: Dictionary) -> void:
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 		m.sfx.play("tap")
 		open_detail(e)
 
@@ -239,7 +222,7 @@ func _status_text(e: Dictionary, sel: bool, owned: bool) -> String:
 	return "잠김"
 
 
-func _action(e: Dictionary, sel: bool, owned: bool, placeholder: bool) -> Control:
+func _action(e: Dictionary, sel: bool, owned: bool) -> Control:
 	var id := String(e.get("id", ""))
 	var b: Control
 	if sel:
@@ -258,8 +241,6 @@ func _action(e: Dictionary, sel: bool, owned: bool, placeholder: bool) -> Contro
 			_:
 				b = m._ink("잠김", "lock", "paper", func(): pass, 14, 14.0)
 				b.disabled = true
-	if placeholder and id.begins_with("_ph_"):
-		b.disabled = true
 	b.custom_minimum_size = Vector2(0, 40)
 	m._paint_button(b)
 	return b
@@ -267,11 +248,8 @@ func _action(e: Dictionary, sel: bool, owned: bool, placeholder: bool) -> Contro
 
 ## 스킨 한 마리를 정수 도트로 그린다. view = front|side|back, flip = 좌우 뒤집기
 func _draw_skin(ci: CanvasItem, id: String, view: String, flip: bool, foot: Vector2, dot: float) -> void:
-	var sk = skins_script()
-	if sk == null:
-		return
 	var name := "octo/octo_" + view
-	var t: Texture2D = sk.tex(name, id)
+	var t: Texture2D = Skins.tex(name, id)
 	if t == null:
 		return
 	var sz := t.get_size() * dot
@@ -282,7 +260,7 @@ func _draw_skin(ci: CanvasItem, id: String, view: String, flip: bool, foot: Vect
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		ci.draw_texture_rect(t, Rect2(pos, sz), false)
-	sk.draw_props(ci, id, name, sz.y, sz.x, flip, Time.get_ticks_msec(), 1.0, Vector2(pos.x + sz.x / 2.0, pos.y + sz.y))
+	Skins.draw_props(ci, id, name, sz.y, sz.x, flip, Time.get_ticks_msec(), 1.0, Vector2(pos.x + sz.x / 2.0, pos.y + sz.y))
 
 
 ## 등급색 무대: 계단식 띠 배경 + (에픽·전설) 반짝이는 별 + (전설) 지나가는 빛줄기
@@ -328,29 +306,23 @@ func _draw_stage(ci: CanvasItem, r: Rect2, tier_key: String, u: float) -> void:
 	ci.draw_rect(Rect2(Vector2(r.end.x - u, r.position.y), Vector2(u, r.size.y)), col)
 
 
-func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, placeholder: bool) -> void:
+func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool) -> void:
 	var id := String(e.get("id", ""))
 	var u := 3.0  # UI 도트 (pixel_frame.gd U 와 같음)
 	var r := Rect2(Vector2.ZERO, (ci.size / u).floor() * u)
 	var tk := tier_of(e)
 	_draw_stage(ci, r, tk, u)
-	var sk = skins_script()
-	if sk != null and not placeholder:
-		# 통통: 0.4초마다 한 도트 들썩
-		var hop := u if int(Time.get_ticks_msec() / 400) % 2 == 0 else 0.0
-		var foot := Vector2(r.get_center().x, r.end.y - u * 7 - hop)
-		ci.draw_rect(Rect2(Vector2(r.get_center().x - u * 9, r.end.y - u * 7), Vector2(u * 18, u * 2)), Color(0, 0, 0, 0.35))
-		var dot := u  # 모든 스킨 같은 도트 크기 (몸 크기가 같게). 큰 모자는 위로 더 올라갈 뿐
-		var ia: Dictionary = Board.idle_anim(id, Time.get_ticks_msec())  # 판과 같은 맞춤 애니메이션
-		foot += Vector2(ia["off"]) * dot
-		_preview_puddle(ci, id, Vector2(r.get_center().x, r.end.y - u * 2), 2.0)  # 웅덩이는 한 단계 작은 정수 도트
-		if not ia["hide"]:
-			_draw_skin(ci, id, "front", false, foot, dot)
-		_preview_fx(ci, id, foot, dot, u)
-	elif _octo_tex:
-		var th := r.size.y * 0.62
-		var tw := th * _octo_tex.get_width() / _octo_tex.get_height()
-		ci.draw_texture_rect(_octo_tex, Rect2(r.get_center() - Vector2(tw, th) / 2.0, Vector2(tw, th)), false, Color(0.35, 0.4, 0.42))
+	# 통통: 0.4초마다 한 도트 들썩
+	var hop := u if int(Time.get_ticks_msec() / 400) % 2 == 0 else 0.0
+	var foot := Vector2(r.get_center().x, r.end.y - u * 7 - hop)
+	ci.draw_rect(Rect2(Vector2(r.get_center().x - u * 9, r.end.y - u * 7), Vector2(u * 18, u * 2)), Color(0, 0, 0, 0.35))
+	var dot := u  # 모든 스킨 같은 도트 크기 (몸 크기가 같게). 큰 모자는 위로 더 올라갈 뿐
+	var ia: Dictionary = Board.idle_anim(id, Time.get_ticks_msec())  # 판과 같은 맞춤 애니메이션
+	foot += Vector2(ia["off"]) * dot
+	_preview_puddle(ci, id, Vector2(r.get_center().x, r.end.y - u * 2), 2.0)  # 웅덩이는 한 단계 작은 정수 도트
+	if not ia["hide"]:
+		_draw_skin(ci, id, "front", false, foot, dot)
+	_preview_fx(ci, id, foot, dot, u)
 	# 등급 꼬리표 (왼쪽 위)
 	if tk != "basic":
 		var tag: String = TIER[tk]["name"]
@@ -364,12 +336,9 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, plac
 		Icons.draw_bitmap(ci, ["......#", ".....##", "#...##.", "##.##..", ".###...", "..#...."], corner, u, Color("#7be08a"))
 	elif not owned:
 		Icons.draw_bitmap(ci, Icons.BITMAPS["lock"], corner, u, Color("#ffd166"))
-	if placeholder and id.begins_with("_ph_"):
-		Icons.draw_bitmap(ci, ["..###..", ".#...#.", ".....#.", "....#..", "...#...", ".......", "...#..."], r.get_center() - Vector2(0, 10), u, Color("#e8e4da"))
 
 
-## 비싼 스킨의 이펙트 맛보기: 발밑 물방울 두 개(스킨 물 색) + 몸 둘레 반짝 (판 위와 같은 박자)
-var _puddle_cache := {}
+var _puddle_cache := {}  # 스킨 id → [물 색으로 물들인 웅덩이 텍스처, 그 Image]
 
 
 ## 스킨 물 색 웅덩이 (판의 물 칸과 같은 그림·무늬). 문어가 그 위에 서 있게 발밑에 깐다
@@ -377,11 +346,8 @@ func _preview_puddle(ci: CanvasItem, id: String, bottom: Vector2, dot: float) ->
 	var fx: Dictionary = Board.SKIN_FX.get(id, {})
 	if not fx.has("water"):
 		return  # 웅덩이 무늬가 있는 스킨만
-	var base: Texture2D = load("res://assets/sprites/octo_px/puddle.png")
-	if base == null:
-		return
 	if not _puddle_cache.has(id):
-		var tt: Texture2D = Board.tint_texture(base, fx["water"])
+		var tt: Texture2D = Board.tint_texture(PUDDLE_TEX, fx["water"])
 		var im := tt.get_image()
 		if im.is_compressed():
 			im.decompress()
@@ -396,6 +362,7 @@ func _preview_puddle(ci: CanvasItem, id: String, bottom: Vector2, dot: float) ->
 		Board.draw_puddle_fx(ci, _puddle_cache[id][1], pos, Vector2(dot, dot), String(fx["puddle"]), fx["water"], beat, 3)
 
 
+## 비싼 스킨의 이펙트 맛보기: 몸 둘레 반짝 등 (판 위와 같은 박자)
 func _preview_fx(ci: CanvasItem, id: String, foot: Vector2, dot: float, u: float) -> void:
 	var fx: Dictionary = Board.SKIN_FX.get(id, {})
 	if fx.is_empty():
@@ -462,7 +429,7 @@ func open_detail(e: Dictionary) -> void:
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(d)
 	var id := String(e.get("id", ""))
-	v.add_child(_action(e, current(m.store) == id, is_owned(e), false))
+	v.add_child(_action(e, current(m.store) == id, is_owned(e)))
 	var close: Control = m._ink("닫기", "", "ghost", func(): _detail.visible = false, 15)
 	m._paint_button(close)
 	v.add_child(close)
