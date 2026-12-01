@@ -7,6 +7,7 @@ const DEF := {
 	"floor": "B3",
 	"title": "가림막",
 	"tip": "카트 뒤는 안 보여요.",
+	"talk": ["카트 뒤에 숨으면 안 보이려나?"],
 	"teach": "cart_block",
 	"map": [
 		"######",
