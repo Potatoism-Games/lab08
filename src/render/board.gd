@@ -52,6 +52,128 @@ func confetti_colors() -> Array:
 
 var _tint_cache := {}
 
+# ---------- 좋은 스킨의 맞춤 애니메이션 (2026-12-01 "좋은 애들은 맞춤 애니메이션도 조금씩만") ----------
+# 모두 12fps 계단, 도트 단위 이동만 (회전·확대 없음). 가만히 있을 때만 몇 초에 한 번, 아주 짧게.
+#  astronaut · dumbo : 둥실 (한 도트 위로 떴다 내려옴, 2초 주기)
+#  king    : 3.2초마다 뿌듯하게 두 번 깡총 (한 도트)
+#  patched : 3초마다 움찔 (좌우 한 도트)
+#  ninja   : 2.6초마다 한 박자 사라졌다가(연기 세 점) 나타남
+#  golden · glass : 2.4초·3초마다 몸 위로 빛줄기가 비스듬히 지나감 (몸 도트 위에만)
+#  glow    : 몸의 발광점이 박자마다 반씩 번갈아 하얗게
+#  chef    : 움직일 때마다 머리 위로 타코야끼 하나가 퐁 튀었다 떨어짐
+#  party   : 움직일 때마다 고깔 끝에서 꽃가루 네 점
+const IDLE_ANIM := ["astronaut", "dumbo", "king", "patched", "ninja"]
+const GLINT := {"golden": [2400.0, Color("#fff8dc")], "glass": [3000.0, Color("#ffffff")]}
+
+
+## 가만히 있을 때 스킨 움직임: off = 도트 단위 이동, hide = 이 박자엔 몸을 안 그림 (닌자). 상점 미리보기도 쓴다
+static func idle_anim(id: String, ms: float) -> Dictionary:
+	var off := Vector2i.ZERO
+	var hide := false
+	var beat := int(ms / FX_STEP)
+	match id:
+		"astronaut", "dumbo":
+			var ph := int(fmod(ms, 2000.0) / 500.0)  # 0 1 2 3 → 0 -1 -1 0
+			off.y = -1 if ph == 1 or ph == 2 else 0
+		"king":
+			var k := int(fmod(ms, 3200.0) / FX_STEP)
+			if k in [0, 1, 3, 4]:
+				off.y = -1
+		"patched":
+			var k2 := int(fmod(ms, 3000.0) / FX_STEP)
+			off.x = 1 if k2 == 0 else (-1 if k2 == 1 else 0)
+		"ninja":
+			var k3 := int(fmod(ms, 2600.0) / FX_STEP)
+			hide = k3 == 0 or k3 == 1
+	return {"off": off, "hide": hide, "beat": beat}
+
+
+var _mask_cache := {}
+
+
+func _tex_image(t: Texture2D) -> Image:
+	var key := t.get_rid()
+	if _mask_cache.has(key):
+		return _mask_cache[key]
+	var img := t.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	_mask_cache[key] = img
+	return img
+
+
+## 그려진 스프라이트 위 도트 (x, y) 에 칸 하나 (좌우 뒤집힘이면 거울 자리). 지금 변환 안에서 그린다
+func _sprite_cell(t: Texture2D, bot: Vector2, hb: float, flip: bool, x: int, y: int, col: Color) -> void:
+	var ts := t.get_size()
+	var k := hb / ts.y
+	var psz := _px_size(ts, k)
+	var r := _px_snap_rect(ts, k, bot - Vector2(psz.x / 2.0, psz.y))
+	var cell := psz / ts
+	var cx := (int(ts.x) - 1 - x) if flip else x
+	draw_rect(Rect2(r.position + Vector2(cx, y) * cell, cell), col)
+
+
+## 빛줄기(golden·glass) / 발광점 번갈아(glow): 스프라이트의 몸 도트 위에만
+func _skin_glint(t: Texture2D, bot: Vector2, hb: float, flip: bool, ts_ms: float) -> void:
+	if t == null or reduce_motion:
+		return
+	var img := _tex_image(t)
+	var w := img.get_width()
+	var h := img.get_height()
+	if GLINT.has(skin):
+		var period: float = GLINT[skin][0]
+		var col: Color = GLINT[skin][1]
+		var k := int(fmod(ts_ms, period) / FX_STEP)
+		var steps := (w + h) / 3 + 2
+		if k >= steps:
+			return
+		var d0 := k * 3 - 4  # 대각선 x + y 가 [d0, d0+2] 인 도트
+		for y in h:
+			for x in w:
+				var dd := x + (h - 1 - y)
+				if dd < d0 or dd > d0 + 1:
+					continue
+				var c := img.get_pixel(x, y)
+				if c.a > 0.5 and c.v > 0.3:
+					_sprite_cell(t, bot, hb, flip, x, y, col)
+	elif skin == "glow":
+		var beat := int(ts_ms / 330.0)
+		for y in h:
+			for x in w:
+				var c := img.get_pixel(x, y)
+				# 밝은 하늘색 발광점만
+				if c.a > 0.5 and c.b > 0.75 and c.g > 0.7 and c.r < 0.6 and (x + y + beat) % 2 == 0:
+					_sprite_cell(t, bot, hb, flip, x, y, Color("#e8ffff"))
+
+
+var _flourish := {}  # 움직일 때 잠깐 나오는 소품 연출 (chef 타코야끼)
+var _flourish_head := Vector2.ZERO
+
+
+func _skin_flourish(head: Vector2, ts_ms: float) -> void:
+	if _flourish.is_empty() or reduce_motion:
+		return
+	var k := int((ts_ms - float(_flourish["start"])) / FX_STEP)
+	if k < 0:
+		return
+	var arc := [0, 5, 8, 10, 11, 10, 8, 5, 0]  # 도트 높이 (퐁 → 정점 → 떨어짐)
+	if k >= arc.size():
+		_flourish = {}
+		return
+	var q := _q()
+	var p := ((head + Vector2(S * 0.3, S * 0.1)) / q).floor() - Vector2(0, arc[k])
+	var ix := int(p.x)
+	var iy := int(p.y)
+	# 타코야끼: 7×7 도트 공 (외곽 + 갈색 + 마요 지그재그 + 파래 한 점)
+	const BALL := ["..kkk..", ".kbbbk.", "kbmymbk", "kbbmbbk", "kbgbbbk", ".kbbbk.", "..kkk.."]
+	var cols := {"k": OCTO_INK, "b": Color("#b5702e"), "m": Color("#fff6dc"), "y": Color("#e0952c"), "g": Color("#3f7a2a")}
+	for ry in 7:
+		for rx in 7:
+			var ch: String = BALL[ry][rx]
+			if ch != ".":
+				_cell(ix + rx - 3, iy + ry - 3, cols[ch])
+
 
 ## 물자국 그림을 스킨 물 색으로 (밝기는 그대로, 색상·채도만 바꿈)
 func _tinted(name: String) -> Texture2D:
@@ -507,6 +629,13 @@ func play(result: Dictionary) -> void:
 		match e["type"]:
 			"move":
 				_sfx("step")
+				if skin == "chef" and not reduce_motion:
+					_flourish = {"start": t + 60.0}
+				elif skin == "party" and not reduce_motion:
+					var tip := pc - Vector2(0, S * 0.95)
+					_later(90, func():
+						for cc in [Color("#ff5a54"), Color("#ffd166"), Color("#5ad6f2"), Color("#b06cff")]:
+							_burst(tip, cc, 2, 170, S * 0.075, 420))
 				if L.octo and n.water > 0 and not Rules.is_water(L, n, n.px, n.py):
 					# 착지 물방울: 몸에서 튄 물이 사방으로
 					var wc: Color = _fx("water", pal.get("water", pal["blue"]))
@@ -1677,6 +1806,7 @@ func _juice_under(ts: float) -> void:
 ## 액터 위: 충격파 고리, 먹물 임팩트 프레임, 합선 스파크
 func _juice_over(ts: float) -> void:
 	_draw_pips(ts)
+	_skin_flourish(_flourish_head, ts)
 	for r in _rings:
 		var k: float = (ts - r["start"]) / r["dur"]
 		if k < 0.0 or k >= 1.0:
@@ -2303,6 +2433,18 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	var sc_v := Vector2(1.0 / sqrt(sq), sq) * scale_px * st_px
 	# 빨려 들어갈 땐 몸 가운데를 축으로 돈다 (발을 축으로 돌면 거꾸로 선 문어가 배수구 밖에 그려짐)
 	var piv := h * 0.5 if spin_px != 0.0 or scale_px < 1.0 else 0.0
+	# 맞춤 애니메이션: 가만히 있을 때만 (움직이는 중·클리어 중엔 쉼)
+	var ia := {"off": Vector2i.ZERO, "hide": false}
+	if not reduce_motion and hop == 0.0 and _win_t < 0.0 and skin in IDLE_ANIM:
+		ia = idle_anim(skin, ts)
+	foot += Vector2(ia["off"]) * _q()
+	if ia["hide"]:
+		# 닌자: 한 박자 사라짐 → 연기 세 점
+		var q0 := _q()
+		var c0 := ((foot - Vector2(0, h * 0.45)) / q0).floor()
+		for d in [Vector2i(-3, 0), Vector2i(2, -2), Vector2i(0, 3)]:
+			_cell(int(c0.x) + d.x, int(c0.y) + d.y, Color("#c9c0d4"))
+		return
 	_xf(foot - Vector2(0, hop + piv * sc_v.y) + shake, spin_px, sc_v)
 	var bot := Vector2(0, piv)
 	var body_tex := Skins.tex(spec[0], skin)
@@ -2312,6 +2454,8 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	if body_tex != null and base_tex != null and body_tex != base_tex:
 		hb = h * body_tex.get_height() / float(base_tex.get_height())
 	_tex_bottom(body_tex, bot, hb, tint, spec[1])
+	if _win_t < 0.0:
+		_skin_glint(body_tex, bot, hb, spec[1], ts)
 	# 마른 몸: 미리 만든 허연 그림(_dry_sprite)을 마른 만큼 겹친다
 	var dryness := 1.0 - frac
 	if dryness > 0.0:
@@ -2329,6 +2473,7 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		Skins.draw_props(self, skin, spec[0], dsz.y, dsz.x, spec[1], ts, 1.0, bot)
 	_reset_xf()
 	_skin_spark(foot - Vector2(0, hop), h, ts)
+	_flourish_head = foot - Vector2(0, hop + h * 0.95)  # 벽에 가리지 않게 _juice_over 에서 그린다
 	if _p_scale < 1.0 or _win_t >= 0.0:
 		return  # 빨려 들어가는 중엔 물방울 점을 숨긴다
 	# 물방울 점 줄: 발밑 칸 아래 끝

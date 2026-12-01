@@ -1726,6 +1726,9 @@ func _handle_cmdline() -> void:
 	_apply_theme()
 	if args.has("guide"):
 		_guide_override = args["guide"]
+	if args.has("skin"):
+		store.set_setting("skin", args["skin"])  # 개발용: 이 스킨으로 시작 (스크린샷 땐 저장 안 됨). 방을 열기 전에
+		_apply_skin()
 	if args.has("level"):
 		_start(int(args["level"]) - 1)
 		if not args.has("tip"):
@@ -1755,9 +1758,6 @@ func _handle_cmdline() -> void:
 		if kv[0] == "next":
 			idx = cuts.size() - 1
 		cutscene.show_cut(cuts, idx)
-	if args.has("skin"):
-		store.set_setting("skin", args["skin"])  # 개발용: 이 스킨으로 시작 (스크린샷 땐 저장 안 됨)
-		_apply_skin()
 	if args.has("rooms"):
 		_show_rooms()
 	if args.has("skins"):
@@ -1770,4 +1770,9 @@ func _handle_cmdline() -> void:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(args["shot"])
 		print("screenshot: ", args["shot"])
+		# 개발용: --frames=N --every=ms 로 N 장 더 (애니메이션 프레임 띠 만들기). 파일 이름 뒤에 _1, _2 …
+		for fi in int(args.get("frames", "0")):
+			await get_tree().create_timer(float(args.get("every", "83")) / 1000.0).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(String(args["shot"]).get_basename() + "_%d.png" % (fi + 1))
 		get_tree().quit()

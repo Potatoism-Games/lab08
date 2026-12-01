@@ -341,7 +341,10 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, plac
 		var foot := Vector2(r.get_center().x, r.end.y - u * 7 - hop)
 		ci.draw_rect(Rect2(Vector2(r.get_center().x - u * 9, r.end.y - u * 7), Vector2(u * 18, u * 2)), Color(0, 0, 0, 0.35))
 		var dot := u  # 모든 스킨 같은 도트 크기 (몸 크기가 같게). 큰 모자는 위로 더 올라갈 뿐
-		_draw_skin(ci, id, "front", false, foot, dot)
+		var ia: Dictionary = Board.idle_anim(id, Time.get_ticks_msec())  # 판과 같은 맞춤 애니메이션
+		foot += Vector2(ia["off"]) * dot
+		if not ia["hide"]:
+			_draw_skin(ci, id, "front", false, foot, dot)
 		_preview_fx(ci, id, foot, dot, u)
 	elif _octo_tex:
 		var th := r.size.y * 0.62
@@ -462,7 +465,10 @@ func _draw_detail() -> void:
 	var foot := Vector2(r.get_center().x, r.end.y - u * 9 - hop)
 	var dot := u * 2.0  # 모든 스킨 같은 도트 크기
 	ci.draw_rect(Rect2(Vector2(r.get_center().x - dot * 9, r.end.y - u * 9), Vector2(dot * 18, dot * 2)), Color(0, 0, 0, 0.35))
-	_draw_skin(ci, String(e.get("id", "")), view, flip, foot, dot)
+	var ia: Dictionary = Board.idle_anim(String(e.get("id", "")), Time.get_ticks_msec())
+	foot += Vector2(ia["off"]) * dot
+	if not ia["hide"]:
+		_draw_skin(ci, String(e.get("id", "")), view, flip, foot, dot)
 	_preview_fx(ci, String(e.get("id", "")), foot, dot, u)
 
 
