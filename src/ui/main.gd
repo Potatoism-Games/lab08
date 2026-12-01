@@ -24,6 +24,9 @@ const GuideArrows = preload("res://src/ui/guide_arrows.gd")
 const Confetti = preload("res://src/ui/confetti.gd")
 const Hints = preload("res://src/game/hints.gd")
 const HintWallet = preload("res://src/ui/hint_wallet.gd")
+const Story = preload("res://src/game/story.gd")
+const Cutscene = preload("res://src/ui/cutscene.gd")
+const TalkBox = preload("res://src/ui/talk_box.gd")
 
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
@@ -122,6 +125,10 @@ var _pulse_tw: Tween  # "다음 방" 버튼 숨쉬기
 var _mascot: Texture2D
 var _star_t: Array[float] = [0.0, 0.0, 0.0]  # 별마다 찍힌 시각 (쾅 애니메이션)
 var vibrate_on := true
+var cutscene: Cutscene
+var talk_box: TalkBox
+var _no_story := false     # 개발용 실행(--level 등)에서는 인트로·대화창을 띄우지 않는다 (--story/--talk로 보기)
+var _talk_override = null  # 개발용 --talk=줄1|줄2
 
 
 func _ready() -> void:
@@ -135,6 +142,7 @@ func _ready() -> void:
 	_make_fonts()
 	pal = Palette.make_ui(_is_dark())
 	_build()
+	_build_story()
 	_apply_theme()
 	resized.connect(_layout)
 	_layout()
@@ -225,6 +233,7 @@ func _apply_theme() -> void:
 	_style_tip()
 	_update_hud()
 	_refresh_settings()
+	_style_story()
 	queue_redraw()
 
 
@@ -958,6 +967,9 @@ func _fill_menu() -> void:
 		_ink("첫 화면", "", "paper", func():
 			menu.visible = false
 			_show_title(), 16),
+		_ink("처음 이야기 다시 보기", "", "paper", func():
+			menu.visible = false
+			cutscene.play(Story.INTRO), 16),
 	]
 	for b in items:
 		b.custom_minimum_size = Vector2(0, 52)
@@ -1063,6 +1075,12 @@ func _show_rooms() -> void:
 
 
 func _start(i: int) -> void:
+	# 새 게임(첫 방, 인트로를 아직 안 봄)이면 이야기 컷부터
+	if i == 0 and not _no_story and not store.get_setting("intro_seen", false):
+		cutscene.play(Story.INTRO, func():
+			store.set_setting("intro_seen", true)
+			_start(0))
+		return
 	_show_only(game_screen)
 	_load(clampi(i, 0, levels.size() - 1))
 
@@ -1095,6 +1113,7 @@ func _load(i: int) -> void:
 	_show_tip()
 	_update_hud()
 	_room_intro()
+	_maybe_talk(d)
 
 
 ## 방 시작: 판이 살짝 작게 떴다가 탁 자리 잡고, 방 이름이 옆에서 미끄러져 들어온다
@@ -1147,6 +1166,9 @@ func _act(a: int) -> void:
 	if not game_screen.visible or overlay.visible or menu.visible:
 		return
 	if session.cur == null or session.cur.status != "play":
+		return
+	if talk_box.is_open():
+		talk_box.advance()
 		return
 	tip_card.visible = false
 	if aiming and a < 4:
@@ -1439,7 +1461,10 @@ func _show_win() -> void:
 	ov_stars.queue_redraw()
 	var last := session.index >= levels.size() - 1
 	var next_i := 0 if last else session.index + 1
-	_set_ov_buttons("처음 방부터" if last else "다음 방", "next", func(): _load(next_i), "이 방 다시", _restart)
+	if last:
+		_set_ov_buttons("이야기 계속", "next", _play_ending, "이 방 다시", _restart)
+	else:
+		_set_ov_buttons("다음 방", "next", func(): _load(next_i), "이 방 다시", _restart)
 	_open_overlay()
 	# 리플레이: 발자국을 순서대로 다시 찍고 별을 하나씩
 	_replay_gen += 1
@@ -1516,6 +1541,62 @@ func _set_ov_buttons(main_text: String, main_icon: String, main_cb: Callable, al
 	ov_alt.pressed.connect(alt_cb)
 	_paint_button(ov_main)
 	_paint_button(ov_alt)
+
+
+# ---------- 이야기: 컷씬·대화창 (데이터는 src/game/story.gd) ----------
+
+func _build_story() -> void:
+	var stage: Control = board.get_parent()
+	talk_box = TalkBox.new()
+	talk_box.sfx = sfx
+	_full(talk_box)
+	stage.add_child(talk_box)
+	talk_box.finished.connect(_on_talk_done)
+	cutscene = Cutscene.new()
+	cutscene.sfx = sfx
+	_full(cutscene)
+	add_child(cutscene)  # 모든 화면 위
+
+
+func _style_story() -> void:
+	for n in [talk_box, cutscene]:
+		if n:
+			n.pal = pal
+			n.font = f_regular
+			n.font_bold = f_black
+
+
+## 방에 "talk" 대사가 있고 처음 들어온 방이면 대화창부터 (TIP 카드는 대화가 끝난 뒤)
+func _maybe_talk(d: Dictionary) -> void:
+	var lines: Array = d.get("talk", [])
+	if _talk_override != null:
+		lines = _talk_override
+	if lines.is_empty() or (_talk_override == null and (_no_story or _talk_seen(String(d["id"])))):
+		return
+	tip_card.visible = false
+	talk_box.play(lines)
+
+
+func _talk_seen(id: String) -> bool:
+	return id in store.get_setting("talked", [])
+
+
+func _on_talk_done() -> void:
+	var seen: Array = store.get_setting("talked", [])
+	var id := String(session.def.get("id", ""))
+	if id != "" and not seen.has(id):
+		seen.append(id)
+		store.set_setting("talked", seen)
+	if game_screen.visible:
+		_show_tip()
+
+
+## 마지막 방(보스) 클리어 뒤: 엔딩 컷 → 다음 챕터 예고 → 첫 화면
+func _play_ending() -> void:
+	overlay.visible = false
+	var cuts: Array = Story.ENDING.duplicate()
+	cuts.append(Story.NEXT_CHAPTER)
+	cutscene.play(cuts, _show_title)
 
 
 # ---------- 설정 ----------
@@ -1597,7 +1678,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 # ---------- 개발용: 명령줄 ----------
-# godot --path . -- --level=4 --theme=dark --play=solution --guide=→→· --aim --rooms --menu --tip --pad --shot=out.png
+# godot --path . -- --level=4 --theme=dark --play=solution --guide=→→· --aim --story=intro:2 --talk=줄1|연구원: 줄2 --rooms --menu --tip --pad --shot=out.png
 
 func _handle_cmdline() -> void:
 	var args := {}
@@ -1608,6 +1689,9 @@ func _handle_cmdline() -> void:
 		return
 	if args.has("shot"):
 		store.readonly = true
+	_no_story = true
+	if args.has("talk"):
+		_talk_override = Array(args["talk"].split("|"))
 	if args.has("theme"):
 		theme_mode = args["theme"]
 	if args.has("pad"):
@@ -1633,6 +1717,17 @@ func _handle_cmdline() -> void:
 		else:
 			wallet.grant(2, "dev")
 			_use_hint(int(args["hint"]), Hints.plan(session.level, session.cur)["path"])
+	if args.has("story"):
+		# --story=intro | intro:3 | ending | next  (컷 하나를 자막까지 다 보인 상태로)
+		var kv: PackedStringArray = args["story"].split(":")
+		var cuts: Array = Story.INTRO
+		if kv[0] == "ending" or kv[0] == "next":
+			cuts = Story.ENDING.duplicate()
+			cuts.append(Story.NEXT_CHAPTER)
+		var idx := int(kv[1]) - 1 if kv.size() > 1 else 0
+		if kv[0] == "next":
+			idx = cuts.size() - 1
+		cutscene.show_cut(cuts, idx)
 	if args.has("rooms"):
 		_show_rooms()
 	if args.has("menu"):
