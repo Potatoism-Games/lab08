@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o7a-claw",
 	"rules": "octopus",
 	"floor": "B5",
-	"title": "집게 연습",
-	"tip": "집게는 물자국을 내려쳐요. 수조 옆에 끌어다 놓고 수조를 깨요.",
+	"title": "천장의 집게",
+	"tip": "집게는 물자국을 내리쳐요. 수조 옆으로 꾀어서 쾅.",
 	"teach": "claw",
 	"map": [
 		"#######",

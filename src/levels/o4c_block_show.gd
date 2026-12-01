@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o4c-block-show",
 	"rules": "octopus",
 	"floor": "B3",
-	"title": "카트 가림막",
-	"tip": "카트를 밀면 눈을 가려요.",
+	"title": "가림막",
+	"tip": "카트 뒤는 안 보여요.",
 	"teach": "cart_block",
 	"map": [
 		"######",

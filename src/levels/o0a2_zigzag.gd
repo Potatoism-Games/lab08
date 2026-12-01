@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o0a2-zigzag",
 	"rules": "octopus",
 	"floor": "B1",
-	"title": "구불길",
-	"tip": "꺾이는 길도 밀어서 가요.",
+	"title": "꺾인 배관",
+	"tip": "꺾이는 데선 방향만 바꿔서.",
 	"map": [
 		"######",
 		"#S.###",

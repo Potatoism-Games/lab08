@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o1a-cam-show",
 	"rules": "octopus",
 	"floor": "B1",
-	"title": "돌아가는 눈",
-	"tip": "노란 칸은 카메라 눈이에요. 매 턴 돌아요.",
+	"title": "회전 카메라",
+	"tip": "노란 칸이 카메라가 보는 곳. 한 턴에 한 번 돌아요.",
 	"teach": "camera",
 	"map": [
 		"#######",

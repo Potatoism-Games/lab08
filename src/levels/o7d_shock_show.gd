@@ -6,7 +6,7 @@ const DEF := {
 	"rules": "octopus",
 	"floor": "B5",
 	"title": "젖은 바닥",
-	"tip": "집게가 물을 치면 이어진 물이 감전돼요.",
+	"tip": "집게가 물을 치면, 이어진 물이 전부 찌릿.",
 	"teach": "shock",
 	"map": [
 		"#######",

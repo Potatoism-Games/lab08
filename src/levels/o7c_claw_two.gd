@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o7c-claw-two",
 	"rules": "octopus",
 	"floor": "B5",
-	"title": "수조 둘",
-	"tip": "집게를 수조 옆으로 꾀어요.",
+	"title": "수조 두 개",
+	"tip": "집게를 수조 옆에 앉혀 놓고 깨기.",
 	"map": [
 		"#######",
 		"#....~#",

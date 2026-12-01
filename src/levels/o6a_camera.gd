@@ -6,8 +6,8 @@ const DEF := {
 	"id": "o6a-camera",
 	"rules": "octopus",
 	"floor": "B1",
-	"title": "감시 카메라",
-	"tip": "카메라가 등을 돌릴 때 지나가요.",
+	"title": "CCTV 앞",
+	"tip": "등 돌린 틈에 지나가기.",
 	"map": [
 		"######",
 		"#S...#",

@@ -7,7 +7,7 @@ const DEF := {
 	"rules": "octopus",
 	"floor": "B2",
 	"title": "순찰 통로",
-	"tip": "물 위에서 기다리면 안 말라요.",
+	"tip": "웅덩이 위에선 기다려도 안 말라요.",
 	"teach": "wait_water",
 	"map": [
 		"#########",

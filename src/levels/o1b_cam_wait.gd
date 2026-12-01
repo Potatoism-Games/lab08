@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o1b-cam-wait",
 	"rules": "octopus",
 	"floor": "B1",
-	"title": "물가의 카메라",
-	"tip": "한 번 기다렸다 가요.",
+	"title": "물가의 CCTV",
+	"tip": "급할수록 한 번 쉬어 가요.",
 	"map": [
 		"######",
 		"#S...#",

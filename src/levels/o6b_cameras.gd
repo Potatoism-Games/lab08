@@ -6,8 +6,8 @@ const DEF := {
 	"id": "o6b-cameras",
 	"rules": "octopus",
 	"floor": "B1",
-	"title": "카메라 두 대",
-	"tip": "두 카메라가 다른 데를 볼 때 가요.",
+	"title": "겹친 시야",
+	"tip": "둘이 딴 데 볼 때가 기회.",
 	"map": [
 		"#######",
 		"#....~#",

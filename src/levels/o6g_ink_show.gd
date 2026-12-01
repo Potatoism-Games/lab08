@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o6g-ink-show",
 	"rules": "octopus",
 	"floor": "B4",
-	"title": "먹물 한 방",
-	"tip": "먹물을 맞으면 2턴 동안 못 봐요.",
+	"title": "먹물 발사",
+	"tip": "먹물 맞으면 두 턴 동안 앞이 캄캄.",
 	"teach": "ink_blind",
 	"map": [
 		"######",

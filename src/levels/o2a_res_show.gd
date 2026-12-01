@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o2a-res-show",
 	"rules": "octopus",
 	"floor": "B2",
-	"title": "복도 너머",
-	"tip": "연구원은 길을 따라 왔다 갔다 해요.",
+	"title": "야간 복도",
+	"tip": "연구원은 정해진 길만 왔다 갔다 해요.",
 	"teach": "researcher",
 	"map": [
 		"#######",

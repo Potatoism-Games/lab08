@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o4b-push",
 	"rules": "octopus",
 	"floor": "B3",
-	"title": "좁은 통로",
-	"tip": "카트를 밀어 길을 내요.",
+	"title": "비좁은 통로",
+	"tip": "카트를 밀어서 길을 터요.",
 	"map": [
 		"#######",
 		"#S.O.##",
