@@ -18,7 +18,7 @@ var max_water := 0
 var next_trail := 0
 var compact := false  # 문어 버전: 수 칩 하나만 (별 대신 목표 수만)
 var _bump := 0.0      # 수가 바뀌면 1 → 0 으로 줄며 숫자가 통통 튄다
-var _bump_dir := 1.0  # 되돌리기(수가 줄면)는 아래로 살짝 꺼진다
+var _bump_dir := 1.0  # 수가 줄면(처음부터 다시) 아래로 살짝 꺼진다
 
 
 func _ready() -> void:
@@ -98,7 +98,7 @@ func _draw() -> void:
 		_chip(Rect2(0, 0, wc, h))
 		var xx := 16.0
 		xx += _str(t1, xx, cy - 1, 15, Color(ink, 0.65), font_bold) + 10
-		# 숫자 통통: 커졌다가 탄성 있게 돌아온다 (늘면 위로, 되돌리면 아래로)
+		# 숫자 통통: 커졌다가 탄성 있게 돌아온다 (늘면 위로, 줄면 아래로)
 		var k := _bump
 		var sc := 1.0 + 0.45 * k * k * _bump_dir
 		var lift := -6.0 * sin(k * PI) * _bump_dir

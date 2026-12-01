@@ -5,7 +5,6 @@ extends RefCounted
 
 # 문어 버전 픽셀 아이콘: 한 글자 = 한 칸. 크기에 맞춰 정수 배로 키운다
 const BITMAPS := {
-	"undo": ["..#......", ".##......", "#######..", ".##....#.", "..#.....#", "........#", ".......#.", "...####.."],
 	"restart": ["..####.#", ".#....##", "#....###", "#.......", "#......#", "#......#", ".#....#.", "..####.."],
 	"wait": ["##.##.##", "##.##.##"],
 	"ink": ["...#...", "..###..", ".#####.", ".#####.", "###.###", "###.###", ".#####.", "..###.."],
@@ -48,10 +47,6 @@ static func draw(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color,
 	if w <= 0.0:
 		w = maxf(2.0, s * 0.11)
 	match name:
-		"undo":
-			ci.draw_arc(c + Vector2(s * 0.04, s * 0.06), s * 0.3, PI * 1.05, PI * 2.25, 18, col, w, true)
-			var tip := c + Vector2(-s * 0.26, -s * 0.04)
-			ci.draw_colored_polygon(PackedVector2Array([tip + Vector2(-s * 0.14, -s * 0.02), tip + Vector2(s * 0.12, -s * 0.12), tip + Vector2(s * 0.06, s * 0.16)]), col)
 		"restart":
 			ci.draw_arc(c, s * 0.3, -PI * 0.35, PI * 1.35, 22, col, w, true)
 			var t2 := c + Vector2(s * 0.14, -s * 0.27)
@@ -119,10 +114,3 @@ static func draw_star(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
 	draw_bitmap(ci, BITMAPS["star"], c, maxf(2.0, roundf(r * 2.0 / 9.0)), col)
 
 
-static func draw_star_smooth(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
-	var pts := PackedVector2Array()
-	for i in 10:
-		var a := -PI / 2 + i * PI / 5
-		var rr := r if i % 2 == 0 else r * 0.45
-		pts.append(c + Vector2(cos(a), sin(a)) * rr)
-	ci.draw_colored_polygon(pts, col)

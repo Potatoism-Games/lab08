@@ -28,13 +28,15 @@ CLAUDE.md
 docs/
 reference/prototype/          # 원본 프로토타입 (수정하지 않음)
 src/
-  core/rules.gd               # 규칙 전부: parse_level, create_state, step, vision_tiles, state_key, prune_dry, solve
+  core/rules.gd               # 규칙 전부 (미대·문어). 파일 머리의 구역 목록 참고:
+                              #   상수·자료형 / 레벨 읽기 / 판 조회 / 시야 / 연구원 / 보스 / 한 턴(step) / 솔버(A*) / 풀이 문자열
   levels/
-    index.gd                  # 레벨 목록과 순서
-    f5_painting.gd ...        # 방 하나에 파일 하나 (const DEF)
+    index.gd                  # 레벨 목록과 순서 (FILES 본편, HARD_FILES 도전, ART_FILES 미대 회귀용)
+    o0a_first.gd ...          # 방 하나에 파일 하나 (const DEF)
   game/
-    session.gd                # 현재 레벨, 히스토리(undo), 별점 계산
+    session.gd                # 현재 레벨, 히스토리(다시 시작·리플레이·힌트용), 별점 계산
     events.gd                 # diff(prev, next) → 연출 이벤트 목록
+    hints.gd                  # 힌트: 지금 자리에서 최단 풀이 (나눠 풀기 + 결과 기억)
   render/
     board.gd                  # 게임판: 두 스타일 그리기, 보간, 흔들림, 파티클, 팝 글자, 투사체, 스와이프
     pixel_art.gd              # 16×16 스프라이트 → 텍스처 캐시
@@ -45,7 +47,11 @@ src/
     main.gd                   # 첫 화면, 방 선택, HUD, 조작 버튼, 결과 창, 키보드
     save_store.gd             # 저장
   main.tscn
-tools/levels_check.gd         # 레벨 검증 (./run.ps1 check)
+tools/
+  levels_check.gd             # 레벨 검증 (./run.ps1 check). -- json=경로 로 후보 방만 검사
+  gen_octo_rooms.gd           # 문어 방 후보 생성기 (무작위 + 솔버 필터, levels_check 의 변형 검사를 같이 씀)
+  bench.gd                    # 솔버·힌트 속도 측정 (최적화 전후 비교)
+  cut_sprites.py, pixelize_story.py  # 그림 자르기·픽셀화 (개발용 파이썬)
 tests/run_tests.gd            # 단위·회귀 테스트 (./run.ps1 test)
 ```
 
@@ -92,14 +98,16 @@ tests/run_tests.gd            # 단위·회귀 테스트 (./run.ps1 test)
 
 ## 4. 솔버
 
-- BFS, 행동 `0~4` (+ 튜브가 남아 있으면 `5~8`)
-- BFS라서 처음 찾은 해가 곧 최소 수(par)다. 최소를 따로 찾는 단계는 없다
-- 상태 키는 `02-RULES-SPEC.md` 10절. `state_key`는 같은 정보를 `PackedInt32Array`로 만든다 (문자열보다 빠르고, Dictionary 키로 내용 비교됨). `logic.js`의 `stateKey`와 같은 문자열이 필요하면 `state_key_text`
+- **A\*** (2026-12-02, 그전엔 BFS). 휴리스틱은 벽만 보고 잰 배수구까지 걸음 수(`exit_dist`). 한 행동에 문어는 최대 한 칸 움직이므로 휴리스틱이 실제보다 크지 않고 일관적이라, 처음 만나는 승리가 BFS와 같은 최소 수(par)다. 같은 par의 다른 풀이를 고를 수는 있다
+- 행동 `0~4` (+ 먹물이 남아 있으면 `5~8`). 같은 우선순위면 더 깊은 쪽, 그다음 먼저 넣은 쪽 (늘 같은 순서 = 늘 같은 풀이)
+- 한 번에 풀기 `solve` / `solve_from`, 나눠 풀기 `search_begin` + `search_run(sr, 상태 수)`. 힌트는 나눠 풀기로 프레임마다 조금씩 돌린다 (웹은 스레드가 없다)
+- 솔버는 `step_alive`를 쓴다: `step`과 결과가 같지만, 지는 행동(그냥 이동·대기로 시야에 들어감, 말라 버림)은 상태를 복제하기 전에 거른다
+- 상태 키는 `02-RULES-SPEC.md` 11절의 정보를 `PackedInt32Array`로 (Dictionary 키로 내용 비교). 사람이 읽는 문자열이 필요하면 `state_key_text`
 - 솔버는 상태마다 `prune_dry`로 마른 자국을 지운다. 규칙은 마른 자국을 보지 않는데, 예외인 접근 중 조교의 목표 칸만 남긴다. 게임 화면용 상태에는 쓰지 않는다
-- `step`은 벽·못 미는 석고상 쪽 이동을 상태 복제 전에 거르고, `seen_by`는 배열을 만들지 않고 시선을 본다. 순찰 경로는 `parse_level`에서 `Vector2i` 배열로 미리 바꿔 둔다
+- 판 칸은 `parse_level`에서 한 칸씩 편 배열(`cells`)과 막힘 표(`solid`)로 바꿔 둔다. 시야·연구원 걸음·먹물 비행은 `blocked` 하나로 본다
 - 시간 대부분은 '안 풀림' 증명(변형 검사)에 든다. 풀리는 방은 해를 찾는 순간 멈추지만 안 풀리는 방은 상태를 다 돌아야 한다
-- 8개 방 검증 전체 약 1.5초 (판화실이 가장 느림 ~0.7초, 상태 5687개). 2026-11-30 최적화 전에는 약 2.4초·1.2초였고 상태 수와 해답은 같다
-- 회귀 테스트: 6개 방의 par `[22, 11, 5, 22, 13, 16]`, 문서 해답 경로 재생 → `win`
+- 측정 (`tools/bench.gd`, 데스크톱, 2026-12-02): 38개 방 풀기 합계 7.0초 → 2.3초, `./run.ps1 check` 13.8초 → 7.2초, `./run.ps1 test` 9.2초 → 3.3초. 힌트 최악(본편) 2.5초 → 0.4초. par와 변형 검사 결과는 전후가 같다
+- 회귀 테스트: 미대 6개 방의 par `[22, 11, 5, 22, 13, 16]`, 문서 해답 경로 재생 → `win`
 
 ## 5. 빌드와 배포
 

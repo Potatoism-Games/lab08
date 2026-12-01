@@ -15,6 +15,7 @@ const TEACH_IDS := ["move", "water", "camera", "researcher", "wait_water", "trai
 
 
 func _init() -> void:
+	var t_all := Time.get_ticks_msec()
 	var failed := 0
 	var all := Levels.all() + Levels.hard()
 	# 개발용: -- json=경로 로 후보 방(JSON 배열)만 검사한다
@@ -87,6 +88,7 @@ func _init() -> void:
 		print("결과: %d개 중 %d개 실패" % [all.size(), failed])
 	else:
 		print("결과: %d개 모두 통과" % all.size())
+	print("(%.1f초)" % ((Time.get_ticks_msec() - t_all) / 1000.0))
 	quit(1 if failed else 0)
 
 

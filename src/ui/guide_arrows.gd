@@ -29,6 +29,9 @@ func _ready() -> void:
 
 ## 안내를 바꾼다. 같은 행동이 이어지면(→→) 칸이 바뀐 걸 알 수 있게 다시 나타나는 연출을 준다.
 func show_action(a: int, pos: Vector2, cell_size: float, is_aiming: bool, restart := false) -> void:
+	# main 이 매 프레임 부르므로, 바뀐 게 없으면 아무것도 안 한다 (다시 그리기는 _process 가 박자에 맞춰)
+	if not restart and a == action and is_aiming == aiming and pos == at and cell_size == cell and visible == (a >= 0):
+		return
 	if restart or a != action or is_aiming != aiming:
 		_shown_at = _t
 	action = a
@@ -46,9 +49,16 @@ func clear() -> void:
 	set_process(false)
 
 
+var _last_beat := -1
+
+
+## 그림이 실제로 바뀔 때만 다시 그린다: 나타나는 0.45초 동안은 매 프레임, 그 뒤엔 12fps 박자 (통통 튀기·말풍선이 도트 계단)
 func _process(delta: float) -> void:
 	_t += delta
-	queue_redraw()
+	var beat := int(_t * 12.0)
+	if _t - _shown_at < 0.45 or beat != _last_beat:
+		_last_beat = beat
+		queue_redraw()
 
 
 static func _ease(x: float) -> float:

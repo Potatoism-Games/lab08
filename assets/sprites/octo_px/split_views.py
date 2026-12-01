@@ -82,6 +82,26 @@ def add_outline(im, col=(27, 22, 38, 255)):
     return im
 
 
+def trim_dark_rim(im, dark=55):
+    """검은 바탕 + 빛번짐 그림에서 남은 어두운 테두리 얼룩을 깎는다: 바깥 투명에서 시작해 어두운 도트를 따라 지움.
+    눈·복면처럼 몸 안쪽에 둘러싸인 어두운 도트는 바깥과 닿지 않으니 남는다"""
+    w, h = im.size
+    px = im.load()
+    seen = set()
+    stack = [(x, y) for x in range(w) for y in range(h) if px[x, y][3] == 0]
+    while stack:
+        x, y = stack.pop()
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if not (0 <= nx < w and 0 <= ny < h) or (nx, ny) in seen:
+                continue
+            c = px[nx, ny]
+            if c[3] > 0 and max(c[0], c[1], c[2]) < dark:
+                seen.add((nx, ny))
+                px[nx, ny] = (0, 0, 0, 0)
+                stack.append((nx, ny))
+    return im
+
+
 def pad1(im):
     out = Image.new('RGBA', (im.width + 2, im.height + 2))
     out.paste(im, (1, 1))
@@ -119,7 +139,8 @@ def main(src, sid, by_width=False):
         gy2, oy = G.find_grid(G.edge_profile(crop, 1), g * 0.85, g * 1.15)
         out = G.tidy(G.sample(crop, g, ox, g, oy), PZ.NCOL)
         if dark_bg:
-            out = add_outline(pad1(out))
+            out = add_outline(trim_dark_rim(pad1(out)))
+            out = pad1(out.crop(out.getbbox()))
         p = os.path.join(dst, '%s_%s.png' % (sid, view))
         out.save(p)
         print(p, out.size, 'grid %.2f' % g)
