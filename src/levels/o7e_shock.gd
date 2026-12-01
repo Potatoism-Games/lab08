@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o7e-shock",
 	"rules": "octopus",
 	"floor": "B5",
-	"title": "물웅덩이 수조",
-	"tip": "집게가 칠 물에는 서 있지 마요.",
+	"title": "감전 주의",
+	"tip": "집게가 칠 물엔 들어가지 마요.",
 	"map": [
 		"#######",
 		"#....~#",

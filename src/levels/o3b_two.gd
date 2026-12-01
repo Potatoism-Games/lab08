@@ -6,8 +6,8 @@ const DEF := {
 	"id": "o3b-two",
 	"rules": "octopus",
 	"floor": "B2",
-	"title": "두 명의 순찰",
-	"tip": "둘 다 등을 돌릴 때 지나가요.",
+	"title": "2인 1조",
+	"tip": "둘 다 등 돌리는 순간을 노려요.",
 	"map": [
 		"######",
 		"#....#",

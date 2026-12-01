@@ -6,7 +6,7 @@ const DEF := {
 	"rules": "octopus",
 	"floor": "B4",
 	"title": "먹물 미끼",
-	"tip": "먹물 자국도 연구원을 끌어요.",
+	"tip": "먹물 자국도 연구원이 따라와요.",
 	"teach": "ink_bait",
 	"map": [
 		"######",

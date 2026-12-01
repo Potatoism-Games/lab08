@@ -343,7 +343,10 @@ func test_levels() -> void:
 		if def.has("teach"):
 			check(not taught.has(def["teach"]), "teach '%s' 는 한 방에서만 처음 소개" % def["teach"])
 			taught[def["teach"]] = true
-			check(def.has("guide") and def.get("tutorial", false), "teach 방 '%s' 는 tutorial + guide" % def["title"])
+			# 이미 배운 요소를 조금 넓히는 방(자국 세기 = 자국 유인의 연장)은 화살표 없이 스스로 풀게 한다
+			# (2026-12-01 사용자: "흔적 보고 따라가는 건 전 방에서 알려 줬으니 알아서 하게")
+			var self_try: bool = def["teach"] in ["trail_strength"]
+			check(def.get("tutorial", false) and (def.has("guide") != self_try), "teach 방 '%s' 는 tutorial + guide (스스로 풀기 방은 guide 없음)" % def["title"])
 	for id in ["move", "water", "camera", "researcher", "wait_water", "trail_lure", "trail_strength",
 			"cart_push", "cart_block", "ink_blind", "ink_bait", "claw", "shock"]:
 		check(taught.has(id), "요소 '%s' 를 소개하는 방이 있음" % id)

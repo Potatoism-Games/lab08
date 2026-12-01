@@ -6,7 +6,7 @@ const DEF := {
 	"rules": "octopus",
 	"floor": "B1",
 	"title": "마르기 전에",
-	"tip": "움직이면 수분이 줄어요. 물에 들러요.",
+	"tip": "움직일수록 몸이 말라요. 웅덩이에 첨벙!",
 	"teach": "water",
 	"map": [
 		"#########",

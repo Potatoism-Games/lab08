@@ -6,8 +6,8 @@ const DEF := {
 	"id": "o2b-cart-intro",
 	"rules": "octopus",
 	"floor": "B3",
-	"title": "카트 한 대",
-	"tip": "카트 뒤에 숨어 지나가요.",
+	"title": "카트 한 대면 충분",
+	"tip": "카트를 앞세우고 지나가요.",
 	"map": [
 		"######",
 		"#S~..#",

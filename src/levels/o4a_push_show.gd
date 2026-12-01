@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o4a-push-show",
 	"rules": "octopus",
 	"floor": "B3",
-	"title": "카트 밀기",
-	"tip": "카트에 부딪히면 밀려요.",
+	"title": "실험 카트",
+	"tip": "부딪히면 밀려요.",
 	"teach": "cart_push",
 	"map": [
 		"######",

@@ -6,8 +6,8 @@ const DEF := {
 	"id": "o6e-ink-patrol",
 	"rules": "octopus",
 	"floor": "B4",
-	"title": "먹물과 순찰",
-	"tip": "먹물 자국 쪽으로 연구원을 보내요.",
+	"title": "먹물 냄새",
+	"tip": "먹물 튄 쪽으로 연구원이 가요.",
 	"map": [
 		"#######",
 		"##.S..#",

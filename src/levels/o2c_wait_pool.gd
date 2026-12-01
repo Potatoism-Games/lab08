@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o2c-wait-pool",
 	"rules": "octopus",
 	"floor": "B2",
-	"title": "물가에서 기다리기",
-	"tip": "물 위에서 연구원이 지나가길 기다려요.",
+	"title": "숨죽이기",
+	"tip": "웅덩이에 몸 담그고, 지나갈 때까지.",
 	"map": [
 		"######",
 		"#E...#",

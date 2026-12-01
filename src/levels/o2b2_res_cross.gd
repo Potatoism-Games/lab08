@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o2b2-res-cross",
 	"rules": "octopus",
 	"floor": "B2",
-	"title": "엇갈린 길",
-	"tip": "연구원이 등을 돌릴 때 지나가요.",
+	"title": "엇갈리는 발소리",
+	"tip": "연구원이 등 돌리면, 지금!",
 	"map": [
 		"#######",
 		"#...S.#",

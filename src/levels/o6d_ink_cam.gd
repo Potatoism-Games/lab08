@@ -6,8 +6,8 @@ const DEF := {
 	"id": "o6d-ink-cam",
 	"rules": "octopus",
 	"floor": "B4",
-	"title": "카메라에 먹물",
-	"tip": "카메라에도 먹물이 통해요.",
+	"title": "렌즈에 먹물",
+	"tip": "카메라 렌즈에도 먹혀요.",
 	"map": [
 		"######",
 		"#S...#",

@@ -6,8 +6,8 @@ const DEF := {
 	"id": "o3c-lure2",
 	"rules": "octopus",
 	"floor": "B2",
-	"title": "두 번째 미끼",
-	"tip": "물에서 막 나온 자국이 오래 남아요.",
+	"title": "물기 많은 날",
+	"tip": "막 물에서 나온 발자국은 오래 가요.",
 	"teach": "trail_strength",
 	"map": [
 		"#######",
@@ -24,6 +24,5 @@ const DEF := {
 	"requires": ["water", "lure", "wet_timing"],
 	"tutorial": true,
 	"par": 12,
-	"guide": "→↓↓·↓↑←←←↓↓←",
 	"solution": "→↓↓·↓↑←←←↓↓←",
 }

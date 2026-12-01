@@ -7,7 +7,7 @@ const DEF := {
 	"rules": "octopus",
 	"floor": "B2",
 	"title": "관찰실",
-	"tip": "연구원은 젖은 자국을 따라가요.",
+	"tip": "젖은 발자국을 보면 연구원이 따라와요.",
 	"teach": "trail_lure",
 	"map": [
 		"#######",

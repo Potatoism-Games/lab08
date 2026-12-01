@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o6h-ink-two-cams",
 	"rules": "octopus",
 	"floor": "B4",
-	"title": "카메라 둘에 먹물",
-	"tip": "먼저 볼 카메라에 먹물을 쏴요.",
+	"title": "두 대, 한 발",
+	"tip": "먼저 돌아볼 카메라부터.",
 	"map": [
 		"######",
 		"#S...#",

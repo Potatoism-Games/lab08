@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o0b2-fork",
 	"rules": "octopus",
 	"floor": "B1",
-	"title": "두 갈래 길",
-	"tip": "물이 있는 길로 가요.",
+	"title": "갈림길",
+	"tip": "물 있는 쪽으로.",
 	"map": [
 		"#######",
 		"#S...~#",

@@ -41,6 +41,15 @@ var wallet  # HintWallet: 힌트 토큰·광고·다이아 자리 (docs/octopus/
 var hint_panel: Control
 var hint_box: VBoxContainer
 var _hint_until := -1  # 1단계 힌트 표시를 지울 이동 수
+# 힌트 권하기: 오래 멈춰 있거나 같은 방에서 여러 번 실패하면 힌트 버튼을 흔든다
+const HINT_IDLE_SEC := 30.0
+const HINT_FAILS := 2
+const HINT_NUDGE_EVERY := 4.0
+var hint_btn: InkButton
+var _idle_t := 0.0
+var _room_fails := 0
+var _fails_room := -1
+var _nudge_t := 0.0
 var sfx: Node
 var pal: Dictionary
 var theme_mode := "auto"
@@ -334,7 +343,7 @@ func _build() -> void:
 	_build_menu()
 	wallet = HintWallet.new(store)
 	if not store.readonly and wallet.claim_daily():
-		_after(1500, func(): _toast("오늘의 무료 힌트 +1"))
+		_after(1500, func(): _toast("오늘의 공짜 힌트 +1"))
 	_build_hint_panel()
 
 	toast = Label.new()
@@ -470,7 +479,8 @@ func _build_game() -> void:
 	room_sub = _label("", 13, f_bold)
 	room_sub.modulate.a = 0.6
 	names.add_child(room_sub)
-	head.add_child(_round("hint", "", "paper", func(): _show_hint(), 20.0))
+	hint_btn = _round("hint", "", "paper", func(): _show_hint(), 20.0)
+	head.add_child(hint_btn)
 	head.add_child(_round("help", "", "paper", func(): _show_tip(), 20.0))
 	head.add_child(_round("menu", "", "paper", _show_menu, 20.0))
 
@@ -593,7 +603,7 @@ func _build_rooms() -> void:
 	head.add_theme_constant_override("separation", 12)
 	v.add_child(head)
 	head.add_child(_round("left", "", "paper", _show_title, 20.0))
-	var t := _label("구역 안내도", 28, f_black)
+	var t := _label("지하 지도", 28, f_black)
 	head.add_child(t)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -784,6 +794,30 @@ func _draw_ov_stars() -> void:
 
 # ---------- 힌트 ----------
 
+## 오래 멈춰 있거나(30초) 이 방에서 두 번 넘게 실패하면 힌트 버튼을 4초마다 흔든다
+func _hint_nudge(delta: float) -> void:
+	if hint_btn == null or session.cur == null:
+		return
+	var busy: bool = overlay.visible or menu.visible or (hint_panel and hint_panel.visible) or session.cur.status != "play"
+	if not busy:
+		_idle_t += delta
+	var want := not busy and (_idle_t >= HINT_IDLE_SEC or _room_fails >= HINT_FAILS)
+	if not want:
+		_nudge_t = 0.0
+		return
+	_nudge_t -= delta
+	if _nudge_t > 0.0:
+		return
+	_nudge_t = HINT_NUDGE_EVERY
+	hint_btn.pivot_offset = hint_btn.size / 2
+	var tw := create_tween()
+	for r in [0.35, -0.3, 0.22, -0.14, 0.0]:
+		tw.tween_property(hint_btn, "rotation", r, 0.07)
+	var sc := create_tween()
+	sc.tween_property(hint_btn, "scale", Vector2(1.2, 1.2), 0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	sc.tween_property(hint_btn, "scale", Vector2.ONE, 0.25)
+	sfx.play("tap", 2)
+
 func _build_hint_panel() -> void:
 	hint_panel = Control.new()
 	_full(hint_panel)
@@ -810,12 +844,14 @@ func _build_hint_panel() -> void:
 func _show_hint() -> void:
 	if session.cur == null or session.cur.status != "play" or overlay.visible:
 		return
+	_idle_t = 0.0
+	_room_fails = 0
 	for c in hint_box.get_children():
 		c.queue_free()
 	var t := _label("힌트", 24, f_black)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_box.add_child(t)
-	var have := _label("남은 힌트 %d개" % wallet.count(), 14, f_bold)
+	var have := _label("힌트 %d개" % wallet.count(), 14, f_bold)
 	have.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	have.modulate.a = 0.75
 	hint_box.add_child(have)
@@ -823,12 +859,12 @@ func _show_hint() -> void:
 	var buttons: Array = []
 	if not p["ok"]:
 		var back := Hints.undo_to_solvable(session.level, session.hist)
-		var msg := _label("이대로는 빠져나갈 수 없어요.", 15, f_regular)
+		var msg := _label("여기선 못 빠져나가요.", 15, f_regular)
 		msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hint_box.add_child(msg)
 		if back > 0:
-			buttons.append(_ink("%d번 되돌리기 (무료)" % back, "undo", "primary", func():
+			buttons.append(_ink("%d번 되돌리기 · 무료" % back, "undo", "primary", func():
 				hint_panel.visible = false
 				for k in back:
 					_undo(), 16, 18))
@@ -837,15 +873,15 @@ func _show_hint() -> void:
 			_restart(), 15))
 	else:
 		var path: Array = p["path"]
-		var n1 := _ink("어디로 갈까?  · 힌트 1", "hint", "primary", func(): _use_hint(1, path), 16, 18)
+		var n1 := _ink("살짝 힌트  · 1개", "hint", "primary", func(): _use_hint(1, path), 16, 18)
 		n1.disabled = wallet.count() < 1
 		buttons.append(n1)
-		var n2 := _ink("다음 3수 보기  · 힌트 2", "next", "paper", func(): _use_hint(2, path), 15)
+		var n2 := _ink("세 걸음 알려 주기  · 2개", "next", "paper", func(): _use_hint(2, path), 15)
 		n2.disabled = wallet.count() < 2
 		buttons.append(n2)
 		if wallet.count() < 2:
 			var ad: Dictionary = wallet.ad_status()
-			var ad_text: String = "광고 보고 힌트 +1" if ad["ok"] else "광고 · " + String(ad["why"])
+			var ad_text: String = "광고 보고 +1" if ad["ok"] else "광고 · " + String(ad["why"])
 			var ab := _ink(ad_text, "play", "paper", func():
 				wallet.show_rewarded(self, func(ok):
 					if ok:
@@ -853,7 +889,7 @@ func _show_hint() -> void:
 						_show_hint()), 15)
 			ab.disabled = not ad["ok"]
 			buttons.append(ab)
-			var gb := _ink("다이아로 사기 (준비 중)", "", "ghost", func(): pass, 14)
+			var gb := _ink("다이아 (준비 중)", "", "ghost", func(): pass, 14)
 			gb.disabled = true
 			buttons.append(gb)
 	buttons.append(_ink("닫기", "close", "ghost", func(): hint_panel.visible = false, 14))
@@ -973,6 +1009,7 @@ func _process(delta: float) -> void:
 		ov_stars.queue_redraw()
 	if game_screen and game_screen.visible and guide_ov:
 		_update_guide()
+		_hint_nudge(delta)
 		if throw_btn.get_meta("pulse", false):
 			_pulse_t += delta
 			var p := absf(sin(_pulse_t * 4.0))
@@ -1032,6 +1069,10 @@ func _start(i: int) -> void:
 
 func _load(i: int) -> void:
 	_set_aim(false)
+	_idle_t = 0.0
+	if i != _fails_room:  # 다른 방으로 가면 실패 횟수를 새로 센다 (다시 하기는 이어서 셈)
+		_room_fails = 0
+		_fails_room = i
 	if board:
 		board.hint = {}
 	if hint_panel:
@@ -1118,22 +1159,25 @@ func _act(a: int) -> void:
 	if r.is_empty():
 		board.nudge()
 		if a >= 5:
-			_toast("거기로는 먹물을 못 뿜어요")
+			_toast("그쪽은 막혀 있어요")
 		elif a < 4 and session.cur != null:
 			var c = session.cur
 			var tx: int = c.px + Rules.DX[a]
 			var ty: int = c.py + Rules.DY[a]
 			if Rules.tank_intact(session.level, c, tx, ty):
-				_toast("집게가 수조 옆에 있을 때 깨져요")
+				_toast("집게가 옆에 있어야 깨져요")
 			elif Rules.tile_at(session.level, tx, ty) == "E" and c.has_boss and c.bhp > 0:
-				_toast("집게를 멈춰야 열려요")
+				_toast("집게부터 멈춰야 해요")
 		return
 	sfx.set_turn(r, session.level.max_water)
 	board.play(r)
 	_acts.append(a)
+	_idle_t = 0.0
 	_feel_turn(r)
 	var n = r["next"]
 	var g_delay := 320 if not n.last_throw.is_empty() else 0
+	if n.status == "caught" or n.status == "dried":
+		_room_fails += 1
 	if n.status == "caught":
 		_after(650 + g_delay, _show_caught)
 	elif n.status == "dried":
@@ -1222,7 +1266,7 @@ func _set_aim(on: bool) -> void:
 		throw_btn.set_text("방향은?" if aiming else _ink_label())
 	_update_guide()
 	if aiming:
-		_toast("먹물을 뿜을 방향으로 밀거나 옆 칸을 누르세요")
+		_toast("쏠 방향으로 밀어요")
 
 
 func _ink_label() -> String:
@@ -1341,11 +1385,11 @@ func _show_caught() -> void:
 	if s.caught_by == Rules.CAUGHT_BY_BOSS:
 		ov_stamp.text = "잡혔다!"
 		ov_title.text = "집게에 잡혔다"
-		ov_line.text = "빨간 칸이 다음에 내려칠 곳이에요."
+		ov_line.text = "빨간 X 칸이 다음에 내리칠 곳."
 	elif s.caught_by == Rules.CAUGHT_BY_SHOCK:
 		ov_stamp.text = "찌릿!"
 		ov_title.text = "감전됐다"
-		ov_line.text = "노란 물은 다음에 전기가 흐르는 곳이에요."
+		ov_line.text = "노랗게 깜빡이는 물엔 곧 전기가 흘러요."
 	ov_art.visible = false
 	ov_stars.visible = false
 	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)
@@ -1360,8 +1404,8 @@ func _show_dried() -> void:
 	ov_stamp.text = "말라 버렸다"
 	ov_stamp.add_theme_color_override("font_color", pal["red"])
 	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
-	ov_title.text = "수분이 다 떨어졌다"
-	ov_line.text = "물 칸을 떠나면 다섯 번까지만 움직일 수 있어요. 여섯 번째엔 물이나 배수구에 닿아야 해요."
+	ov_title.text = "바싹 말라 버렸다"
+	ov_line.text = "물에서 나오면 다섯 걸음이 한계. 여섯 걸음째엔 물이나 배수구에 닿아야 해요."
 	ov_art.visible = false
 	ov_stars.visible = false
 	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)
@@ -1379,10 +1423,10 @@ func _show_win() -> void:
 	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
 	ov_title.text = session.def["title"]
 	# 최소 수는 숫자로 알려 주지 않는다. 별을 다 못 받았을 때만 더 줄일 수 있다는 것만
-	ov_line.text = "%d번 움직여 탈출 · 실험체 08의 기록" % s.moves
+	ov_line.text = "%d걸음 만에 탈출" % s.moves
 	if st < 3:
 		ov_line.text += "
-더 적게 움직여 탈출하면 별 3개"
+더 짧은 길이 있어요"
 	ov_art.visible = true
 	ov_art.setup(session.level, s.art, "octo", board.pal, _px)
 	ov_stars.visible = true

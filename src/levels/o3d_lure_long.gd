@@ -5,8 +5,8 @@ const DEF := {
 	"id": "o3d-lure-long",
 	"rules": "octopus",
 	"floor": "B2",
-	"title": "진한 자국",
-	"tip": "물에 들렀다가 자국을 남겨요.",
+	"title": "진한 발자국",
+	"tip": "웅덩이 들렀다가 일부러 흘리고 가요.",
 	"map": [
 		"#######",
 		"#.~.~E#",

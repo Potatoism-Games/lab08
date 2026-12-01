@@ -569,7 +569,7 @@ func play(result: Dictionary) -> void:
 				_later(500, func():
 					_sfx("win")
 					_flash = 0.3
-					pop("집게 정지! 배수구 열림", bd - Vector2(0, S * 0.8), pal["yellow"], S * 0.42, 1600))
+					pop("집게 멈춤! 배수구가 열렸다", bd - Vector2(0, S * 0.8), pal["yellow"], S * 0.42, 1600))
 			"caught":
 				var cg: int = e["guard"]
 				_later(150 + g_delay, func():

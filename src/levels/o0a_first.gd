@@ -6,7 +6,7 @@ const DEF := {
 	"rules": "octopus",
 	"floor": "B1",
 	"title": "깨진 수조",
-	"tip": "밀어서 움직여요. 배수구로 가요.",
+	"tip": "쭉 밀면 움직여요. 배수구까지!",
 	"teach": "move",
 	"map": [
 		"######",
