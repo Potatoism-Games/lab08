@@ -53,7 +53,7 @@ const RECOLOR := {
 const PROP_COL := {
 	"k": Color("#1b1626"), "w": Color("#f7f5ef"), "g": Color("#b9c2c8"), "y": Color("#ffd23f"), "o": Color("#e0952c"),
 	"r": Color("#e0453b"), "b": Color("#2b55c8"), "n": Color("#16234a"), "p": Color("#f4a7b9"), "c": Color("#5ad6f2"),
-	"m": Color("#7a4a2a"), "e": Color("#3f8f4a"), "s": Color("#c9c0b4"), "d": Color("#2a7fa0"),
+	"m": Color("#7a4a2a"), "e": Color("#3f8f4a"), "s": Color("#c9c0b4"), "d": Color("#2a7fa0"), "h": Color("#f0c4a4"),
 }
 const CROWN := [
 	"k..k...k..k",
@@ -90,7 +90,8 @@ const CONE := [
 	"kyrryyk",
 	"kkkkkkk",
 ]
-const EAR_L := ["k...", "kk..", "kpk.", "kppk", "kkkk"]
+# 고양이 귀 (왼쪽). 바깥 변이 세로로 선 삼각형, 몸색 테 + 분홍 속. 아래 줄은 머리 윤곽에 겹친다
+const EAR_L := ["k.....", "kk....", "khk...", "khpk..", "khppk.", "khhhhk"]
 const FIN_UP := ["...kk", "..kpk", ".kppk", "kpppk", "kppk.", "kkk.."]
 const FIN_DN := ["kkk..", "kppk.", "kpppk", ".kppk", "..kpk", "...kk"]
 
@@ -457,9 +458,10 @@ static func _bitmap_props(ci: CanvasItem, id: String, view: String, bt: Texture2
 			for i in conf.size():
 				_dots(ci, origin, W, H, [conf[i]], ["r", "c", "y"][i], flip, alpha)
 		"cat":
-			var ex := 6 if view != "side" else 8
-			B.call(EAR_L, ex, -3)
-			B.call(_mirror(EAR_L), ex + 13, -3)
+			# 머리 위 비탈에 붙여서 (떠 보이지 않게): 앞·뒤 x 6~11 / 16~21, 옆은 조금 오른쪽
+			var ex := 6 if view != "side" else 7
+			B.call(EAR_L, ex, -1)
+			B.call(_mirror(EAR_L), ex + 10 if view != "side" else ex + 11, -1)
 			if view == "front":
 				for side in [[2, 5], [22, 25]]:  # 수염 (양 볼)
 					for k in 2:
