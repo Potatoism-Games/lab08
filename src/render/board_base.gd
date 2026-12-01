@@ -1,6 +1,6 @@
 # 게임판 렌더러의 바탕: 상태·배치(칸 크기), 연출 시계, 도트 격자 그리기 도구, 스프라이트 도구.
 # board.gd 는 이 파일부터 차례로 이어받은 사슬의 끝이다 (class_name 대신 경로로 extends):
-#   board_base → board_skin_fx → board_tiles → board_markers → board_actors → board_boss → board_teach → board_fx → board
+#   board_base → board_skin_fx → board_tiles → board_markers → board_market → board_actors → board_boss → board_teach → board_fx → board
 # 아래 파일은 위 파일의 함수만 부를 수 있다 (거꾸로는 안 됨). 공용 도구는 board_base 에 둔다.
 # 렌더러는 상태를 읽기만 한다 (규칙은 src/core 에만). 미대 버전 스타일(sketch·pixel·riso)도 main 에서 쓰므로 남겨 둔다.
 extends Control

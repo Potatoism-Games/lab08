@@ -1,5 +1,5 @@
 # 판 위 인물·물건: 카트, 연구원·카메라, 문어(수분·마름·스킨), 수분 방울, 느낌표 배지.
-extends "res://src/render/board_markers.gd"
+extends "res://src/render/board_market.gd"
 
 
 ## 그려진 스프라이트 위 도트 (x, y) 에 칸 하나 (좌우 뒤집힘이면 거울 자리). 지금 변환 안에서 그린다
@@ -289,7 +289,10 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 					elif ck >= 1.0:
 						_push = {}
 				_xf(foot + Vector2(0, S * 0.02), 0.0, csq)
-				_tex_bottom(_sprite("octo/cart" if octo else "statue"), Vector2.ZERO, S * (0.95 if octo else 1.12), Color.WHITE)
+				if octo and _market():
+					_tex_bottom(_sprite("octo/market/styro"), Vector2.ZERO, S * 0.86, Color.WHITE)  # 스티로폼 생선 상자
+				else:
+					_tex_bottom(_sprite("octo/cart" if octo else "statue"), Vector2.ZERO, S * (0.95 if octo else 1.12), Color.WHITE)
 				_reset_xf()
 			"guard":
 				var g = it["g"]
@@ -304,7 +307,8 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 					var jit := Vector2.ZERO
 					if blind_now and not reduce_motion:
 						jit.x = sin(ts / 55.0) * S * 0.015  # 지지직: 렌즈가 가려져 떨림
-					_tex_c(_sprite(cam), cc + jit, S * 0.78, Color.WHITE, cf == 3)
+					if not _stall_sprite(it["i"], g, cc, jit):
+						_tex_c(_sprite(cam), cc + jit, S * 0.78, Color.WHITE, cf == 3)
 					var lens := cc + jit + Vector2(Rules.DX[cf] * S * 0.05, -S * 0.19)  # 빨간 렌즈 쪽
 					if blind_now:
 						_ink_face(lens, S * 0.17, ts)
@@ -319,8 +323,8 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 						_chevron(cc + Vector2(cos(la1), sin(la1)) * S * 0.46, Rules.cam_look(g), S * 0.09, acol)
 					_badge(it["i"], g, cc + Vector2(S * 0.32, -S * 0.3), ts)
 					continue
-				var spec := _facing_sprite("octo/researcher" if octo else kind, g.facing)
-				var h := S * (1.08 if octo else (1.42 if kind == "aide" else 1.3))
+				var spec := _facing_sprite(_aide_sprite(it["i"]) if octo else kind, g.facing)
+				var h := _aide_height(it["i"]) if octo else S * (1.42 if kind == "aide" else 1.3)
 				_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, shadow)
 				var body_foot := foot - Vector2(0, it["hop"])
 				var head := body_foot - Vector2(0, h * 0.82)
@@ -354,6 +358,8 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 				var sq2: float = it["sq"]
 				if octo and cur.water >= 0:
 					_octo_player(foot, it["hop"], sq2, h2, spec2, ts)
+					if _market():
+						_frozen_fx(foot - Vector2(0, it["hop"]), h2, ts)
 					continue
 				_xf(foot - Vector2(0, it["hop"]), 0.0, Vector2(1.0 / sqrt(sq2), sq2))
 				_tex_bottom(_sprite(spec2[0]), Vector2.ZERO, h2, Color.WHITE, spec2[1])
@@ -379,6 +385,8 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	var tint := Color.WHITE.lerp(dry_tint, pow(1.0 - frac, 0.8))
 	if _p_flash.a > 0.0:
 		tint = tint.lerp(Color(_p_flash, 1.0), _p_flash.a)  # 감전 위험·감전: 노랗게
+	if _is_frozen(cur) and _market():
+		tint = tint.lerp(ICE_TINT, 0.4)  # 꽁꽁: 파랗게
 	sq *= 1.0 - 0.08 * (1.0 - frac)  # 마르면 살짝 쪼그라든다
 	var shake := Vector2.ZERO
 	if low and w > 0 and not reduce_motion:

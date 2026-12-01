@@ -6,10 +6,14 @@
 extends RefCounted
 
 const Rules = preload("res://src/core/rules.gd")
+const MarketTiles = preload("res://src/render/market_tiles.gd")
 const GRID := 32.0
 
 
 static func draw_static(ci: CanvasItem, L, S: float, pal: Dictionary) -> void:
+	if MarketTiles.is_market(L):
+		MarketTiles.draw_static(ci, L, S, pal)  # 어시장 챕터
+		return
 	var m := 8.0
 	ci.draw_rect(Rect2(Vector2(-m, -m), Vector2(L.w * S + m * 2, L.h * S + m * 2)), pal["wall_dark"])
 	for y in L.h:

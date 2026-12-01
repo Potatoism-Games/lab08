@@ -40,6 +40,7 @@ func play(result: Dictionary) -> void:
 	_anim = {"start": t, "dur": 1.0 if reduce_motion else 150.0, "g_delay": g_delay, "prev": prev,
 		"moved": prev.px != n.px or prev.py != n.py}
 	var pc := _center(Vector2i(n.px, n.py))
+	_market_play(prev, n, events, t)
 	for e in events:
 		match e["type"]:
 			"wait":

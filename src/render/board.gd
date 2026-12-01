@@ -114,6 +114,7 @@ func _draw_board() -> void:
 	var pixel := style == "pixel"
 	var riso := style == "riso"
 	var octo := style == "octo"  # 문어 버전 픽셀 (스프라이트 + 절차 타일)
+	var market := _market()  # 어시장 챕터 (board_market.gd)
 	_static_layer.visible = octo
 	if octo:
 		_static_layer.sync(L, S, pal)
@@ -151,7 +152,7 @@ func _draw_board() -> void:
 				_riso_tile(x, y, t, p0, ts)
 				continue
 			if octo:
-				if t != "#":
+				if t != "#" and not (market and _market_tile(x, y, t, p0, ts)):
 					_octo_tile_dynamic(x, y, t, p0, ts)
 				continue
 			if pixel:
@@ -285,6 +286,8 @@ func _draw_board() -> void:
 			draw_dashed_line(r.end, r.position + Vector2(0, r.size.y), red, 2.0, 4.0)
 			draw_dashed_line(r.position + Vector2(0, r.size.y), r.position, red, 2.0, 4.0)
 
+	if market:
+		_hose_under(ts)
 	if octo:
 		_octo_intent(v_alpha, ts)
 	if riso or octo:
@@ -292,6 +295,9 @@ func _draw_board() -> void:
 			_boss_player_fx(ts)
 		_juice_under(ts)
 		_riso_actors(prev, e, prev_g, e_g, g_raw, raw, ts)
+	if market:
+		_spray_draw(ts)
+		_hose_over(ts)
 	if octo:
 		_octo_cart_hints(prev, v_alpha, ts)
 		_octo_eyes(v_alpha, ts)
