@@ -159,6 +159,7 @@ func _process(delta: float) -> void:
 	if game_screen and game_screen.visible and guide_ov:
 		_update_guide()
 		_hint_nudge(delta)
+		_hint_tick()
 		if throw_btn.get_meta("pulse", false):
 			_pulse_t += delta
 			var p := absf(sin(_pulse_t * 4.0))

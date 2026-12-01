@@ -5,6 +5,42 @@
 extends "res://src/ui/main/main_result.gd"
 
 
+# 힌트 풀이는 프레임마다 조금씩 (Hints.start / run_for). 웹 빌드엔 스레드가 없어 한 번에 풀면 화면이 멈춘다.
+const HINT_FRAME_USEC := 4000      # 힌트 창이 기다리는 동안 한 프레임에 쓰는 시간
+const HINT_PREFETCH_USEC := 1500   # 버튼을 흔들 때 미리 풀어 두는 시간 (게임이 끊기지 않을 만큼만)
+var _hint_job := {}                # 지금 풀고 있는 힌트 (Hints.start 결과). 비었으면 없음
+var _hint_waiting := false         # 힌트 창이 이 결과를 기다리는 중 ("생각 중" 표시)
+var _hint_think: Label
+
+
+## 지금 상태의 힌트 풀이를 시작한다 (이미 같은 상태를 풀고 있으면 그대로)
+func _hint_begin() -> Dictionary:
+	if _hint_job.is_empty() or _hint_job["s"] != session.cur:
+		_hint_job = Hints.start(session.level, session.cur)
+	return _hint_job
+
+
+## 매 프레임 (게임 화면): 힌트 창이 기다리면 4ms, 버튼을 흔드는 중이면 미리 1.5ms 만큼 푼다
+func _hint_tick() -> void:
+	if _hint_job.is_empty():
+		return
+	if _hint_job["s"] != session.cur:
+		_hint_job = {}  # 그새 움직였거나 방이 바뀜: 버린다
+		_hint_waiting = false
+		return
+	var usec := HINT_FRAME_USEC if _hint_waiting else HINT_PREFETCH_USEC
+	if not Hints.run_for(_hint_job, usec):
+		if _hint_waiting and _hint_think:
+			_hint_think.text = "생각 중" + ".".repeat(1 + int(Time.get_ticks_msec() / 300) % 3)
+		return
+	var done := _hint_job
+	_hint_job = {}
+	if _hint_waiting:
+		_hint_waiting = false
+		if hint_panel.visible:
+			_fill_hint(done["result"])
+
+
 ## 오래 멈춰 있거나(30초) 이 방에서 두 번 넘게 실패하면 힌트 버튼을 4초마다 흔든다
 func _hint_nudge(delta: float) -> void:
 	if hint_btn == null or session.cur == null:
@@ -20,6 +56,7 @@ func _hint_nudge(delta: float) -> void:
 	if _nudge_t > 0.0:
 		return
 	_nudge_t = HINT_NUDGE_EVERY
+	_hint_begin()  # 누를 것 같으니 미리 풀어 둔다 (결과는 Hints 가 기억)
 	hint_btn.pivot_offset = hint_btn.size / 2
 	var tw := create_tween()
 	for r in [0.35, -0.3, 0.22, -0.14, 0.0]:
@@ -40,6 +77,9 @@ func _build_hint_panel() -> void:
 		if ev is InputEventMouseButton and ev.pressed:
 			hint_panel.visible = false)
 	hint_panel.add_child(dim)
+	hint_panel.visibility_changed.connect(func():
+		if not hint_panel.visible:
+			_hint_waiting = false)
 	var center := CenterContainer.new()
 	_full(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -67,7 +107,24 @@ func _show_hint() -> void:
 	have.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	have.modulate.a = 0.75
 	hint_box.add_child(have)
-	var p := Hints.plan(session.level, session.cur)
+	var job := _hint_begin()
+	if job["done"]:
+		_hint_job = {}
+		_fill_hint(job["result"])
+		return
+	# 한 프레임에 안 끝나면 "생각 중" 을 띄우고 _hint_tick 이 이어서 푼다
+	_hint_think = _label("생각 중.", 15, f_regular)
+	_hint_think.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_box.add_child(_hint_think)
+	_hint_waiting = true
+	hint_panel.visible = true
+
+
+## 힌트 창 아래쪽: 풀이 결과에 따라 버튼을 채운다 (p = Hints 결과 {"ok", "path"})
+func _fill_hint(p: Dictionary) -> void:
+	if _hint_think and is_instance_valid(_hint_think):
+		_hint_think.queue_free()
+	_hint_think = null
 	var buttons: Array = []
 	if not p["ok"]:
 		var msg := _label("여기선 못 빠져나가요.", 15, f_regular)
