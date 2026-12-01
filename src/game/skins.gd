@@ -66,7 +66,7 @@ static func tex(name: String, id: String) -> Texture2D:
 	if name.begins_with("octo/") and ResourceLoader.exists("res://assets/sprites/octo_px/%s.png" % name.trim_prefix("octo/")):
 		path = "res://assets/sprites/octo_px/%s.png" % name.trim_prefix("octo/")
 	var base: Texture2D = load(path)
-	if base == null or (not RECOLOR.has(id) and id != "blue_ring" and id != "takoyaki"):
+	if base == null or (not RECOLOR.has(id) and not id in ["blue_ring", "takoyaki", "lab"]):
 		_cache[key] = base
 		return base
 	var img := base.get_image()
@@ -81,6 +81,9 @@ static func tex(name: String, id: String) -> Texture2D:
 			_stamp_rings(img, body)
 		"takoyaki":
 			_stamp_takoyaki(img, body, _view(name))
+		"lab":
+			if img.get_width() < 64:
+				_stamp_lab(img, body, _view(name))
 	var out := ImageTexture.create_from_image(img)
 	_cache[key] = out
 	return out
@@ -196,6 +199,67 @@ static func _stamp_takoyaki(img: Image, body: PackedByteArray, view: String) -> 
 					img.set_pixel(x + 1, y, nori)
 
 
+## 연구원 08: 도트 위에 직접 그린 흰 가운(앞은 V자 옷깃, 주머니 펜, 노란 이름표) + 동그란 안경.
+## 예전 코드 소품(흰 띠 + 선 안경)은 이빨 난 입처럼 보여서 바꿈 (2026-12-01). 작은 도트 스프라이트(octo_px) 기준 좌표
+static func _stamp_lab(img: Image, body: PackedByteArray, view: String) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var coat := Color8(244, 241, 232)
+	var shade := Color8(196, 203, 210)
+	var frame := Color8(40, 48, 70)
+	var lens := Color8(170, 225, 240)
+	var isb := func(x: int, y: int) -> bool:
+		return x >= 0 and y >= 0 and x < w and y < h and body[y * w + x] == 1
+	var top: int = {"front": 13, "side": 15, "back": 13}[view]
+	var bot := top + 5
+	var cx: float = 15.5 if view == "side" else 13.5
+	for y in range(top, mini(bot + 1, h)):
+		for x in w:
+			if not isb.call(x, y):
+				continue
+			if view == "front":
+				var half := 3 - (y - top)  # V자 옷깃 (가운 사이로 몸이 보임)
+				if half >= 0 and absf(x - cx) <= half + 0.5:
+					continue
+			var dark := img.get_pixel(x, y).r < 0.78
+			var edge: bool = y == bot or not isb.call(x - 1, y) or not isb.call(x + 1, y) or not isb.call(x, y + 1)
+			img.set_pixel(x, y, shade if (dark or edge) else coat)
+	var ring := [Vector2i(-2, -1), Vector2i(-2, 0), Vector2i(-2, 1), Vector2i(2, -1), Vector2i(2, 0), Vector2i(2, 1),
+		Vector2i(-1, -2), Vector2i(0, -2), Vector2i(1, -2), Vector2i(-1, 2), Vector2i(0, 2), Vector2i(1, 2)]
+	var put := func(x: int, y: int, c: Color) -> void:
+		if x >= 0 and y >= 0 and x < w and y < h:
+			img.set_pixel(x, y, c)
+	match view:
+		"front":
+			for y in range(top, top + 4):  # 옷깃 선
+				var half := 3 - (y - top)
+				for x in [int(cx - half - 1), int(cx + half + 1)]:
+					if isb.call(x, y):
+						put.call(x, y, shade)
+			put.call(19, top + 2, Color("#2fa8c9"))  # 주머니 펜
+			put.call(19, top + 3, Color("#2fa8c9"))
+			put.call(8, top + 3, Color("#ffd23f"))   # 이름표
+			for ex in [9, 19]:
+				for d in ring:
+					put.call(ex + d.x, 10 + d.y, frame)
+				put.call(ex - 1, 9, lens)  # 렌즈 반짝
+			for x in range(12, 17):
+				put.call(x, 9, frame)
+		"side":
+			for d in ring:
+				put.call(21 + d.x, 11 + d.y, frame)
+			put.call(20, 10, lens)
+			for x in range(15, 19):  # 안경다리
+				put.call(x, 10, frame)
+		"back":
+			for x in w:  # 안경 끈
+				if isb.call(x, 10):
+					put.call(x, 10, frame)
+			for y in range(top, bot):  # 가운 등솔기
+				if isb.call(13, y):
+					put.call(13, y, shade)
+
+
 # ---------- 소품 (코드로 그림) ----------
 
 ## 판 위 문어 소품. 발(아래 가운데)이 (0,0)인 지역 좌표에서 그린다 (board 가 _xf 로 늘이기·회전을 이미 걸었음).
@@ -223,8 +287,6 @@ static func draw_props(ci: CanvasItem, id: String, name: String, h: float, w: fl
 				var pts := PackedVector2Array([base + Vector2(-s * 0.05, 0), base + Vector2(sway, -s * 0.09), base + Vector2(s * 0.05, -s * 0.01)])
 				_fill(ci, pts, Color("#e7b7a0", alpha))
 				_poly(ci, PackedVector2Array([pts[0], pts[1], pts[2]]), Color("#8a4a30", alpha), maxf(1.0, s * 0.015))
-		"lab":
-			_lab(ci, view, P, s, alpha)
 		"astronaut":
 			_helmet(ci, view, P, s, ts, alpha)
 		"pirate":
@@ -236,39 +298,6 @@ static func draw_props(ci: CanvasItem, id: String, name: String, h: float, w: fl
 				var k := 0.5 + 0.5 * sin(ts / 180.0 + i * 2.1)
 				if k > 0.35:
 					_sparkle(ci, P.call(spots[i].x, spots[i].y), s * 0.09 * k, Color(1, 1, 0.85, alpha))
-
-
-static func _lab(ci: CanvasItem, view: String, P: Callable, s: float, alpha: float) -> void:
-	var white := Color("#f7f5ef", alpha)
-	var line := Color(INK, alpha)
-	var lw := maxf(1.2, s * 0.025)
-	# 흰 가운 깃: 머리와 다리 사이에 V자 옷깃 두 장 + 이름표
-	# 가운 몸판: 머리 아래를 두르는 흰 띠
-	var band := PackedVector2Array([P.call(0.22, 0.56), P.call(0.78, 0.56), P.call(0.82, 0.7), P.call(0.18, 0.7)])
-	_fill(ci, band, white)
-	var bring := band.duplicate()
-	bring.append(band[0])
-	_poly(ci, bring, line, lw)
-	if view != "back":
-		for sgn in ([-1.0, 1.0] if view == "front" else [1.0]):
-			var a: Vector2 = P.call(0.5 + sgn * 0.02, 0.7)
-			var b: Vector2 = P.call(0.5 + sgn * 0.2, 0.55)
-			var c: Vector2 = P.call(0.5 + sgn * 0.12, 0.7)
-			_fill(ci, PackedVector2Array([a, b, c]), white)
-			_poly(ci, PackedVector2Array([a, b, c, a]), line, lw)
-		if view == "front":
-			_rect(ci, Rect2(P.call(0.6, 0.64), Vector2(s * 0.08, s * 0.05)), Color("#2fa8c9", alpha))
-	else:
-		_line(ci, P.call(0.28, 0.6), P.call(0.72, 0.6), white, maxf(2.0, s * 0.06))
-	# 동그란 안경
-	var eyes: Array = EYES[view]
-	for e in eyes:
-		_arc(ci, P.call(e.x, e.y), s * 0.085, 0, TAU, 18, line, maxf(1.5, s * 0.03))
-		_arc(ci, P.call(e.x, e.y), s * 0.085, PI * 1.1, PI * 1.4, 6, Color(1, 1, 1, 0.8 * alpha), maxf(1.0, s * 0.02))
-	if eyes.size() == 2:
-		_line(ci, P.call(eyes[0].x + 0.06, eyes[0].y - 0.01), P.call(eyes[1].x - 0.06, eyes[1].y - 0.01), line, maxf(1.5, s * 0.025))
-	elif eyes.size() == 1:
-		_line(ci, P.call(eyes[0].x - 0.06, eyes[0].y - 0.01), P.call(0.42, 0.38), line, maxf(1.5, s * 0.025))
 
 
 static func _helmet(ci: CanvasItem, view: String, P: Callable, s: float, ts: float, alpha: float) -> void:

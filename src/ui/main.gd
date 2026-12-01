@@ -417,6 +417,9 @@ func _build_title() -> void:
 	title_logo.add_theme_constant_override("shadow_offset_x", 5)
 	title_logo.add_theme_constant_override("shadow_outline_size", 0)
 	v.add_child(title_logo)
+	# 제목을 7번 연달아 톡 = 개발자 모드 켜기/끄기 (스킨 전부 열림)
+	title_logo.mouse_filter = Control.MOUSE_FILTER_STOP
+	title_logo.gui_input.connect(_on_title_tap)
 
 	var bottom := VBoxContainer.new()
 	bottom.name = "TitleBottom"
@@ -1321,6 +1324,29 @@ func _set_aim(on: bool) -> void:
 func _ink_label() -> String:
 	var n: int = session.cur.tubes if session.cur else 0
 	return "먹물 %d" % n
+
+
+## 개발자 모드: 스킨을 전부 써 볼 수 있다. 에디터·로컬 실행(디버그 빌드)은 항상 켜짐,
+## 내보낸 웹·APK 에서는 제목을 7번 톡 해서 켠다 (저장 파일 settings/dev_all)
+func dev_all() -> bool:
+	return OS.is_debug_build() or bool(store.get_setting("dev_all", false))
+
+
+var _title_taps := 0
+var _title_tap_t := 0
+
+
+func _on_title_tap(ev: InputEvent) -> void:
+	if not (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT):
+		return
+	var now := Time.get_ticks_msec()
+	_title_taps = _title_taps + 1 if now - _title_tap_t < 600 else 1
+	_title_tap_t = now
+	if _title_taps >= 7:
+		_title_taps = 0
+		var on := not bool(store.get_setting("dev_all", false))
+		store.set_setting("dev_all", on)
+		_toast("개발자 모드 켬: 스킨 전부 열림" if on else "개발자 모드 끔")
 
 
 func _toast(msg: String) -> void:

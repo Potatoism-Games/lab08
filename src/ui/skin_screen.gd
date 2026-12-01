@@ -82,6 +82,8 @@ static func current(store) -> String:
 ## 쓸 수 있는 스킨인가: 무료 / 지갑에 있음 / 정해진 방을 깼음
 func is_owned(e: Dictionary) -> bool:
 	var id := String(e.get("id", ""))
+	if m.dev_all():  # 개발자 모드: 전부 써 보기
+		return true
 	match String(e.get("unlock", "free")):
 		"free":
 			return true
