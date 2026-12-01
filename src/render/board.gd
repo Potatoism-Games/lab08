@@ -171,7 +171,27 @@ func _layout() -> void:
 	S = floorf(minf(minf((size.x - pad) / L.w, (size.y - pad) / L.h), 64.0))
 	S = maxf(S, 8.0)
 	_origin = ((size - Vector2(L.w, L.h) * S) / 2.0).floor()
+	if style == "octo":
+		_layout_integer_dots()
 	queue_redraw()
+
+
+## 도트 한 칸이 실제 화면(물리 픽셀)에서 정수 픽셀이 되게 칸 크기 S 와 판 위치를 맞춘다.
+## 화면은 canvas_items 로 늘어나므로(폰은 약 2.7배) 논리 좌표의 1.5px 도트는 화면에서 1px·2px 이 섞여 뭉개진다.
+## 물리 도트가 2px 이상 나올 수 있으면 그 정수(내림)로 맞추고, 판 왼쪽 위도 물리 픽셀에 붙인다.
+## 창이 작아 정수 2px 도 안 나오면(작은 데스크톱 창) 예전처럼 둔다.
+func _layout_integer_dots() -> void:
+	var sc := get_global_transform_with_canvas().get_scale().x * get_viewport().get_final_transform().get_scale().x
+	if sc <= 0.0:
+		return
+	var dot_phys := floorf(S * sc / GRID)
+	if dot_phys < 2.0:
+		return
+	S = dot_phys * GRID / sc
+	var gp := get_global_transform_with_canvas().origin * get_viewport().get_final_transform().get_scale().x
+	var want := (size - Vector2(L.w, L.h) * S) / 2.0
+	# 물리 픽셀 격자에 맞춘 판 원점 (전역 물리 좌표가 정수가 되게)
+	_origin = (((gp + want * sc) ).round() - gp) / sc
 
 
 func board_rect() -> Rect2:

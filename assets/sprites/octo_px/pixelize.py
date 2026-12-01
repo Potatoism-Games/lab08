@@ -50,8 +50,24 @@ def pixelize(src, blk=BLK):
             else:
                 a = acc[key]; op[tx, ty] = (a[0] // a[3], a[1] // a[3], a[2] // a[3], 255)
     return out
+NCOL = 16  # 스프라이트 하나당 색 수. AI 원본은 칸마다 미세하게 다른 색이 수백 개라 (400+) 도트가 지저분해 보인다
+
+
+def reduce_colors(im, n=NCOL):
+    a = im.split()[3]
+    rgb = Image.new('RGB', im.size, (0, 0, 0))
+    rgb.paste(im.convert('RGB'), mask=a)
+    q = rgb.quantize(n, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).convert('RGB')
+    out = Image.new('RGBA', im.size)
+    op, qp, ap = out.load(), q.load(), a.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            op[x, y] = qp[x, y] + (255,) if ap[x, y] > 128 else (0, 0, 0, 0)
+    return out
+
+
 if __name__ == '__main__':
     src_dir, dst_dir = sys.argv[1], sys.argv[2]
     os.makedirs(dst_dir, exist_ok=True)
     for f in sorted(glob.glob(os.path.join(src_dir, '*.png'))):
-        o = pixelize(f); o.save(os.path.join(dst_dir, os.path.basename(f))); print(os.path.basename(f), o.size)
+        o = reduce_colors(pixelize(f)); o.save(os.path.join(dst_dir, os.path.basename(f))); print(os.path.basename(f), o.size)
