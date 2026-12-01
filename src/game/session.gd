@@ -1,4 +1,5 @@
-# 현재 레벨, 히스토리(되돌리기), 별점 계산
+# 현재 레벨, 히스토리(처음 상태 + 지나온 상태), 별점 계산.
+# 되돌리기는 2026-12-01 사용자 결정으로 없앴다. 히스토리는 처음부터 다시·리플레이·힌트에 쓴다.
 extends RefCounted
 
 const Rules = preload("res://src/core/rules.gd")
@@ -30,18 +31,6 @@ func act(a: int) -> Dictionary:
 	hist.append(n)
 	cur = n
 	return {"prev": prev, "next": n, "events": Events.diff(level, prev, n)}
-
-
-func can_undo() -> bool:
-	return hist.size() > 1
-
-
-func undo() -> bool:
-	if hist.size() <= 1:
-		return false
-	hist.pop_back()
-	cur = hist.back()
-	return true
 
 
 func restart() -> void:

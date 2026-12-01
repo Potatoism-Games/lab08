@@ -80,12 +80,11 @@ var board: Board
 var swipe_hint: Label
 var guide_ov: GuideArrows  # 다음 행동 안내 화살표 (레벨의 "guide": 풀이와 같은 행동 문자열)
 var _guide: Array[int] = []  # 이 방의 안내 행동 (Rules.parse_path, 먹물은 5~8)
-var _acts: Array[int] = []   # 이 방에서 실제로 한 행동 (되돌리기와 같이 줄어든다)
+var _acts: Array[int] = []   # 이 방에서 실제로 한 행동
 var _guide_k := -1           # 지금 안내 중인 칸 번호 (바뀌면 화살표를 다시 띄운다)
 var _guide_override = null   # 개발용 --guide=… (레벨 값 대신)
 var _pulse_t := 0.0
 var pad_box: GridContainer
-var undo_btn: InkButton
 var wait_btn: InkButton
 var throw_btn: InkButton
 var tip_card: PanelContainer
@@ -550,12 +549,10 @@ func _build_game() -> void:
 			var a: int = item[1]
 			pad_box.add_child(_round(item[0], "", "paper", func(): _act(a), 16.0))
 	bar.add_child(pad_box)
-	undo_btn = _round("undo", "되돌리기", "paper", _undo, 27.0)
 	# 대기는 판을 톡 치면 된다. 버튼은 작게 남겨 둔다 (마우스·찾는 사람용)
 	wait_btn = _round("wait", "대기", "paper", func(): _act(Rules.WAIT), 22.0)
 	throw_btn = _round("ink", "먹물", "primary", func(): _set_aim(not aiming), 27.0)
 	var restart_btn := _round("restart", "다시", "paper", _restart, 27.0)
-	bar.add_child(undo_btn)
 	bar.add_child(wait_btn)
 	bar.add_child(throw_btn)
 	bar.add_child(restart_btn)
@@ -871,7 +868,7 @@ func _build_hint_panel() -> void:
 	card.add_child(hint_box)
 
 
-## 힌트 창. 지금 자리에서 솔버로 길을 찾는다. 막혔으면 몇 번 되돌리면 되는지 (무료)
+## 힌트 창. 지금 자리에서 솔버로 길을 찾는다. 막혔으면 처음부터 다시 (되돌리기는 없앴다, 2026-12-01)
 func _show_hint() -> void:
 	if session.cur == null or session.cur.status != "play" or overlay.visible:
 		return
@@ -889,19 +886,13 @@ func _show_hint() -> void:
 	var p := Hints.plan(session.level, session.cur)
 	var buttons: Array = []
 	if not p["ok"]:
-		var back := Hints.undo_to_solvable(session.level, session.hist)
 		var msg := _label("여기선 못 빠져나가요.", 15, f_regular)
 		msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hint_box.add_child(msg)
-		if back > 0:
-			buttons.append(_ink("%d번 되돌리기 · 무료" % back, "undo", "primary", func():
-				hint_panel.visible = false
-				for k in back:
-					_undo(), 16, 18))
-		buttons.append(_ink("처음부터 다시", "restart", "paper", func():
+		buttons.append(_ink("처음부터 다시", "restart", "primary", func():
 			hint_panel.visible = false
-			_restart(), 15))
+			_restart(), 16, 18))
 	else:
 		var path: Array = p["path"]
 		var n1 := _ink("살짝 힌트  · 1개", "hint", "primary", func(): _use_hint(1, path), 16, 18)
@@ -1178,13 +1169,11 @@ func _update_hud() -> void:
 	if not aiming:
 		throw_btn.set_text(_ink_label())
 	throw_btn.disabled = s.tubes <= 0 or s.status != "play"
-	undo_btn.disabled = not session.can_undo()
 	pad_box.visible = show_pad
 	# 조작 안내는 첫 방, 첫 수 전까지만
 	# 글 안내는 첫 방, 첫 수 전까지만 (나머지는 화살표가 보여 준다)
 	swipe_hint.visible = not show_pad and session.index == 0 and not _guide.is_empty() and _acts.is_empty()
 	_update_guide()
-	undo_btn.queue_redraw()
 	throw_btn.queue_redraw()
 	if s.tubes <= 0 and aiming:
 		_set_aim(false)
@@ -1240,7 +1229,7 @@ func _act(a: int) -> void:
 
 
 ## 다음 행동 안내. 지금까지 한 행동이 guide의 앞부분과 같을 때만 다음 칸을 보여 준다.
-## 다르게 움직이면 멈추고, 되돌리기로 갈림길에 돌아오면 다시 보인다. 끝까지 따라가면 사라진다.
+## 다르게 움직이면 멈추고, 처음부터 다시 하면 다시 보인다. 끝까지 따라가면 사라진다.
 func _guide_next() -> int:
 	var k := _acts.size()
 	if _guide.is_empty() or k >= _guide.size() or session.cur == null or session.cur.status != "play":
@@ -1284,21 +1273,6 @@ func _after(ms: int, fn: Callable) -> void:
 	get_tree().create_timer(ms / 1000.0).timeout.connect(func():
 		if g == _overlay_gen:
 			fn.call())
-
-
-func _undo() -> void:
-	if not game_screen.visible:
-		return
-	if session.undo():
-		sfx.play("undo")
-		_overlay_gen += 1
-		_replay_gen += 1
-		overlay.visible = false
-		if not _acts.is_empty():
-			_acts.pop_back()
-		_set_aim(false)
-		board.set_state(session.cur)
-		_update_hud()
 
 
 func _restart() -> void:
@@ -1467,7 +1441,7 @@ func _show_caught() -> void:
 		ov_line.text = "노랗게 깜빡이는 물엔 곧 전기가 흘러요."
 	ov_art.visible = false
 	ov_stars.visible = false
-	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)
+	_set_ov_buttons("처음부터", "restart", _restart, "방 목록", _show_rooms)
 	_open_overlay("fail")
 
 
@@ -1483,7 +1457,7 @@ func _show_dried() -> void:
 	ov_line.text = "물에서 나오면 다섯 걸음이 한계. 여섯 걸음째엔 물이나 배수구에 닿아야 해요."
 	ov_art.visible = false
 	ov_stars.visible = false
-	_set_ov_buttons("한 수 되돌리기", "undo", _undo, "처음부터", _restart)
+	_set_ov_buttons("처음부터", "restart", _restart, "방 목록", _show_rooms)
 	_open_overlay("fail")
 
 
@@ -1706,8 +1680,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if overlay.visible:
 		if k == KEY_ENTER or k == KEY_SPACE:
 			ov_main.pressed.emit()
-		elif k == KEY_Z or k == KEY_BACKSPACE:
-			_undo()
 		elif k == KEY_R:
 			_restart()
 		get_viewport().set_input_as_handled()
@@ -1715,8 +1687,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	var map := {KEY_UP: 0, KEY_W: 0, KEY_RIGHT: 1, KEY_D: 1, KEY_DOWN: 2, KEY_S: 2, KEY_LEFT: 3, KEY_A: 3, KEY_SPACE: 4, KEY_PERIOD: 4}
 	if map.has(k):
 		_act(map[k])
-	elif k == KEY_Z or k == KEY_BACKSPACE:
-		_undo()
 	elif k == KEY_R:
 		_restart()
 	elif k == KEY_T or k == KEY_F:

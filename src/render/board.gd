@@ -106,7 +106,7 @@ func set_state(state) -> void:
 	cur = state
 	clear_fx()
 	if state != null and state.moves == 0:
-		_teach_arm()  # 다시 하기·처음까지 되돌리기: 소개를 다시 보여 준다
+		_teach_arm()  # 처음부터 다시: 소개를 다시 보여 준다
 
 
 func _teach_arm() -> void:
