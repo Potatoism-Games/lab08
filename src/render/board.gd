@@ -64,6 +64,7 @@ var _last_dir := -1  # 마지막 스와이프 방향 (부딪힌 방향 추정)
 var _last_dir_t := -100000.0
 var _p_spin := 0.0  # 빨려 들어갈 때 문어 회전·크기
 var _p_scale := 1.0
+var _p_stretch := Vector2.ONE  # 빨려 들어갈 때 늘어남 (가로, 세로)
 var _death := {}  # 보스에게 잡힌 순간 다시 보기: {"kind": "zap"|"grab", "start": ms, "path": [...]}
 var _p_flash := Color(0, 0, 0, 0)  # 문어 몸에 겹칠 경고색 (a = 세기)
 var _p_lift := 0.0  # 집게에 집혀 들린 높이
@@ -1546,6 +1547,21 @@ func _juice_under(ts: float) -> void:
 	for i in 5:
 		var a0 := (0.0 if reduce_motion else ts / (90.0 - 40.0 * wk)) + i * TAU / 5.0
 		_parc(c, S * (0.14 + 0.08 * i), a0, a0 + PI * 1.2, 16, Color(water_c, 0.9 * al), maxf(2.0, S * 0.05), true)
+	if reduce_motion:
+		return
+	# 빨려 드는 물방울: 둘레에서 나선을 그리며 구멍으로 모인다 (2×2 도트, 12fps)
+	var q := _q()
+	var tq := floorf((ts - _win_t + 120.0) / FX_STEP) * FX_STEP
+	if tq > 720.0:
+		return
+	for i in 12:
+		var f := fposmod(tq / 360.0 + i / 12.0, 1.0)
+		var r := S * (1.1 - 1.0 * f)
+		var ang := i * TAU / 12.0 + f * PI * 1.6
+		var p := c + Vector2(cos(ang), sin(ang) * 0.6) * r
+		var cell := (p / q).floor()
+		var n := 2.0 if f < 0.7 else 1.0
+		draw_rect(Rect2(cell * q, Vector2(n, n) * q), water_c if i % 3 else Color("#e8f8ff"))
 
 
 ## 액터 위: 충격파 고리, 먹물 임팩트 프레임, 합선 스파크
@@ -2031,12 +2047,28 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 	# 클리어: 배수구로 빙글빙글 빨려 들어간다
 	_p_spin = 0.0
 	_p_scale = 1.0
+	_p_stretch = Vector2.ONE
 	if _win_t >= 0.0 and ts >= _win_t:
-		var wk := clampf((ts - _win_t) / 420.0, 0.0, 1.0)
-		var ek := wk * wk
-		_p_scale = 1.0 - ek
-		_p_spin = 0.0 if reduce_motion else ek * TAU * 1.25
-		pfoot.y -= S * 0.3 * ek  # 몸 가운데(배수구 구멍)로 모인다
+		# 빨려 들어가기 (12fps 계단 애니메이션):
+		#  ① 0~120ms 버팀: 배수구 쪽으로 눌리며 세로로 쭉 늘어나고 가로는 가늘어진다 (빨대에 빨리는 느낌)
+		#  ② 120~540ms 소용돌이: 배수구 둘레를 한 바퀴 돌며 반지름·크기가 줄고 90도씩 돈다
+		var dt := floorf((ts - _win_t) / FX_STEP) * FX_STEP
+		if reduce_motion:
+			_p_scale = clampf(1.0 - dt / 400.0, 0.0, 1.0)
+		elif dt < 120.0:
+			var a := dt / 120.0
+			_p_stretch = Vector2(1.0 - 0.3 * a, 1.0 + 0.45 * a)
+			pfoot.y += S * 0.06 * a
+			pfoot.x += sin(dt / 25.0) * S * 0.03  # 버티며 부르르
+		else:
+			var k := clampf((dt - 120.0) / 420.0, 0.0, 1.0)
+			var ek := k * k
+			_p_scale = 1.0 - 0.35 * k - 0.65 * ek  # 처음부터 조금씩 줄고 끝에 쏙
+			_p_spin = k * TAU * 1.5
+			_p_stretch = Vector2(0.7 + 0.3 * k, 1.45 - 0.45 * k)
+			var ang := k * TAU * 1.0
+			pfoot += Vector2(cos(ang), sin(ang) * 0.5) * S * 0.14 * (1.0 - k)
+			pfoot.y += S * 0.06 - S * 0.36 * ek  # 몸 가운데(배수구 구멍)로 모인다
 	items.append({"y": pfoot.y + 0.1, "kind": "player", "foot": pfoot, "hop": phop + _p_lift, "sq": sq})
 	items.sort_custom(func(a, b): return a["y"] < b["y"])
 
@@ -2149,19 +2181,24 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	# 픽셀 스프라이트는 비스듬히 돌리면 픽셀이 뭉개진다: 회전은 90도 단위, 크기는 1/4 단위 계단
 	var spin_px := snappedf(_p_spin, PI / 2.0)
 	var scale_px := ceilf(_p_scale * 4.0) / 4.0 if _p_scale < 1.0 else _p_scale
-	_xf(foot - Vector2(0, hop) + shake, spin_px, Vector2(1.0 / sqrt(sq), sq) * scale_px)
-	_tex_bottom(_sprite(spec[0]), Vector2.ZERO, h, tint, spec[1])
+	var st_px := (_p_stretch * 8.0).round() / 8.0  # 늘어남도 1/8 계단
+	var sc_v := Vector2(1.0 / sqrt(sq), sq) * scale_px * st_px
+	# 빨려 들어갈 땐 몸 가운데를 축으로 돈다 (발을 축으로 돌면 거꾸로 선 문어가 배수구 밖에 그려짐)
+	var piv := h * 0.5 if spin_px != 0.0 or scale_px < 1.0 else 0.0
+	_xf(foot - Vector2(0, hop + piv * sc_v.y) + shake, spin_px, sc_v)
+	var bot := Vector2(0, piv)
+	_tex_bottom(_sprite(spec[0]), bot, h, tint, spec[1])
 	# 마른 몸: 미리 만든 허연 그림(_dry_sprite)을 마른 만큼 겹친다
 	var dryness := 1.0 - frac
 	if dryness > 0.0:
-		_tex_bottom(_dry_sprite(spec[0]), Vector2.ZERO, h, Color(1, 1, 1, clampf(dryness * 1.15, 0.0, 1.0)), spec[1])
+		_tex_bottom(_dry_sprite(spec[0]), bot, h, Color(1, 1, 1, clampf(dryness * 1.15, 0.0, 1.0)), spec[1])
 	# 윤기: 머리 위 반짝임 두 점. 수분이 반 넘게 있을 때만
 	if frac > 0.5:
 		var a := (frac - 0.5) * 2.0 * 0.85
-		_pdisc(Vector2(-h * 0.16, -h * 0.78), S * 0.035, Color(1, 1, 1, a))
-		_pdisc(Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
+		_pdisc(bot + Vector2(-h * 0.16, -h * 0.78), S * 0.035, Color(1, 1, 1, a))
+		_pdisc(bot + Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
 	_reset_xf()
-	if _p_scale < 1.0:
+	if _p_scale < 1.0 or _win_t >= 0.0:
 		return  # 빨려 들어가는 중엔 물방울 점을 숨긴다
 	# 물방울 점 줄: 발밑 칸 아래 끝
 	# 수분 방울은 벽 앞면에 가리지 않게 액터 다 그린 뒤 (_juice_over) 그린다
