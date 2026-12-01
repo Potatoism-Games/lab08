@@ -185,6 +185,12 @@ func _layout_integer_dots() -> void:
 	if sc <= 0.0:
 		return
 	var dot_phys := floorf(S * sc / GRID)
+	# 한 단계 큰 도트가 화면 폭 안에 들어가면 그걸 쓴다 (판이 양옆 여백까지 조금 넓어져도 됨).
+	# 데스크톱 창(배율 약 1.15)에서 7칸 방이 1.5px 대신 정확히 2px 도트로 보이게
+	var vp_w := get_viewport_rect().size.x
+	var up := dot_phys + 1.0
+	if up * GRID / sc * L.w <= vp_w - 8.0 and up * GRID / sc * L.h <= size.y:
+		dot_phys = up
 	if dot_phys < 2.0:
 		return
 	S = dot_phys * GRID / sc
