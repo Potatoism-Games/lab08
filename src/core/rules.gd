@@ -354,29 +354,45 @@ static func vision_range(g: Guard, L: Level = null) -> int:
 	return VISION["guard"] if g.type == "guard" else VISION["aide"]
 
 
+## 문어 규칙 카메라가 "다음 행동 뒤에" 볼 방향 (명세 5절). 먹물이 이번 턴에 풀리면(blind 1) 돌지 않고 지금 방향
+static func cam_look(g: Guard) -> int:
+	return g.facing if g.blind > 0 else (g.facing + 1) % 4
+
+
+## 문어 규칙 카메라인가: 지금 보는 방향이 아니라 돌아갈 쪽만 잡는다 (명세 5절)
+static func cam_danger(L: Level, g: Guard) -> bool:
+	return L != null and L.octo and g.type == "guard"
+
+
+## 그릴 시야 = 다음 행동 뒤에 들키는 칸. 연구원·미대 경비는 지금 시야, 문어 규칙 카메라는 돌아갈 쪽 (명세 5절)
 static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	if g.blind > 0:
+	var cam := cam_danger(L, g)
+	if g.blind > (1 if cam else 0):
 		return out
+	var f := cam_look(g) if cam else g.facing
 	var r := vision_range(g, L)
 	var x := g.x
 	var y := g.y
 	for i in r:
-		x += DX[g.facing]
-		y += DY[g.facing]
+		x += DX[f]
+		y += DY[f]
 		if tile_at(L, x, y) == "#" or statue_at(s, x, y) >= 0 or tank_intact(L, s, x, y):
 			break
 		out.append(Vector2i(x, y))
 	return out
 
 
-static func seen_by(L: Level, s: State) -> int:
-	# vision_tiles 와 같은 판정을 배열 없이 한다 (매 step 마다 불려서)
+## before_turn: 6절 4단계(적이 움직이기 전) 검사. 문어 규칙 카메라는 이때 보지 않는다 (돌아간 뒤 9단계에서만)
+static func seen_by(L: Level, s: State, before_turn := false) -> int:
+	# 시야 판정을 배열 없이 한다 (매 step 마다 불려서)
 	for i in s.guards.size():
 		var g: Guard = s.guards[i]
 		if g.x == s.px and g.y == s.py:
 			return i
 		if g.blind > 0:
+			continue
+		if before_turn and L.octo and g.type == "guard":
 			continue
 		var dx := DX[g.facing]
 		var dy := DY[g.facing]
@@ -649,7 +665,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			n.water = L.max_water
 		else:
 			n.water -= 1
-	var who := seen_by(L, n)
+	var who := seen_by(L, n, true)
 	if who >= 0:
 		n.status = "caught"
 		n.caught_by = who

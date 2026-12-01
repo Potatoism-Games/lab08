@@ -2134,6 +2134,13 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 						_blind_bubble(cc + Vector2(S * 0.34, -S * 0.32), g.blind)
 					else:
 						_wipe_off(it["i"], lens, S * 0.17, ts)
+						# 도는 쪽 화살표 (늘 보임): 들키는 건 지금 방향이 아니라 이 화살표가 가리키는 다음 방향 (명세 5절)
+						var la := atan2(Rules.DY[g.facing], Rules.DX[g.facing])
+						var lf: int = Rules.cam_look(g)
+						var la1 := la + PI / 2
+						var acol := Color(pal["red"], 0.85)
+						_parc(cc, S * 0.5, la + 0.35, la1, 10, acol, maxf(2.0, S * 0.05), true)
+						_chevron(cc + Vector2(cos(la1), sin(la1)) * S * 0.5, lf, S * 0.1, acol)
 					_badge(it["i"], g, cc + Vector2(S * 0.32, -S * 0.3), ts)
 					continue
 				var spec := _facing_sprite("octo/researcher" if octo else kind, g.facing)
@@ -2372,17 +2379,19 @@ func _octo_cart_hints(prev, v_alpha: float, ts: float) -> void:
 		return
 	# 시야 막힘: 시야 줄이 카트에서 끊긴 자리 (카트 가장자리)
 	for g in cur.guards:
-		if g.blind > 0:
+		var camd := Rules.cam_danger(L, g)
+		if g.blind > (1 if camd else 0):
 			continue
+		var fd: int = Rules.cam_look(g) if camd else g.facing
 		var x: int = g.x
 		var y: int = g.y
 		for k in Rules.vision_range(g, L):
-			x += Rules.DX[g.facing]
-			y += Rules.DY[g.facing]
+			x += Rules.DX[fd]
+			y += Rules.DY[fd]
 			if Rules.tile_at(L, x, y) == "#" or Rules.tank_intact(L, cur, x, y):
 				break
 			if Rules.statue_at(cur, x, y) >= 0:
-				var f := Vector2(Rules.DX[g.facing], Rules.DY[g.facing])
+				var f := Vector2(Rules.DX[fd], Rules.DY[fd])
 				var edge := _center(Vector2i(x, y)) - f * S * 0.5
 				var side := Vector2(-f.y, f.x)
 				var bar: Color = pal["yellow"]

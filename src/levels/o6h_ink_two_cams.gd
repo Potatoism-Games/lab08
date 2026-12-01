@@ -10,17 +10,17 @@ const DEF := {
 	"map": [
 		"######",
 		"#S...#",
-		"#..~.#",
+		"#....#",
 		"#...~#",
 		"#...E#",
 		"######",
 	],
 	"guards": [
-		{"type": "guard", "x": 1, "y": 3, "facing": 1},
-		{"type": "guard", "x": 2, "y": 2, "facing": 0},
+		{"facing": 3, "type": "guard", "x": 1, "y": 2},
+		{"facing": 3, "type": "guard", "x": 2, "y": 2},
 	],
 	"tubes": 1,
 	"requires": ["water", "tube", "ink_blind"],
 	"par": 7,
-	"solution": "T↓→→↓↓↓→",
+	"solution": "T↓→→→↓↓↓",
 }
