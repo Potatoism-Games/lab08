@@ -9,9 +9,9 @@ usage: python tools/pixelize_story.py
 from pathlib import Path
 from PIL import Image
 
-GRID_W, GRID_H = 144, 256   # 컷 한 장의 도트 수 (세로 9:16)
-SCALE = 6                   # 864 x 1536 으로 키움
-COLORS = 56                 # 컷 전체가 같이 쓰는 색 수
+GRID_W, GRID_H = 216, 384   # 컷 한 장의 도트 수 (세로 9:16). 144x256은 너무 뭉개졌다 (2026-12-01)
+SCALE = 4                   # 864 x 1536 으로 키움
+COLORS = 96                 # 컷 전체가 같이 쓰는 색 수
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "docs/octopus/art-concepts/story/src"
