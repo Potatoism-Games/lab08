@@ -198,7 +198,7 @@ func _card(e: Dictionary, placeholder: bool) -> Control:
 	card.add_child(v)
 	# 미리보기 (눌러서 크게 보기)
 	var pv := Control.new()
-	pv.custom_minimum_size = Vector2(0, 126)
+	pv.custom_minimum_size = Vector2(0, 150)  # 모자·헬멧 있는 스킨(37 도트)도 줄이지 않고 들어가게
 	pv.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	pv.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	pv.draw.connect(func(): _draw_card_preview(pv, e, owned, sel, placeholder))
@@ -263,17 +263,6 @@ func _action(e: Dictionary, sel: bool, owned: bool, placeholder: bool) -> Contro
 	b.custom_minimum_size = Vector2(0, 40)
 	m._paint_button(b)
 	return b
-
-
-## 무대 높이 avail 안에 들어가는 가장 큰 정수 도트 (모자·헬멧이 있는 스킨은 그림이 더 높다)
-func _fit_dot(id: String, avail: float, max_dot: float) -> float:
-	var sk = skins_script()
-	if sk == null:
-		return max_dot
-	var t: Texture2D = sk.tex("octo/octo_front", id)
-	if t == null:
-		return max_dot
-	return clampf(floorf(avail / t.get_height()), 1.0, max_dot)
 
 
 ## 스킨 한 마리를 정수 도트로 그린다. view = front|side|back, flip = 좌우 뒤집기
@@ -351,7 +340,7 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, plac
 		var hop := u if int(Time.get_ticks_msec() / 400) % 2 == 0 else 0.0
 		var foot := Vector2(r.get_center().x, r.end.y - u * 7 - hop)
 		ci.draw_rect(Rect2(Vector2(r.get_center().x - u * 9, r.end.y - u * 7), Vector2(u * 18, u * 2)), Color(0, 0, 0, 0.35))
-		var dot := _fit_dot(id, foot.y - r.position.y - u * 2, u)
+		var dot := u  # 모든 스킨 같은 도트 크기 (몸 크기가 같게). 큰 모자는 위로 더 올라갈 뿐
 		_draw_skin(ci, id, "front", false, foot, dot)
 		_preview_fx(ci, id, foot, dot, u)
 	elif _octo_tex:
@@ -428,7 +417,7 @@ func open_detail(e: Dictionary) -> void:
 	v.add_theme_constant_override("separation", 8)
 	card.add_child(v)
 	_detail_pv = Control.new()
-	_detail_pv.custom_minimum_size = Vector2(0, 210)
+	_detail_pv.custom_minimum_size = Vector2(0, 258)
 	_detail_pv.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_detail_pv.draw.connect(_draw_detail)
 	v.add_child(_detail_pv)
@@ -471,7 +460,7 @@ func _draw_detail() -> void:
 	var flip := step == 3
 	var hop := u if int(Time.get_ticks_msec() / 350) % 2 == 0 else 0.0
 	var foot := Vector2(r.get_center().x, r.end.y - u * 9 - hop)
-	var dot := _fit_dot(String(e.get("id", "")), foot.y - r.position.y - u * 2, u * 2.0)
+	var dot := u * 2.0  # 모든 스킨 같은 도트 크기
 	ci.draw_rect(Rect2(Vector2(r.get_center().x - dot * 9, r.end.y - u * 9), Vector2(dot * 18, dot * 2)), Color(0, 0, 0, 0.35))
 	_draw_skin(ci, String(e.get("id", "")), view, flip, foot, dot)
 	_preview_fx(ci, String(e.get("id", "")), foot, dot, u)

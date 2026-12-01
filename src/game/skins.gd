@@ -601,9 +601,13 @@ static func draw_preview(ci: CanvasItem, id: String, center: Vector2, size: floa
 	if t == null:
 		return
 	var ts := t.get_size()
-	var h := size * minf(1.0, ts.y / ts.x)
+	# 크기는 기본 문어 그림 기준으로 정한다 (모자·헬멧 때문에 높은 스킨 그림도 몸은 같은 크기로)
+	var base := tex(name, "classic")
+	var bs: Vector2 = base.get_size() if base != null else ts
+	var hb := size * minf(1.0, bs.y / bs.x)
+	var h := hb * ts.y / bs.y
 	if dot > 0.0:
-		h = ts.y * dot * maxf(1.0, roundf(h / ts.y / dot))
+		h = ts.y * dot * maxf(1.0, roundf(hb / bs.y / dot))
 	var w := h * ts.x / ts.y
 	var foot := center + Vector2(0, h / 2.0)
 	if dot > 0.0:
