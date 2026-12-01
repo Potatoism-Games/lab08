@@ -46,10 +46,10 @@ static func diff(L, prev, next) -> Array:
 	# 연구원이 새 젖은 자국(물·먹물)을 노리기 시작함 → 그 자국에 눈 표시가 튀어나온다
 	if L.octo and next.status == "play":
 		for i in next.guards.size():
-			var tn := trail_target(L, next, i)
+			var tn := _trail_target(L, next, i)
 			if tn.is_empty() or tn["kind"] == "follow":
 				continue
-			var tp := trail_target(L, prev, i)
+			var tp := _trail_target(L, prev, i)
 			if tp.is_empty() or tp["pos"] != tn["pos"]:
 				ev.append({"type": "eye", "guard": i, "pos": tn["pos"]})
 	# 먹물 실명이 풀림 (연구원·카메라 모두)
@@ -92,11 +92,27 @@ static func diff(L, prev, next) -> Array:
 	return ev
 
 
+## 판은 매 프레임 연구원마다 trail_target을 부른다 (board.gd _octo_intent, _octo_eyes).
+## 규칙 상태는 step마다 새로 만들고 고치지 않으므로, 마지막으로 본 상태에 대한 결과를 기억해 두고
+## 같은 상태면 다시 계산하지 않는다. diff()는 캐시 없이 _trail_target을 직접 쓴다.
+static var _tt_state = null
+static var _tt_cache := {}
+
+
 ## 연구원 gi 가 다음 턴에 노리는 젖은 자국 (렌더러 표시용, 규칙 함수를 읽기만 한다).
 ## kind: "notice" = 시야 안 자국을 봤고 다음 턴에 다가감, "chase" = 다가가는 중,
 ## "follow" = 자국을 밟고 따라가는 중 (pos = 다음에 밟을 자국).
 ## next = 다음 턴에 들어갈 칸, dir = 그 방향. 연구원이 아니거나 실명이면 빈 사전.
 static func trail_target(L, s, gi: int) -> Dictionary:
+	if not is_same(s, _tt_state):
+		_tt_state = s
+		_tt_cache = {}
+	if not _tt_cache.has(gi):
+		_tt_cache[gi] = _trail_target(L, s, gi)
+	return _tt_cache[gi]
+
+
+static func _trail_target(L, s, gi: int) -> Dictionary:
 	if gi < 0 or gi >= s.guards.size():
 		return {}
 	var g = s.guards[gi]

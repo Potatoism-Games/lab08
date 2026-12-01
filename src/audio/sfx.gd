@@ -1,4 +1,8 @@
-# 합성 효과음. 파일 없이 실행할 때 PCM으로 미리 만들어 둔다.
+# 합성 효과음. 파일 없이 실행할 때 PCM으로 만들어 캐시한다.
+#
+# 만드는 시점: 시작할 때 한꺼번에 만들면 웹에서 1~3초 멈춘다. 그래서 _define()은 만드는 법(레시피)만
+# 줄 세워 두고, _process()가 프레임마다 BAKE_BUDGET_MS 안에서 하나씩 굽는다. 아직 안 구운 소리를
+# play()가 부르면 그 소리만 바로 굽는다. 한 번 구운 소리는 _streams에 남는다.
 #
 # 판(board.gd)은 소리를 이름으로만 부른다("step", "push", "splash", "alert", "caught"…).
 # 같은 이름이 여러 상황에 쓰이므로(예: "push" = 카트 밀기 + 집게 내려치기),
@@ -8,6 +12,7 @@ extends Node
 
 const RATE := 22050
 const VOICES := 12
+const BAKE_BUDGET_MS := 4  # 프레임당 굽는 시간 (60fps 한 프레임 16ms 중)
 
 ## 이름별 음량(dB)과 음높이 흔들림 폭. 자주 나는 소리는 작게, 큰 사건은 크게
 const MIX := {
@@ -21,12 +26,14 @@ const MIX := {
 	"slam": [0.0, 0.04], "claw_hit": [-1.0, 0.03], "shatter": [-3.0, 0.05], "zap": [-5.0, 0.04],
 	"boss_down": [-2.0, 0.0],
 	"win": [-3.0, 0.0], "star": [-3.0, 0.0],
-	"paint": [-12.0, 0.1], "tap": [-11.0, 0.08], "undo": [-9.0, 0.03],
+	"paint": [-12.0, 0.1], "tap": [-11.0, 0.08],
 	"card": [-14.0, 0.12], "sting_in": [-6.0, 0.0],
 }
 
 var enabled := true
-var _streams := {}  # name -> Array[AudioStreamWAV] (변형 여러 개)
+var _streams := {}  # name -> Array[AudioStreamWAV] (변형 여러 개). 구운 것만
+var _recipes := {}  # name -> {"sec", "fn", "variants", "done": 구운 변형들}. 다 굽기 전까지만
+var _queue: Array[String] = []  # 구울 순서
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
 var _rng := RandomNumberGenerator.new()
@@ -42,12 +49,16 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_players.append(p)
-	_build()
+	_define()
 
 
-## 첫 사용자 입력에서 호출. 웹 빌드에서 오디오를 깨우는 자리 (데스크톱·안드로이드는 할 일 없음)
-func unlock() -> void:
-	pass
+## 남은 레시피를 프레임 예산 안에서 굽는다. 다 구우면 멈춘다
+func _process(_delta: float) -> void:
+	var until := Time.get_ticks_msec() + BAKE_BUDGET_MS
+	while not _queue.is_empty() and Time.get_ticks_msec() < until:
+		_bake_one(_queue[0])  # 변형 하나씩 (큰 소리 하나가 한 프레임을 다 먹지 않게)
+	if _queue.is_empty():
+		set_process(false)
 
 
 ## 행동 하나의 결과(session.act의 반환값)와 최대 수분을 받아, 이번 턴에 판이 부를 이름을 상황별 소리로 바꿀 표를 만든다.
@@ -113,7 +124,9 @@ func play(name: String, variant := -1) -> void:
 	elif name == "step":
 		real = "step_wet" if _wet > 0.6 else ("step_mid" if _wet > 0.25 else "step_dry")
 	if not _streams.has(real):
-		return
+		if not _recipes.has(real):
+			return
+		_bake(real)
 	var arr: Array = _streams[real]
 	var s: AudioStreamWAV = arr[variant % arr.size()] if variant >= 0 else arr[_rng.randi() % arr.size()]
 	var mix: Array = MIX.get(real, [-6.0, 0.0])
@@ -135,6 +148,7 @@ func play(name: String, variant := -1) -> void:
 # ---------- 합성 ----------
 
 class Buf:
+	const WAVES := {"sine": 0, "square": 1, "triangle": 2, "sawtooth": 3}
 	var data: PackedFloat32Array
 	var rng := RandomNumberGenerator.new()
 
@@ -143,52 +157,61 @@ class Buf:
 		data.resize(int(sec * RATE))
 		rng.seed = seed_
 
-	## 소리 하나. attack 뒤 지수로 줄어든다. slide는 끝 주파수까지의 차이(지수 곡선)
+	## 소리 하나. attack 동안 올라가고 dur까지 지수로 줄어든다. slide는 끝 주파수까지의 차이(지수 곡선)
+	## 지수 곡선은 샘플마다 pow를 부르지 않고 한 샘플당 비율을 곱해 간다 (같은 곡선, 몇 배 빠름)
 	func tone(freq: float, dur: float, type := "sine", vol := 0.1, slide := 0.0, delay := 0.0, attack := 0.008) -> void:
 		var start := int(delay * RATE)
-		var n := int((dur + 0.02) * RATE)
+		var n := mini(int(dur * RATE) + 1, data.size() - start)  # dur 뒤는 소리가 0이라 건너뜀
+		var wave: int = WAVES.get(type, 0)
+		var decay_len := maxf(0.001, dur - attack)
+		var decay := pow(0.0005, 1.0 / (decay_len * RATE))
+		var f := freq
+		var f_step := pow(maxf(30.0, freq + slide) / freq, 1.0 / (dur * RATE)) if slide != 0.0 else 1.0
+		var g := 0.0
+		var decaying := false
 		var phase := 0.0
-		var f_end := maxf(30.0, freq + slide)
 		for i in n:
-			var idx := start + i
-			if idx >= data.size():
-				break
 			var t := float(i) / RATE
-			var f := freq * pow(f_end / freq, minf(t / dur, 1.0)) if slide != 0.0 else freq
-			phase = fmod(phase + f / RATE, 1.0)
-			var v := 0.0
-			match type:
-				"square":
+			if t >= dur:
+				break
+			phase += f / RATE
+			phase -= floorf(phase)
+			f *= f_step
+			if t < attack:
+				g = vol * t / attack
+			elif decaying:
+				g *= decay
+			else:
+				g = vol * pow(0.0005, (t - attack) / decay_len)
+				decaying = true
+			var v: float
+			match wave:
+				1:
 					v = 1.0 if phase < 0.5 else -1.0
-				"triangle":
+				2:
 					v = 4.0 * absf(phase - 0.5) - 1.0
-				"sawtooth":
+				3:
 					v = 2.0 * phase - 1.0
 				_:
 					v = sin(TAU * phase)
-			var g: float
-			if t < attack:
-				g = vol * t / attack
-			elif t < dur:
-				g = vol * pow(0.0005, (t - attack) / maxf(0.001, dur - attack))
-			else:
-				g = 0.0
-			data[idx] += v * g
+			data[start + i] += v * g
 
 	## 걸러진 잡음. cutoff_end를 주면 주파수가 그쪽으로 움직인다 (찰박·쉭 소리)
 	func noise(dur: float, vol := 0.1, cutoff := 1200.0, delay := 0.0, cutoff_end := -1.0, attack := 0.002) -> void:
 		var start := int(delay * RATE)
 		var n := int(dur * RATE)
+		var sweep := cutoff_end >= 0.0
+		var a := 1.0 - exp(-TAU * cutoff / RATE)  # 주파수가 안 움직이면 한 번만 계산
+		var ramp := attack * RATE + 1.0
 		var lp := 0.0
 		var lp2 := 0.0
-		for i in n:
+		for i in mini(n, data.size() - start):
 			var idx := start + i
-			if idx >= data.size():
-				break
 			var u := float(i) / n
-			var c := cutoff if cutoff_end < 0 else lerpf(cutoff, cutoff_end, u)
-			var a := 1.0 - exp(-TAU * c / RATE)
-			var env := pow(1.0 - u, 2.0) * minf(1.0, float(i) / (attack * RATE + 1.0))
+			if sweep:
+				a = 1.0 - exp(-TAU * lerpf(cutoff, cutoff_end, u) / RATE)
+			var fall := 1.0 - u
+			var env := fall * fall * minf(1.0, float(i) / ramp)
 			var r := (rng.randf() * 2.0 - 1.0) * env
 			lp += a * (r - lp)
 			lp2 += a * (lp - lp2)
@@ -231,16 +254,43 @@ class Buf:
 		return s
 
 
+## 레시피 등록 (굽기는 나중에). 먼저 등록한 것부터 굽는다
 func _add(name: String, sec: float, fn: Callable, variants := 1) -> void:
-	var arr: Array = []
-	for v in variants:
-		var b := Buf.new(sec, hash(name) + v * 7919)
-		fn.call(b, v)
-		arr.append(b.to_stream())
-	_streams[name] = arr
+	_recipes[name] = {"sec": sec, "fn": fn, "variants": variants, "done": []}
+	_queue.append(name)
 
 
-func _build() -> void:
+## 남은 변형을 모두 굽는다 (play()가 아직 안 구운 소리를 부를 때)
+func _bake(name: String) -> void:
+	while _recipes.has(name):
+		_bake_one(name)
+
+
+## 변형 하나를 굽고, 다 구웠으면 _streams로 옮긴다
+func _bake_one(name: String) -> void:
+	var r: Dictionary = _recipes[name]
+	var done: Array = r["done"]
+	var v := done.size()
+	var b := Buf.new(r["sec"], hash(name) + v * 7919)
+	r["fn"].call(b, v)
+	done.append(b.to_stream())
+	if done.size() == r["variants"]:
+		_streams[name] = done
+		_recipes.erase(name)
+		_queue.erase(name)
+
+
+## 모든 소리의 레시피. 첫 화면과 첫 방에서 먼저 쓰는 소리를 앞에 둔다
+func _define() -> void:
+	# --- 첫 화면·버튼 ---
+	_add("tap", 0.07, func(b: Buf, v: int):
+		b.tone(700 + v * 60, 0.035, "triangle", 0.07, 200)
+		b.noise(0.01, 0.05, 4000), 3)
+	_add("sting_in", 0.25, func(b: Buf, _v: int):
+		# 화면·결과 카드가 들어오는 쉭
+		b.noise(0.18, 0.08, 600, 0.0, 3500, 0.12))
+	_add("card", 0.06, func(b: Buf, v: int):
+		b.tone(1200 + v * 150, 0.03, "sine", 0.04), 4)
 	# --- 발소리: 젖을수록 찰박, 마를수록 짧고 건조한 톡 ---
 	_add("step_wet", 0.16, func(b: Buf, v: int):
 		b.noise(0.07, 0.18, 2200, 0.0, 500)
@@ -383,17 +433,5 @@ func _build() -> void:
 		b.tone(196, 0.6, "sine", 0.14, 0, 0.25)
 		for k in 10:
 			b.tone(2600 + b.rng.randf() * 1800, 0.06, "sine", 0.02, 0, 0.35 + k * 0.06))
-	_add("sting_in", 0.25, func(b: Buf, _v: int):
-		# 결과 카드가 들어오는 쉭
-		b.noise(0.18, 0.08, 600, 0.0, 3500, 0.12))
-	# --- UI ---
 	_add("paint", 0.08, func(b: Buf, v: int):
 		b.bubble(500 + v * 90, 0.05, 0.0, 0.05), 4)
-	_add("tap", 0.07, func(b: Buf, v: int):
-		b.tone(700 + v * 60, 0.035, "triangle", 0.07, 200)
-		b.noise(0.01, 0.05, 4000), 3)
-	_add("undo", 0.16, func(b: Buf, _v: int):
-		b.tone(900, 0.12, "triangle", 0.05, -500)
-		b.noise(0.08, 0.04, 2000, 0.0, 600))
-	_add("card", 0.06, func(b: Buf, v: int):
-		b.tone(1200 + v * 150, 0.03, "sine", 0.04), 4)

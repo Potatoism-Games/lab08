@@ -1,5 +1,7 @@
-# 현재 레벨, 히스토리(처음 상태 + 지나온 상태), 별점 계산.
-# 되돌리기는 2026-12-01 사용자 결정으로 없앴다. 히스토리는 처음부터 다시·리플레이·힌트에 쓴다.
+# 현재 레벨, 지나온 상태 목록, 별점 계산.
+# 되돌리기는 2026-12-01 사용자 결정으로 없앴다. hist는 [처음 상태, ..., 지금 상태]로,
+# 막혔을 때 몇 수 전으로 가야 풀리는지 보는 힌트(hints.gd undo_to_solvable)용으로 남겨 둔다.
+# 처음부터 다시는 main이 load_level을 다시 부른다.
 extends RefCounted
 
 const Rules = preload("res://src/core/rules.gd")
@@ -31,11 +33,6 @@ func act(a: int) -> Dictionary:
 	hist.append(n)
 	cur = n
 	return {"prev": prev, "next": n, "events": Events.diff(level, prev, n)}
-
-
-func restart() -> void:
-	cur = hist[0]
-	hist = [cur]
 
 
 func par() -> int:
