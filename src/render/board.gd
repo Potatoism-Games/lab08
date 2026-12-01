@@ -10,6 +10,7 @@ const Palette = preload("res://src/render/palette.gd")
 const PixelArt = preload("res://src/render/pixel_art.gd")
 const RisoArt = preload("res://src/render/riso_art.gd")
 const Events = preload("res://src/game/events.gd")
+const Skins = preload("res://src/game/skins.gd")
 const OCTO_INK := Color("#1b1626")  # 먹물 (테마와 상관없이 짙게)
 
 const SWIPE_MIN := 22.0
@@ -18,6 +19,7 @@ var sfx: Node
 var font: Font
 var pal: Dictionary = Palette.make(false)
 var style := "sketch"
+var skin := "classic"  # 문어 스킨 id (src/game/skins.gd). UI가 정해 준다
 var reduce_motion := false
 var aiming := false
 
@@ -77,6 +79,10 @@ var _drag_from = null
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	resized.connect(_layout)
+	# 개발용: --skin=id 로 판 위 문어 스킨을 바로 본다
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--skin="):
+			skin = a.trim_prefix("--skin=")
 	# 부딪힌 방향을 알려고 스와이프만 엿듣는다 (입력 코드는 건드리지 않음)
 	swiped.connect(func(d: int):
 		_last_dir = d
@@ -1847,7 +1853,8 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	if _p_scale <= 0.01:
 		return
 	_xf(foot - Vector2(0, hop) + shake, _p_spin, Vector2(1.0 / sqrt(sq), sq) * _p_scale)
-	_tex_bottom(_sprite(spec[0]), Vector2.ZERO, h, tint, spec[1])
+	var body_tex := Skins.tex(spec[0], skin)
+	_tex_bottom(body_tex, Vector2.ZERO, h, tint, spec[1])
 	# 마른 몸: 미리 만든 허연 그림(_dry_sprite)을 마른 만큼 겹친다
 	var dryness := 1.0 - frac
 	if dryness > 0.0:
@@ -1857,6 +1864,10 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		var a := (frac - 0.5) * 2.0 * 0.85
 		draw_circle(Vector2(-h * 0.16, -h * 0.78), S * 0.035, Color(1, 1, 1, a))
 		draw_circle(Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
+	# 스킨 소품 (모자·안경·헬멧 등): 같은 변환 안이라 늘어남·찌그러짐·회전을 같이 탄다
+	if skin != "classic" and body_tex != null:
+		var bsz := body_tex.get_size()
+		Skins.draw_props(self, skin, spec[0], h, h * bsz.x / bsz.y, spec[1], ts)
 	_reset_xf()
 	if _p_scale < 1.0:
 		return  # 빨려 들어가는 중엔 물방울 점을 숨긴다
@@ -2631,9 +2642,10 @@ var _dry_cache := {}
 
 ## 문어 그림의 마른 버전: 밝은 색은 탁한 살구빛 회색으로, 외곽선(어두운 픽셀)은 그대로
 func _dry_sprite(name: String) -> Texture2D:
-	if _dry_cache.has(name):
-		return _dry_cache[name]
-	var tex := _sprite(name)
+	var key := name + "|" + skin
+	if _dry_cache.has(key):
+		return _dry_cache[key]
+	var tex := Skins.tex(name, skin)
 	if tex == null:
 		return null
 	var img := tex.get_image()
@@ -2650,7 +2662,7 @@ func _dry_sprite(name: String) -> Texture2D:
 			var d := Color(g, g, g).lerp(dusty, 0.6)
 			img.set_pixel(x, y, Color(c.lerp(d, 0.7), c.a))
 	var out := ImageTexture.create_from_image(img)
-	_dry_cache[name] = out
+	_dry_cache[key] = out
 	return out
 
 
