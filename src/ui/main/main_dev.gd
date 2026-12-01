@@ -5,6 +5,7 @@
 extends "res://src/ui/main/main_story.gd"
 
 
+# --market (어시장 자리 방 복제) --frozen (얼음 입력 확인) --story=market:2|market_end|ch3
 # godot --path . -- --best=3:9,4:6 --level=4 --theme=dark --play=solution --guide=→→· --aim --story=intro:2 --talk=줄1|연구원: 줄2 --rooms --skins --skin=id --menu --tip --pad --shot=out.png
 func _handle_cmdline() -> void:
 	var args := {}
@@ -23,6 +24,19 @@ func _handle_cmdline() -> void:
 	_apply_theme()
 	if args.has("guide"):
 		_guide_override = args["guide"]
+	if args.has("market") and _chapter_of(levels.size() - 1) == 1:
+		# 개발용: 어시장 방(37~46)이 들어오기 전에 지도 모양을 보려고 1부 방 10개를 어시장 구역으로 복제
+		var names := ["활어 골목 1", "활어 골목 2", "활어 골목 3", "얼음 진열대", "얼어붙은 턴", "호스 물줄기", "물줄기 지우개", "경매장 입구", "경매장 뒤", "경매장"]
+		var base := levels.size() - 10
+		for k in 10:
+			var md: Dictionary = levels[base + k].duplicate(true)
+			md["id"] = "dev_market_%d" % k
+			md["floor"] = "M1" if k < 3 else ("M2" if k < 7 else "M3")
+			md["theme"] = "market"
+			md["title"] = names[k]
+			levels.append(md)
+	if args.has("frozen"):
+		_dev_frozen = true
 	if args.has("best"):
 		# 개발용: --best=방번호:수,방번호:수 … 그 방을 그 수로 깬 것처럼 (스크린샷 땐 저장 안 됨)
 		for item in String(args["best"]).split(","):
@@ -57,12 +71,18 @@ func _handle_cmdline() -> void:
 	if args.has("story"):
 		# --story=intro | intro:3 | ending | next  (컷 하나를 자막까지 다 보인 상태로)
 		var kv: PackedStringArray = args["story"].split(":")
+		# market | market:2 (2부 인트로) | market_end | ch3 (3부 예고 카드)
 		var cuts: Array = Story.INTRO
 		if kv[0] == "ending" or kv[0] == "next":
 			cuts = Story.ENDING.duplicate()
 			cuts.append(Story.NEXT_CHAPTER)
+		elif kv[0] == "market":
+			cuts = Story.MARKET_INTRO
+		elif kv[0] == "market_end" or kv[0] == "ch3":
+			cuts = Story.MARKET_ENDING.duplicate()
+			cuts.append(Story.CHAPTER_3)
 		var idx := int(kv[1]) - 1 if kv.size() > 1 else 0
-		if kv[0] == "next":
+		if kv[0] == "next" or kv[0] == "ch3":
 			idx = cuts.size() - 1
 		cutscene.show_cut(cuts, idx)
 	if args.has("rooms"):

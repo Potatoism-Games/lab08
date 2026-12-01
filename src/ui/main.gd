@@ -217,6 +217,8 @@ func _start(i: int) -> void:
 			store.set_setting("intro_seen", true)
 			_start(0))
 		return
+	if _maybe_chapter_intro(i):
+		return
 	_show_only(game_screen)
 	_load(clampi(i, 0, levels.size() - 1))
 
@@ -240,7 +242,8 @@ func _load(i: int) -> void:
 	store.set_setting("last", i)
 	floor_badge.set_text(String(d["floor"]))
 	room_label.text = d["title"]
-	room_sub.text = "%s 구역 · 방 %d / %d" % [d["floor"], i + 1, levels.size()]
+	var area: String = AREA_NAMES[d["floor"]] if AREA_NAMES.has(d["floor"]) else "%s 구역" % d["floor"]
+	room_sub.text = "%s · 방 %d / %d" % [area, i + 1, levels.size()]
 	tip_text.text = d["tip"]
 	_guide = Rules.parse_path(String(_guide_override if _guide_override != null else d.get("guide", "")))
 	_acts.clear()

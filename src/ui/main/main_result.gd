@@ -227,10 +227,12 @@ func _show_win() -> void:
 	var full_line := ov_line.text
 	ov_line.text = "이동 0"
 	ov_stars.queue_redraw()
-	var last := session.index >= levels.size() - 1
-	var next_i := 0 if last else session.index + 1
+	# 챕터 마지막 방(1부 보스, 2부 경매장)이면 이야기로 넘어간다
+	var here := session.index
+	var last := _chapter_end(here)
+	var next_i := mini(here + 1, levels.size() - 1)
 	var go_text := "이야기 계속" if last else "다음 방"
-	var go_cb: Callable = _play_ending if last else func(): _load(next_i)
+	var go_cb: Callable = (func(): _play_ending(here)) if last else func(): _load(next_i)
 	if st < 3:
 		# 별 3개가 아니면 "N수에 도전"이 큰 버튼, 다음 방은 아래 버튼으로
 		_set_ov_buttons("%d수에 도전" % session.par(), "restart", _restart, go_text, go_cb)
@@ -357,6 +359,10 @@ func _fill_menu() -> void:
 			menu.visible = false
 			cutscene.play(Story.INTRO), 16),
 	]
+	if store.get_setting("market_intro_seen", false):
+		items.append(_ink("2부 이야기 다시 보기", "", "paper", func():
+			menu.visible = false
+			cutscene.play(Story.MARKET_INTRO), 16))
 	for b in items:
 		b.custom_minimum_size = Vector2(0, 52)
 		menu_box.add_child(b)

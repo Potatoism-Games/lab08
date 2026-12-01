@@ -44,7 +44,13 @@ func _fill_rooms() -> void:
 			by_floor[fl] = []
 			order.append(fl)
 		by_floor[fl].append(i)
+	var chapter := 0
 	for fl in order:
+		var ch := _chapter_of(by_floor[fl][0])
+		if ch != chapter:
+			chapter = ch
+			rooms_list.add_child(_chapter_head(ch, chapter_index_first(ch) > 0))
+		var market := ch == 2
 		var fh := HBoxContainer.new()
 		fh.add_theme_constant_override("separation", 10)
 		rooms_list.add_child(fh)
@@ -54,7 +60,9 @@ func _fill_rooms() -> void:
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		fh.add_child(badge)
 		_paint_button(badge)
-		var fl_label := _label("%s 구역" % fl, 17, f_black)
+		if market:
+			badge.fill = MARKET_EDGE
+		var fl_label := _label(String(AREA_NAMES[fl]) if AREA_NAMES.has(fl) else "%s 구역" % fl, 17, f_black)
 		fl_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		fh.add_child(fl_label)
 		var grid := GridContainer.new()
@@ -102,12 +110,77 @@ func _scroll_to_room(card: Control) -> void:
 	scroll.scroll_vertical = int(maxf(0.0, y - (scroll.size.y - card.size.y) / 2.0))
 
 
+# ---------- 챕터 (명세 15절: 1부 연구소 지하 → 2부 어시장) ----------
+const CHAPTERS := {
+	1: {"kicker": "1부", "title": "연구소 지하", "sub": "배수구까지 들키지 말 것"},
+	2: {"kicker": "2부", "title": "어시장", "sub": "그물에 걸려 온 곳. 물이 움직인다"},
+}
+const AREA_NAMES := {"M1": "활어 골목", "M2": "얼음 창고", "M3": "경매장"}
+const MARKET_EDGE := Color("#e8873a")    # 어시장 백열등 주황
+const MARKET_ICE := Color("#7fd3e0")     # 얼음 진열대 하늘색
+
+
+func chapter_index_first(ch: int) -> int:
+	for i in levels.size():
+		if _chapter_of(i) == ch:
+			return i
+	return -1
+
+
+## 챕터 머리: 1부는 작은 제목, 2부부터는 굵은 구분선 + 큰 제목 (지도를 내려가다 "새 장"임이 보이게)
+func _chapter_head(ch: int, divider: bool) -> Control:
+	var info: Dictionary = CHAPTERS.get(ch, {"kicker": "%d부" % ch, "title": "", "sub": ""})
+	var accent: Color = MARKET_EDGE if ch == 2 else pal["blue"]
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if divider:
+		v.add_child(_gap(10))
+		var line := Control.new()
+		line.custom_minimum_size = Vector2(0, 14)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# 픽셀 물결 구분선: 바다를 지나왔다
+		line.draw.connect(func():
+			var u := 3.0
+			var x := 0.0
+			var k := 0
+			while x < line.size.x:
+				var y := 4.0 + (u if (k / 3) % 2 == 0 else 0.0)
+				line.draw_rect(Rect2(x, y, u, u), Color(accent, 0.9))
+				line.draw_rect(Rect2(x, y + u * 2, u, u), Color(MARKET_ICE, 0.35))
+				x += u
+				k += 1)
+		v.add_child(line)
+		v.add_child(_gap(6))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(row)
+	var kick := _label(String(info["kicker"]), 15 if divider else 13, f_black)
+	kick.add_theme_color_override("font_color", accent)
+	kick.size_flags_vertical = Control.SIZE_SHRINK_END
+	row.add_child(kick)
+	var title := _label(String(info["title"]), 26 if divider else 18, f_black)
+	row.add_child(title)
+	if divider and String(info["sub"]) != "":
+		var sub := _label(String(info["sub"]), 13, f_bold)
+		sub.modulate.a = 0.7
+		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(sub)
+	v.add_child(_gap(4))
+	return v
+
+
 func _room_card(i: int, focus := false) -> Control:
 	var d: Dictionary = levels[i]
 	var st := store.best(d["id"])
+	var market := _chapter_of(i) == 2
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var box := _card_box(pal["paper"], pal["red"] if focus else pal["blue"], pal["shade"], 14)
+	if market:
+		# 어시장 카드: 얼음물 빛 바탕 + 주황 테 (다음 방이면 빨간 테 그대로)
+		box = PixelFrame.box(pal["paper"].lerp(Color("#1d5560"), 0.45), pal["red"] if focus else MARKET_EDGE, 2, 1, true, 18).duplicate()
 	box.set_content_margin_all(12)
 	card.add_theme_stylebox_override("panel", box)
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
