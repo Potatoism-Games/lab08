@@ -1301,9 +1301,13 @@ func _ink_label() -> String:
 
 
 ## 개발자 모드: 스킨을 전부 써 볼 수 있다. 에디터·로컬 실행(디버그 빌드)은 항상 켜짐,
-## 내보낸 웹·APK 에서는 제목을 7번 톡 해서 켠다 (저장 파일 settings/dev_all)
+## 내보낸 웹·APK 에서는 DEV_ALL_DEFAULT 로 시작하고, 제목을 7번 톡 하면 켜고 끈다 (저장 파일 settings/dev_all)
+## TODO(출시 전): DEV_ALL_DEFAULT 를 false 로. 지금은 테스트용으로 모두 열어 둠 (사용자 요청 2026-12-01)
+const DEV_ALL_DEFAULT := true
+
+
 func dev_all() -> bool:
-	return OS.is_debug_build() or bool(store.get_setting("dev_all", false))
+	return OS.is_debug_build() or bool(store.get_setting("dev_all", DEV_ALL_DEFAULT))
 
 
 var _title_taps := 0
@@ -1318,7 +1322,7 @@ func _on_title_tap(ev: InputEvent) -> void:
 	_title_tap_t = now
 	if _title_taps >= 7:
 		_title_taps = 0
-		var on := not bool(store.get_setting("dev_all", false))
+		var on := not bool(store.get_setting("dev_all", DEV_ALL_DEFAULT))
 		store.set_setting("dev_all", on)
 		_toast("개발자 모드 켬: 스킨 전부 열림" if on else "개발자 모드 끔")
 
