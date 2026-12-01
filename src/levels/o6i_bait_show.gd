@@ -7,6 +7,7 @@ const DEF := {
 	"floor": "B4",
 	"title": "먹물 미끼",
 	"tip": "먹물 자국도 연구원이 따라와요.",
+	"talk": ["먹물 냄새로도 낚이려나?"],
 	"teach": "ink_bait",
 	"map": [
 		"######",
