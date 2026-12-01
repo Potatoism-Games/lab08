@@ -56,7 +56,10 @@ func _init() -> void:
      FAIL 모르는 teach id '%s'" % def["teach"]
 			ok = false
 		# 메카닉 필수 검사
-		for mech in def.get("requires", []):
+		var mechs: Array = def.get("requires", []).duplicate()
+		if mechs.has("statue"):
+			mechs.append("push")  # 카트 방은 카트를 실제로 밀어야 풀려야 한다 (가만히 있는 카트만 쓰면 안 됨)
+		for mech in mechs:
 			var vr: Dictionary = Rules.solve(Rules.parse_level(variant(def, mech)), MAX_DEPTH, MAX_STATES)
 			if RELAXED.has(mech):
 				# 방해 요소: 없애면 더 쉬워야(최소 수가 줄거나 원래 방만 못 풀거나) 그 요소가 의미 있다
@@ -111,6 +114,8 @@ static func variant(def: Dictionary, mech: String) -> Dictionary:
 			v["tubes"] = 0
 		"statue":
 			repl = "O"
+		"push":  # 카트를 못 밀면(제자리 벽) 못 풀어야 함. requires 에 statue 가 있으면 저절로 검사
+			v["cartFixed"] = true
 		"water":  # 문어 규칙: 물 칸을 바닥으로
 			repl = "~"
 		"lure":  # 문어 규칙: 물자국이 전혀 안 남으면 못 풀어야 함

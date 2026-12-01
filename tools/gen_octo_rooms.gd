@@ -4,7 +4,7 @@ extends SceneTree
 #   need: 쉼표로 여러 개. 그 메카닉이 없으면 못 풀어야 통과
 #     lure        물자국이 안 남으면 못 풂 (유인 필수)
 #     dry_timing  늘 흠뻑 젖어 있으면 못 풂 (말라 갈 때 지나가기 필수)
-#     statue      카트를 빼면 못 풂
+#     statue      카트를 빼면 못 풂 (push 도 같이 주면 카트를 실제로 밀어야 풂)
 #     water       물 칸을 바닥으로 바꾸면 못 풂 (거의 항상 참이라 기본으로는 안 씀)
 #   guards: 연구원 수, carts: 카트 수, cams: 감시 카메라 수, ink: 먹물 수
 #     tube        먹물이 없으면 못 풂

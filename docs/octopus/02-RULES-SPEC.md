@@ -287,6 +287,7 @@ inkNoTrail?: bool       // 먹물이 자국을 남기지 않음
 inkNoBlind?: bool       // 먹물이 눈을 가리지 않음
 noShock?: bool          // 집게 감전 없음
 noWait?: bool           // 대기 불가
+cartFixed?: bool        // 카트를 밀 수 없음
 ```
 
 `tools/levels_check.gd`의 변형 검사가 쓴다:
@@ -298,6 +299,7 @@ noWait?: bool           // 대기 불가
 | `dry_timing` | `trailOverride = 4` | 늘 흠뻑 젖어 있으면 못 풀어야 함 (말라 갈 때 지나가기가 필수) |
 | `wet_timing` | `trailOverride = 2` | 늘 촉촉(자국 2턴)이면 못 풀어야 함 (물에서 막 나온 진한 자국이 필수, `trail_strength`) |
 | `statue` | `O`를 바닥으로 | 카트 없이는 못 풀어야 함 |
+| `push` | `cartFixed` | 카트를 못 밀면(제자리 벽) 못 풀어야 함. `statue`가 있으면 **저절로 같이 검사**한다 |
 | `tube` | `tubes = 0` | 먹물 없이는 못 풀어야 함 |
 | `ink_bait` | `inkNoTrail` | 먹물이 자국을 안 남기면 못 풀어야 함 (먹물 미끼가 필수) |
 | `ink_blind` | `inkNoBlind` | 먹물이 눈을 못 가리면 못 풀어야 함 |
@@ -328,13 +330,13 @@ noWait?: bool           // 대기 불가
 | 3 | B1 | `o0b_water.gd` | 마르기 전에 | 8 | **water** (보여 주기) | `water` |
 | 4 | B1 | `o0b2_fork.gd` | 두 갈래 길 | 7 |  | `water` |
 | 5 | B1 | `o1_tank.gd` | 08번 수조 | 16 |  | `water` |
-| 6 | B1 | `o1a_cam_show.gd` | 돌아가는 눈 | 4 | **camera** (보여 주기) |  |
+| 6 | B1 | `o1a_cam_show.gd` | 회전 카메라 | 5 | **camera** (보여 주기) + 기다리기 (안내에 대기 `→·→→→`) |  |
 | 7 | B1 | `o6a_camera.gd` | 감시 카메라 | 8 |  | `water`, `enemy` |
-| 8 | B1 | `o1b_cam_wait.gd` | 물가의 카메라 | 9 |  | `water`, `enemy` |
+| 8 | B1 | `o1b_cam_wait.gd` | 물가의 CCTV | 9 | 처음 혼자 기다려 보는 방 | `water`, `enemy` |
 | 9 | B1 | `o6b_cameras.gd` | 카메라 두 대 | 8 |  | `water`, `enemy` |
 | 10 | B2 | `o2a_res_show.gd` | 복도 너머 | 4 | **researcher** (보여 주기) |  |
 | 11 | B2 | `o2b2_res_cross.gd` | 엇갈린 길 | 8 |  | `water`, `enemy` |
-| 12 | B2 | `o0c_cross.gd` | 순찰 통로 | 8 | **wait_water** (보여 주기) | `enemy` |
+| 12 | B2 | `o0c_cross.gd` | 순찰 통로 | 8 | **wait_water** (보여 주기): 물 위에선 기다려도 안 마름, 연구원이 지나갈 때까지 | `enemy` |
 | 13 | B2 | `o2c_wait_pool.gd` | 물가에서 기다리기 | 7 |  | `water`, `wait` |
 | 14 | B2 | `o3b_two.gd` | 두 명의 순찰 | 8 |  | `water`, `enemy` |
 | 15 | B2 | `o2_observe.gd` | 관찰실 | 10 | **trail_lure** (보여 주기) | `water`, `lure` |
@@ -345,7 +347,7 @@ noWait?: bool           // 대기 불가
 | 20 | B3 | `o4b_push.gd` | 좁은 통로 | 7 |  | `water` |
 | 21 | B3 | `o4c_block_show.gd` | 카트 가림막 | 6 | **cart_block** (보여 주기) | `statue` |
 | 22 | B3 | `o2b_cart_intro.gd` | 카트 한 대 | 10 |  | `water`, `statue` |
-| 23 | B3 | `o4d_cart_shelf.gd` | 선반 사이 | 6 |  | `statue` |
+| 23 | B3 | `o4d_cart_shelf.gd` | 선반 사이 | 8 | 카트를 순찰 줄로 밀어 넣기 (2026-12-02 교체) | `water`, `statue` (+`push`) |
 | 24 | B3 | `o3_cart.gd` | 장비 보관실 | 15 |  | `water`, `statue` |
 | 25 | B4 | `o6g_ink_show.gd` | 먹물 한 방 | 7 | **ink_blind** (보여 주기) | `water`, `tube`, `ink_blind` |
 | 26 | B4 | `o6d_ink_cam.gd` | 카메라에 먹물 | 9 |  | `water`, `tube`, `ink_blind` |
@@ -363,6 +365,10 @@ noWait?: bool           // 대기 불가
 | 도전 | B3 | `o5_center.gd` | 중앙 수조실 | 20 | | `water`, `lure`, `statue` |
 
 카메라 규칙을 바꾸면서(2026-12-01, 5절: 돈 뒤에만 봄) 7·8·25·26·27번 방은 카메라 없이 또는 먹물 없이도 풀리게 돼서 생성기로 다시 뽑았다. 8번은 par 7 → 9. 26·27번은 너무 쉬워져서(솔버 상태 62, 16개) par 8 이상·상태 수 많은 후보로 한 번 더 뽑았다: 26번 par 9 (상태 2284), 27번 par 10 (상태 3873).
+
+**2026-12-02 플레이 테스트 반영:**
+- 8번 방부터 대기가 필요한데 12번에서야 대기를 알려 줬다. 6번 카메라 보여 주기 방에서 "카메라가 다음에 볼 칸 앞에서 한 턴 가만히" 하도록 바꿨다 (카메라는 돈 다음에만 보므로 다음에 볼 칸에 서 있을 때만 잡힌다). 8번이 처음 혼자 기다리는 방, 12번은 연구원 + 물 위에서 기다리기
+- 23번 "선반 사이"는 카트가 처음부터 시야를 막고 있어서 밀지 않고 최단 길로 걸어가면 풀렸고, 연구원 순찰로가 한 칸이라 움직이지 않아 버그처럼 보였다. 두 칸을 오가는 연구원의 줄로 카트를 밀어 넣어야 하는 방으로 바꿨다. 같은 실수를 막으려고 `levels_check`가 카트 방마다 `push` 변형(카트를 못 밀게)도 검사한다. 지금 카트 방 중 이 검사에 걸린 건 23번뿐이었다
 
 **방 고르기 기준 (모바일 입문자):** 5x5~7x7 안쪽의 작은 방. 생성기 후보 중 풀이에 "바로 되돌아가기"(→← 같은 연속)와 대기가 적은 방을 고른다 (`noback=1`). 보스 방은 집게를 꾀느라 되돌아가기가 생기는데 그대로 둔다.
 

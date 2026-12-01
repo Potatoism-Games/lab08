@@ -93,6 +93,7 @@ class Level:
 	var ink_no_blind := false  # 검증용: 먹물이 눈을 가리지 않음 (먹물 눈가림이 필수인지)
 	var no_shock := false  # 검증용: 감전 없음
 	var no_wait := false  # 검증용: 대기 불가
+	var cart_fixed := false  # 검증용: 카트를 밀 수 없음 (카트를 밀어야 풀리는지)
 	var exit_dist := PackedInt32Array()  # exit_dist() 가 처음 부를 때 채운다
 	var paths: Array = []  # 적마다 순찰 경로 Array[Vector2i] (조교만, 경비는 빈 배열). 매 턴 사전 조회를 피하려고 미리 바꿔 둔다
 
@@ -193,6 +194,7 @@ static func parse_level(def: Dictionary) -> Level:
 		L.ink_no_blind = bool(def.get("inkNoBlind", false))
 		L.no_shock = bool(def.get("noShock", false))
 		L.no_wait = bool(def.get("noWait", false))
+		L.cart_fixed = bool(def.get("cartFixed", false))
 	return L
 
 
@@ -577,6 +579,8 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		if tank_intact(L, s, mx, my) and not claw_next_to(s, mx, my):
 			return null  # 수조는 집게가 바로 옆에 있을 때만 깨진다 (헛되이 깨서 막히는 일 방지)
 		if statue_at(s, mx, my) >= 0:
+			if L.cart_fixed:
+				return null
 			var qx := mx + DX[a]
 			var qy := my + DY[a]
 			if tile_at(L, qx, qy) != "." or statue_at(s, qx, qy) >= 0 or guard_at(s, qx, qy, -1) >= 0:
