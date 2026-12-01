@@ -1,6 +1,6 @@
 extends RefCounted
 
-# 문어 버전: 카메라 혼자 써 보기: 한 번 기다렸다 지나간다. 카메라 규칙을 "돌아갈 쪽만"으로 바꾸며(2026-12-01) 생성기(seed=11 cams=1 need=water,enemy w=6 h=7)로 다시 뽑은 방.
+# 문어 버전: 카메라 혼자 써 보기: 한 번 기다렸다 지나간다. 카메라 규칙을 바꾸며(2026-12-01, 돈 뒤에만 봄) 생성기(seed=11 cams=1 need=water,enemy w=6 h=7)로 다시 뽑은 방.
 const DEF := {
 	"id": "o1b-cam-wait",
 	"rules": "octopus",

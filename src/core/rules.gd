@@ -359,12 +359,12 @@ static func cam_look(g: Guard) -> int:
 	return g.facing if g.blind > 0 else (g.facing + 1) % 4
 
 
-## 문어 규칙 카메라인가: 지금 보는 방향이 아니라 돌아갈 쪽만 잡는다 (명세 5절)
+## 문어 규칙 카메라인가: 돈 뒤(6절 9단계)에만 보고, 판에는 그 방향을 "지금 보는 곳"으로 그린다 (명세 5절)
 static func cam_danger(L: Level, g: Guard) -> bool:
 	return L != null and L.octo and g.type == "guard"
 
 
-## 그릴 시야 = 다음 행동 뒤에 들키는 칸. 연구원·미대 경비는 지금 시야, 문어 규칙 카메라는 돌아갈 쪽 (명세 5절)
+## 그릴 시야 = 다음 행동 뒤에 들키는 칸. 연구원·미대 경비는 지금 시야, 문어 규칙 카메라는 cam_look 방향 (명세 5절)
 static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	var cam := cam_danger(L, g)

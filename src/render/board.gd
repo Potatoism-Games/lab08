@@ -2121,26 +2121,27 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 				var kind := "aide" if g.type == "aide" else "guard"
 				if octo and kind == "guard":
 					# 감시 카메라: 위·오른쪽·아래 세 장, 왼쪽은 오른쪽을 뒤집어서
-					var cam: String = ["octo/camera_up", "octo/camera_right", "octo/camera_down", "octo/camera_right"][g.facing]
+					# 판에 보이는 방향 = 이번 행동 뒤에 들키는 방향 (Rules.cam_look, 명세 5절). 시야 칸도 이 방향
+					var cf: int = Rules.cam_look(g)
+					var cam: String = ["octo/camera_up", "octo/camera_right", "octo/camera_down", "octo/camera_right"][cf]
 					var cc: Vector2 = foot - Vector2(0, S * 0.36)
 					var blind_now: bool = g.blind > 0 and _projectile.is_empty()
 					var jit := Vector2.ZERO
 					if blind_now and not reduce_motion:
 						jit.x = sin(ts / 55.0) * S * 0.015  # 지지직: 렌즈가 가려져 떨림
-					_tex_c(_sprite(cam), cc + jit, S * 0.78, Color.WHITE, g.facing == 3)
-					var lens := cc + jit + Vector2(Rules.DX[g.facing] * S * 0.05, -S * 0.19)  # 빨간 렌즈 쪽
+					_tex_c(_sprite(cam), cc + jit, S * 0.78, Color.WHITE, cf == 3)
+					var lens := cc + jit + Vector2(Rules.DX[cf] * S * 0.05, -S * 0.19)  # 빨간 렌즈 쪽
 					if blind_now:
 						_ink_face(lens, S * 0.17, ts)
 						_blind_bubble(cc + Vector2(S * 0.34, -S * 0.32), g.blind)
 					else:
 						_wipe_off(it["i"], lens, S * 0.17, ts)
-						# 도는 쪽 화살표 (늘 보임): 들키는 건 지금 방향이 아니라 이 화살표가 가리키는 다음 방향 (명세 5절)
-						var la := atan2(Rules.DY[g.facing], Rules.DX[g.facing])
-						var lf: int = Rules.cam_look(g)
-						var la1 := la + PI / 2
-						var acol := Color(pal["red"], 0.85)
-						_parc(cc, S * 0.5, la + 0.35, la1, 10, acol, maxf(2.0, S * 0.05), true)
-						_chevron(cc + Vector2(cos(la1), sin(la1)) * S * 0.5, lf, S * 0.1, acol)
+						# 다음에 도는 쪽만 살짝: 지금 방향에서 시계방향으로 짧은 호 + 꺾쇠
+						var la := atan2(Rules.DY[cf], Rules.DX[cf])
+						var la1 := la + 1.05
+						var acol := Color(pal["red"], 0.8)
+						_parc(cc, S * 0.46, la + 0.3, la1, 8, acol, maxf(2.0, S * 0.045), true)
+						_chevron(cc + Vector2(cos(la1), sin(la1)) * S * 0.46, (cf + 1) % 4, S * 0.09, acol)
 					_badge(it["i"], g, cc + Vector2(S * 0.32, -S * 0.3), ts)
 					continue
 				var spec := _facing_sprite("octo/researcher" if octo else kind, g.facing)
@@ -2863,22 +2864,14 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 				_ghost_octo(Vector2(w), 2, a * clampf((k - 0.5) * 3.0, 0.0, 1.0))
 		"camera":
 			var g = cur.guards[plan["g"]]
-			var nf: int = (g.facing + 1) % 4
-			var x: int = g.x
-			var y: int = g.y
-			var sight: Color = pal["sight_px"]
-			for i in Rules.vision_range(g, L):
-				x += Rules.DX[nf]
-				y += Rules.DY[nf]
-				if Rules.tile_at(L, x, y) == "#" or Rules.statue_at(cur, x, y) >= 0:
-					break
-				draw_rect(Rect2(Vector2(x * S + 3, y * S + 3), Vector2(S - 6, S - 6)), Color(sight, sight.a * a * clampf(k * 2.5, 0.0, 1.0)))
-			# 도는 화살: 지금 방향 → 다음 방향
+			# 도는 화살만: 지금 보는 방향 → 다음 방향 (다음 시야 칸은 미리 그리지 않는다. 헷갈린다는 피드백, 2026-12-01)
+			var lf: int = Rules.cam_look(g)
+			var nf: int = (lf + 1) % 4
 			var c := _center(Vector2i(g.x, g.y)) - Vector2(0, S * 0.36)
-			var a0 := atan2(Rules.DY[g.facing], Rules.DX[g.facing])
+			var a0 := atan2(Rules.DY[lf], Rules.DX[lf])
 			var a1 := a0 + PI / 2 * _ease(clampf(k * 1.5, 0.0, 1.0))
 			_parc(c, S * 0.55, a0, a1, 16, Color(pal["red"], a), maxf(2.5, S * 0.07), true)
-			_chevron(c + Vector2(cos(a1), sin(a1)) * S * 0.55, nf if a1 - a0 > PI / 4 else g.facing, S * 0.13, Color(pal["red"], a))
+			_chevron(c + Vector2(cos(a1), sin(a1)) * S * 0.55, nf if a1 - a0 > PI / 4 else lf, S * 0.13, Color(pal["red"], a))
 		"researcher":
 			var gi: int = plan["g"]
 			var g2 = cur.guards[gi]
