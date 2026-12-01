@@ -23,7 +23,7 @@ var W := 7
 var H := 9
 var PAR_MIN := 12
 var PAR_MAX := 26
-var EXTRA := {}  # 실험용 규칙 수치 (maxWater, trailTable, splash)
+var EXTRA := {}  # 실험용 레벨 수치 (maxWater)
 
 
 func carve() -> Array:
@@ -186,20 +186,9 @@ func _init() -> void:
 	PAR_MIN = int(args["parmin"])
 	PAR_MAX = int(args["parmax"])
 	var needs: PackedStringArray = String(args["need"]).split(",", false)
-	# 실험용 수치: maxw=6 trail=0,0,2,2,4,4,4 (수분 0..max 순서) splash=3
+	# 실험용 수치: maxw=4 (최대 수분)
 	if args.has("maxw"):
 		EXTRA["maxWater"] = int(args["maxw"])
-	if args.has("trail"):
-		var tt: Array = []
-		for x in String(args["trail"]).split(",", false):
-			tt.append(int(x))
-		EXTRA["trailTable"] = tt
-	if args.has("splash"):
-		EXTRA["splash"] = int(args["splash"])
-	if args.has("tvis"):
-		EXTRA["trackVision"] = int(args["tvis"])
-	if args.has("tspeed"):
-		EXTRA["trackSpeed"] = int(args["tspeed"])
 	var n_guards := int(args["guards"])
 	var n_carts := int(args["carts"])
 	var n_cams := int(args.get("cams", "0"))

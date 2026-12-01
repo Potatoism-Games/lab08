@@ -313,15 +313,26 @@ func test_hints() -> void:
 	var s3 = Rules.create_state(L2)
 	var wp3 := Hints.waypoint(L2, s3, [Rules.THROW + 1, 1])
 	check(wp3["key"] == "ink" and wp3["dir"] == 1 and wp3["steps"] == 0, "힌트: 먹물 차례면 먹물 + 방향 (got %s %d)" % [wp3["key"], wp3["dir"]])
-	# 막힘: 물 칸을 지나쳐 되돌아오면 말라서 못 나감 → 되돌릴 수 계산
-	var hist: Array = [s]
+	# 막힘: 물에 가다 말고 되돌아와 수분 2로 시작점에 서면 못 나감
 	var cur = s
-	for a in [1, 1, 3, 3]:  # 물에 가다 말고 되돌아와 수분 2로 시작점에 섬 (물까지 4칸)
+	for a in [1, 1, 3, 3]:
 		cur = Rules.step(L, cur, a, false)
-		hist.append(cur)
-	var stuck := Hints.plan(L, cur)
-	var back := Hints.undo_to_solvable(L, hist)
-	check(not stuck["ok"] and back == 1, "힌트: 막히면 되돌릴 수 알려 줌 (plan %s, back %d)" % [str(stuck["ok"]), back])
+	check(not Hints.plan(L, cur)["ok"], "힌트: 막힌 자리면 풀이 없음")
+	# 나눠 풀기: 조금씩 돌려도 한 번에 푼 것과 같은 길이, 기억한 결과는 바로 나옴
+	var Lb = Rules.parse_level(Levels.all()[30])
+	var sb = Rules.create_state(Lb)
+	Hints.clear_cache()
+	var job := Hints.start(Lb, sb)
+	var rounds := 0
+	while not Hints.run_states(job, 50):
+		rounds += 1
+	check(rounds > 1 and job["result"]["ok"] and job["result"]["path"].size() == int(Levels.all()[30]["par"]),
+		"힌트: 여러 번에 나눠 풀어도 최단 (%d번)" % rounds)
+	check(Hints.start(Lb, sb)["done"], "힌트: 같은 상태는 기억해 둔 결과로 바로")
+	var mid = Rules.step(Lb, sb, job["result"]["path"][0], false)
+	var again := Hints.start(Lb, mid)
+	check(again["done"] and again["result"]["path"].size() == job["result"]["path"].size() - 1,
+		"힌트: 풀이 위의 다음 상태도 바로 (남은 풀이)")
 
 
 func test_events() -> void:
