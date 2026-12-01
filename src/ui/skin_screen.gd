@@ -107,36 +107,106 @@ func _room_cleared(e: Dictionary) -> bool:
 	return i >= 0 and m.store.best(m.levels[i]["id"]) > 0
 
 
+# ---------- 카드 꾸미기: 등급 · 움직이는 미리보기 · 가격표 (2026-12-01 "사고 싶게") ----------
+# 등급: 기본(무료·광고·방 클리어) / 레어(다이아 250 미만) / 에픽(250 이상) / 전설(rare 표시)
+# 잠긴 스킨도 어둡게 가리지 않고 제 색 그대로 보여 준다 (갖고 싶어야 하니까). 자물쇠는 귀퉁이에 작게.
+const TIER := {
+	"basic": {"name": "기본", "col": Color("#5fa7a2"), "bg": Color("#22383a")},
+	"rare": {"name": "레어", "col": Color("#4c9bff"), "bg": Color("#1c2c4a")},
+	"epic": {"name": "에픽", "col": Color("#b06cff"), "bg": Color("#2c1f48")},
+	"legend": {"name": "전설", "col": Color("#ffd166"), "bg": Color("#40311a")},
+}
+# 상세 창의 한 줄 소개
+const DESC := {
+	"classic": "수조를 나온 그 문어. 언제 봐도 귀엽다.",
+	"blue_ring": "작지만 위험한 파란 고리. 연구원이 제일 무서워한다.",
+	"glass": "속이 다 비치는 유리문어. 숨길 게 없다.",
+	"takoyaki": "고소한 냄새가 나는 기분이다.",
+	"lab": "연구원 가운으로 위장. 아무도 의심하지 않는다.",
+	"astronaut": "다음 목표는 우주 정거장 탈출.",
+	"pirate": "수조 일곱 개를 털어 온 전설의 해적.",
+	"golden": "단 한 마리. 지나간 자리도 반짝인다.",
+	"dumbo": "심해에서 귀를 팔랑이며 날아다니는 덤보문어.",
+	"mimic": "줄무늬로 뭐든 흉내 내는 흉내문어.",
+	"glow": "깊은 바다의 빛. 어두운 복도에서 더 예쁘다.",
+	"painter": "미대 건물에서 몰래 넘어온 화가.",
+	"chef": "오늘의 요리는 문어가 아니다. 아마도.",
+	"cat": "냥. 아니 문어. 아니 냥.",
+	"party": "탈출 기념 파티는 미리 해 둔다.",
+	"ninja": "물자국도 안 남길 것 같은 닌자.",
+	"king": "실험실은 이제 내 왕국이다.",
+	"patched": "보스를 이기고 돌아온 실패작. 꿰맨 자국이 훈장.",
+}
+
+var _previews: Array = []  # 움직이는 미리보기 Control 들
+var _detail: Control
+var _detail_pv: Control
+var _detail_e := {}
+
+
+func _ready() -> void:
+	set_process(true)
+
+
+func _process(_dt: float) -> void:
+	if not visible:
+		return
+	for pv in _previews:
+		if is_instance_valid(pv):
+			pv.queue_redraw()
+
+
+func tier_of(e: Dictionary) -> String:
+	if e.get("rare", false):
+		return "legend"
+	if String(e.get("unlock", "")) == "gems":
+		return "epic" if int(e.get("price", 0)) >= 250 else "rare"
+	return "basic"
+
+
 func refresh() -> void:
 	for c in grid.get_children():
 		c.queue_free()
+	_previews.clear()
 	var placeholder := skins_script() == null
-	note.text = "스킨 그림은 곧 들어와요. 지금은 자리만 보여요." if placeholder else ""
-	note.visible = placeholder
+	note.text = "스킨 그림은 곧 들어와요. 지금은 자리만 보여요." if placeholder else "카드를 누르면 크게 돌려 볼 수 있어요"
+	note.visible = true
 	for e in entries():
 		grid.add_child(_card(e, placeholder))
+	# 개발용: --skin_detail=id 로 상세 창 바로 열기 (스크린샷)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--skin_detail="):
+			var want := a.trim_prefix("--skin_detail=")
+			for e in entries():
+				if String(e.get("id", "")) == want:
+					open_detail(e)
 
 
 func _card(e: Dictionary, placeholder: bool) -> Control:
 	var id := String(e.get("id", ""))
 	var sel := current(m.store) == id
 	var owned := is_owned(e)
+	var tk := tier_of(e)
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var box: StyleBox = m._card_box(m.pal["paper"], m.pal["red"] if sel else m.pal["blue"], m.pal["shade"], 14)
-	box.set_content_margin_all(12)
+	box.set_content_margin_all(10)
 	card.add_theme_stylebox_override("panel", box)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 5)
 	card.add_child(v)
-	# 미리보기
+	# 미리보기 (눌러서 크게 보기)
 	var pv := Control.new()
-	pv.custom_minimum_size = Vector2(0, 96)
+	pv.custom_minimum_size = Vector2(0, 112)
 	pv.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	pv.draw.connect(func(): _draw_preview(pv, e, owned, placeholder))
+	pv.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	pv.draw.connect(func(): _draw_card_preview(pv, e, owned, sel, placeholder))
+	pv.gui_input.connect(func(ev): _on_preview_input(ev, e, placeholder))
 	v.add_child(pv)
+	_previews.append(pv)
 	var name_l: Label = m._label(String(e.get("name", id)), 15, m.f_black)
 	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_l.add_theme_color_override("font_color", TIER[tk]["col"] if tk != "basic" else m.pal["ink"])
 	v.add_child(name_l)
 	var st: Label = m._label(_status_text(e, sel, owned), 13, m.f_bold)
 	st.modulate.a = 0.7
@@ -146,6 +216,12 @@ func _card(e: Dictionary, placeholder: bool) -> Control:
 	return card
 
 
+func _on_preview_input(ev: InputEvent, e: Dictionary, placeholder: bool) -> void:
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and not placeholder:
+		m.sfx.play("tap")
+		open_detail(e)
+
+
 func _status_text(e: Dictionary, sel: bool, owned: bool) -> String:
 	if sel:
 		return "사용 중"
@@ -153,7 +229,7 @@ func _status_text(e: Dictionary, sel: bool, owned: bool) -> String:
 		return "보유"
 	match String(e.get("unlock", "free")):
 		"gems":
-			return "다이아 %d개" % int(e.get("price", 0))
+			return "%s 스킨" % TIER[tier_of(e)]["name"]
 		"ad":
 			return "광고 보면 받아요"
 		"clear":
@@ -173,13 +249,13 @@ func _action(e: Dictionary, sel: bool, owned: bool, placeholder: bool) -> Contro
 	else:
 		match String(e.get("unlock", "free")):
 			"gems":
-				b = m._ink("다이아로 사기", "", "blue", func(): _buy(e), 14)
+				b = m._ink(str(int(e.get("price", 0))), "gem", "blue", func(): _buy(e), 15, 16.0)
 			"ad":
 				var ad: Dictionary = m.wallet.ad_status()
-				b = m._ink("광고 보고 받기" if ad["ok"] else ad["why"], "", "blue", func(): _watch_ad(e), 14)
+				b = m._ink("광고 보고 받기" if ad["ok"] else ad["why"], "tv", "blue", func(): _watch_ad(e), 14, 16.0)
 				b.disabled = not ad["ok"]
 			_:
-				b = m._ink("잠김", "", "paper", func(): pass, 14)
+				b = m._ink("잠김", "lock", "paper", func(): pass, 14, 14.0)
 				b.disabled = true
 	if placeholder and id.begins_with("_ph_"):
 		b.disabled = true
@@ -188,7 +264,183 @@ func _action(e: Dictionary, sel: bool, owned: bool, placeholder: bool) -> Contro
 	return b
 
 
+## 스킨 한 마리를 정수 도트로 그린다. view = front|side|back, flip = 좌우 뒤집기
+func _draw_skin(ci: CanvasItem, id: String, view: String, flip: bool, foot: Vector2, dot: float) -> void:
+	var sk = skins_script()
+	if sk == null:
+		return
+	var name := "octo/octo_" + view
+	var t: Texture2D = sk.tex(name, id)
+	if t == null:
+		return
+	var sz := t.get_size() * dot
+	var pos := Vector2(foot.x - sz.x / 2.0, foot.y - sz.y).round()
+	if flip:
+		ci.draw_set_transform(Vector2(pos.x * 2.0 + sz.x, 0), 0.0, Vector2(-1, 1))
+		ci.draw_texture_rect(t, Rect2(pos, sz), false)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
+		ci.draw_texture_rect(t, Rect2(pos, sz), false)
+	sk.draw_props(ci, id, name, sz.y, sz.x, flip, Time.get_ticks_msec(), 1.0, Vector2(pos.x + sz.x / 2.0, pos.y + sz.y))
+
+
+## 등급색 무대: 계단식 띠 배경 + (에픽·전설) 반짝이는 별 + (전설) 지나가는 빛줄기
+func _draw_stage(ci: CanvasItem, r: Rect2, tier_key: String, u: float) -> void:
+	var tier: Dictionary = TIER[tier_key]
+	var bg: Color = tier["bg"]
+	var col: Color = tier["col"]
+	var bands := 4
+	var bh := floorf(r.size.y / bands / u) * u
+	for i in bands:
+		var y0 := r.position.y + bh * i
+		var hh := bh if i < bands - 1 else r.end.y - y0
+		ci.draw_rect(Rect2(Vector2(r.position.x, y0), Vector2(r.size.x, hh)), bg.lightened(0.06 * (bands - 1 - i)))
+	# 바닥 띠
+	ci.draw_rect(Rect2(Vector2(r.position.x, r.end.y - u * 6), Vector2(r.size.x, u * 6)), bg.darkened(0.3))
+	ci.draw_rect(Rect2(Vector2(r.position.x, r.end.y - u * 6), Vector2(r.size.x, u)), Color(col, 0.6))
+	var tick := int(Time.get_ticks_msec() / 160)
+	if tier_key == "epic" or tier_key == "legend":
+		var spots := [Vector2(0.12, 0.2), Vector2(0.85, 0.15), Vector2(0.2, 0.6), Vector2(0.9, 0.55), Vector2(0.5, 0.1)]
+		for i in spots.size():
+			var ph := (tick + i * 3) % 6
+			if ph < 3:
+				var p: Vector2 = ((r.position + r.size * spots[i]) / u).round() * u
+				var sc: Color = col.lightened(0.35)
+				ci.draw_rect(Rect2(p, Vector2(u, u)), sc)
+				if ph == 1:  # 십자 반짝
+					for d in [Vector2(-u, 0), Vector2(u, 0), Vector2(0, -u), Vector2(0, u)]:
+						ci.draw_rect(Rect2(p + d, Vector2(u, u)), Color(sc, 0.7))
+	if tier_key == "legend":
+		# 2.4초마다 왼쪽에서 오른쪽으로 비스듬한 빛줄기 (도트 계단)
+		var k := fmod(Time.get_ticks_msec() / 2400.0, 1.0)
+		if k < 0.5:
+			var x0 := r.position.x + (r.size.x + r.size.y) * (k / 0.5) - r.size.y
+			var rows := int(r.size.y / u)
+			for j in rows:
+				var x := floorf((x0 + j * u) / u) * u
+				if x >= r.position.x and x + u * 3 <= r.end.x:
+					ci.draw_rect(Rect2(Vector2(x, r.position.y + j * u), Vector2(u * 3, u)), Color(1, 1, 0.85, 0.28))
+	# 테두리 (등급색 한 도트)
+	ci.draw_rect(Rect2(r.position, Vector2(r.size.x, u)), col)
+	ci.draw_rect(Rect2(Vector2(r.position.x, r.end.y - u), Vector2(r.size.x, u)), col)
+	ci.draw_rect(Rect2(r.position, Vector2(u, r.size.y)), col)
+	ci.draw_rect(Rect2(Vector2(r.end.x - u, r.position.y), Vector2(u, r.size.y)), col)
+
+
+func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, placeholder: bool) -> void:
+	var id := String(e.get("id", ""))
+	var u := 3.0  # UI 도트 (pixel_frame.gd U 와 같음)
+	var r := Rect2(Vector2.ZERO, (ci.size / u).floor() * u)
+	var tk := tier_of(e)
+	_draw_stage(ci, r, tk, u)
+	var sk = skins_script()
+	if sk != null and not placeholder:
+		# 통통: 0.4초마다 한 도트 들썩
+		var hop := u if int(Time.get_ticks_msec() / 400) % 2 == 0 else 0.0
+		var foot := Vector2(r.get_center().x, r.end.y - u * 7 - hop)
+		ci.draw_rect(Rect2(Vector2(r.get_center().x - u * 9, r.end.y - u * 7), Vector2(u * 18, u * 2)), Color(0, 0, 0, 0.35))
+		_draw_skin(ci, id, "front", false, foot, u)
+	elif _octo_tex:
+		var th := r.size.y * 0.62
+		var tw := th * _octo_tex.get_width() / _octo_tex.get_height()
+		ci.draw_texture_rect(_octo_tex, Rect2(r.get_center() - Vector2(tw, th) / 2.0, Vector2(tw, th)), false, Color(0.35, 0.4, 0.42))
+	# 등급 꼬리표 (왼쪽 위)
+	if tk != "basic":
+		var tag: String = TIER[tk]["name"]
+		var fs := 15
+		var tw2: float = m.f_bold.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		ci.draw_rect(Rect2(r.position, Vector2(ceilf((tw2 + u * 4) / u) * u, u * 7)), TIER[tk]["col"])
+		ci.draw_string(m.f_bold, r.position + Vector2(u * 2, u * 5 + 1), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#1a1420"))
+	# 상태 표시 (오른쪽 위): 사용 중 체크 / 잠김 자물쇠
+	var corner := Vector2(r.end.x - u * 6, r.position.y + u * 6)
+	if sel:
+		Icons.draw_bitmap(ci, ["......#", ".....##", "#...##.", "##.##..", ".###...", "..#...."], corner, u, Color("#7be08a"))
+	elif not owned:
+		Icons.draw_bitmap(ci, Icons.BITMAPS["lock"], corner, u, Color("#ffd166"))
+	if placeholder and id.begins_with("_ph_"):
+		Icons.draw_bitmap(ci, ["..###..", ".#...#.", ".....#.", "....#..", "...#...", ".......", "...#..."], r.get_center() - Vector2(0, 10), u, Color("#e8e4da"))
+
+
+# ---------- 상세 창: 크게, 빙글빙글 돌려 보기 ----------
+
+func open_detail(e: Dictionary) -> void:
+	_detail_e = e
+	if _detail == null:
+		_detail = Control.new()
+		_detail.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(_detail)
+		var dim := ColorRect.new()
+		dim.color = Color(0.03, 0.05, 0.06, 0.78)
+		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+		dim.gui_input.connect(_on_dim_input)
+		_detail.add_child(dim)
+	for c in _detail.get_children():
+		if c is CenterContainer:
+			c.queue_free()
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(320, 0)
+	var box: StyleBox = m._card_box(m.pal["paper"], m.pal["blue"], m.pal["shade"], 14)
+	card.add_theme_stylebox_override("panel", box)
+	center.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	card.add_child(v)
+	_detail_pv = Control.new()
+	_detail_pv.custom_minimum_size = Vector2(0, 210)
+	_detail_pv.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_detail_pv.draw.connect(_draw_detail)
+	v.add_child(_detail_pv)
+	_previews.append(_detail_pv)
+	var tk := tier_of(e)
+	var t: Label = m._label(String(e.get("name", "")), 24, m.f_black)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.add_theme_color_override("font_color", TIER[tk]["col"] if tk != "basic" else m.pal["ink"])
+	v.add_child(t)
+	var sub: Label = m._label("%s 스킨" % TIER[tk]["name"], 13, m.f_bold)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.modulate.a = 0.7
+	v.add_child(sub)
+	var d: Label = m._label(String(DESC.get(String(e.get("id", "")), "")), 15, m.f_regular)
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(d)
+	var id := String(e.get("id", ""))
+	v.add_child(_action(e, current(m.store) == id, is_owned(e), false))
+	var close: Control = m._ink("닫기", "", "ghost", func(): _detail.visible = false, 15)
+	m._paint_button(close)
+	v.add_child(close)
+	_detail.visible = true
+
+
+func _on_dim_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and ev.pressed:
+		_detail.visible = false
+
+
+func _draw_detail() -> void:
+	var ci := _detail_pv
+	var e := _detail_e
+	var u := 3.0
+	var r := Rect2(Vector2.ZERO, (ci.size / u).floor() * u)
+	_draw_stage(ci, r, tier_of(e), u)
+	# 0.7초마다 앞 → 옆 → 뒤 → 반대 옆 으로 돈다
+	var step := int(Time.get_ticks_msec() / 700) % 4
+	var view: String = ["front", "side", "back", "side"][step]
+	var flip := step == 3
+	var hop := u if int(Time.get_ticks_msec() / 350) % 2 == 0 else 0.0
+	var dot := u * 2.0
+	var foot := Vector2(r.get_center().x, r.end.y - u * 9 - hop)
+	ci.draw_rect(Rect2(Vector2(r.get_center().x - dot * 9, r.end.y - u * 9), Vector2(dot * 18, dot * 2)), Color(0, 0, 0, 0.35))
+	_draw_skin(ci, String(e.get("id", "")), view, flip, foot, dot)
+
+
 func _select(id: String) -> void:
+	if _detail:
+		_detail.visible = false
 	m.store.set_setting("skin", id)
 	m._apply_skin()
 	refresh()
@@ -215,32 +467,3 @@ func _watch_ad(e: Dictionary) -> void:
 			m._toast("광고를 끝까지 봐야 받을 수 있어요")
 		refresh()
 	m.wallet.show_rewarded(self, done, reward)
-
-
-func _draw_preview(ci: Control, e: Dictionary, owned: bool, placeholder: bool) -> void:
-	var c := ci.size / 2.0
-	var sz := minf(ci.size.x, ci.size.y)
-	# 바닥 타일 한 장 위에 세운다 (판과 같은 색)
-	var floor_r := Rect2(c - Vector2(sz, sz) * 0.45, Vector2(sz, sz) * 0.9)
-	ci.draw_rect(floor_r, Color("#3f3a30"))
-	ci.draw_rect(floor_r, Color("#24403f"), false, 3.0)
-	var sk = skins_script()
-	if sk != null:
-		sk.draw_preview(ci, String(e.get("id", "")), c, sz * 0.8, m.board._q() * 2.0)  # 판 도트의 2배 (카드에서 읽히게)
-	elif _octo_tex:
-		var th := sz * 0.62
-		var tw := th * _octo_tex.get_width() / _octo_tex.get_height()
-		var tint := Color.WHITE if String(e.get("id", "")) == DEFAULT_SKIN else Color(0.35, 0.4, 0.42)
-		ci.draw_texture_rect(_octo_tex, Rect2(c - Vector2(tw, th) / 2.0, Vector2(tw, th)), false, tint)
-	if not owned:
-		# 잠김: 어둡게 덮고 자물쇠
-		ci.draw_rect(floor_r, Color(0, 0, 0, 0.45))
-		_lock(ci, c + Vector2(0, sz * 0.05), sz * 0.16)
-	if placeholder and String(e.get("id", "")).begins_with("_ph_"):
-		Icons.draw_bitmap(ci, ["..###..", ".#...#.", ".....#.", "....#..", "...#...", ".......", "...#..."], c - Vector2(0, sz * 0.18), 3.0, Color("#e8e4da"))
-
-
-## 픽셀 자물쇠 (3px 도트)
-func _lock(ci: Control, c: Vector2, _r: float) -> void:
-	var rows := [".###.", "#...#", "#...#", "#####", "##.##", "##.##", "#####"]
-	Icons.draw_bitmap(ci, rows, c, 3.0, Color("#ffd166"))
