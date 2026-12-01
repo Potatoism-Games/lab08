@@ -24,6 +24,5 @@ const DEF := {
 	"requires": ["water", "lure", "wet_timing"],
 	"tutorial": true,
 	"par": 12,
-	"guide": "→↓↓·↓↑←←←↓↓←",
 	"solution": "→↓↓·↓↑←←←↓↓←",
 }
