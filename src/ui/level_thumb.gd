@@ -58,6 +58,9 @@ func _draw_octo() -> void:
 			match t:
 				Rules.WATER:
 					draw_rect(r.grow(-s * 0.12), pal["water"])
+				"I":  # 얼음 진열대 (어시장, 명세 15-2)
+					draw_rect(r.grow(-s * 0.1), Color("#cfeff5"))
+					draw_rect(Rect2(r.position + Vector2(s * 0.2, s * 0.2), Vector2(s * 0.25, s * 0.12)), Color.WHITE)
 				"E":
 					draw_circle(r.get_center(), s * 0.34, pal["wall_dark"])
 					draw_circle(r.get_center(), s * 0.2, pal["grout"])
@@ -71,4 +74,10 @@ func _draw_octo() -> void:
 			draw_arc(cc, s * 0.34, 0, TAU, 16, pal["wall_dark"], 1.5, true)
 		else:
 			draw_rect(Rect2(cc - Vector2(s, s) * 0.28, Vector2(s, s) * 0.56), pal["yellow"])
+	# 호스 (어시장, 명세 15-1): 벽에 걸린 칸에 파란 점 + 뿌리는 쪽으로 짧은 선
+	for h in L.def.get("hoses", []):
+		var hc := o + Vector2(int(h["x"]), int(h["y"])) * s + Vector2(s, s) / 2
+		var dv := Vector2(Rules.DX[int(h["dir"])], Rules.DY[int(h["dir"])])
+		draw_line(hc, hc + dv * s * 0.9, Color("#7fd3e0"), maxf(1.5, s * 0.2))
+		draw_circle(hc, s * 0.26, Color("#3a8fd0"))
 	draw_circle(o + Vector2(L.start) * s + Vector2(s, s) / 2, s * 0.36, pal["red"])

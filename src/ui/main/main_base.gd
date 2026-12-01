@@ -164,7 +164,7 @@ func _show_hint() -> void:
 	pass
 
 
-func _play_ending() -> void:
+func _play_ending(_i := -1) -> void:
 	pass
 
 
@@ -351,6 +351,24 @@ func _last_room() -> int:
 
 
 ## 다음에 할 방: 마지막에 연 방을 이미 깼으면 그다음 방
+## 챕터: 1 = 연구소 지하(B1~B5), 2 = 어시장(M1~M3, 레벨 theme "market"). 명세 15절
+func _chapter_of(i: int) -> int:
+	if i < 0 or i >= levels.size():
+		return 0
+	var d: Dictionary = levels[i]
+	return 2 if String(d.get("theme", "")) == "market" or String(d["floor"]).begins_with("M") else 1
+
+
+## 이 방이 챕터의 마지막 방인가 (다음 방이 없거나 다음 방부터 다른 챕터)
+func _chapter_end(i: int) -> bool:
+	return i >= levels.size() - 1 or _chapter_of(i + 1) != _chapter_of(i)
+
+
+## 이 방이 챕터의 첫 방인가 (1번 방 제외: 1부 인트로는 따로 있다)
+func _chapter_start(i: int) -> bool:
+	return i > 0 and i < levels.size() and _chapter_of(i - 1) != _chapter_of(i)
+
+
 func _next_room() -> int:
 	var i := _last_room()
 	if store.best(levels[i]["id"]) > 0 and i < levels.size() - 1:
@@ -362,6 +380,7 @@ func _next_room() -> int:
 const INPUT_LOCK_MS := 300
 var _input_lock_until := 0  # 이 시각(ms)까지 이동·대기 입력을 무시 (방에 들어온 직후, 글 상자가 닫힌 직후)
 var _press_pos := Vector2(-1, -1)  # 판을 누른 자리 (판 밖 빈 곳 탭은 대기가 아님)
+var _dev_frozen := false  # 개발용 --frozen: 얼음 규칙이 들어오기 전에 "꽁꽁" 입력 처리를 스크린샷으로 확인
 
 
 func _lock_input() -> void:

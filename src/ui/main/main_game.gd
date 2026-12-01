@@ -197,6 +197,14 @@ func _act(a: int) -> void:
 		_lock_input()
 		return
 	tip_card.visible = false
+	# 얼음 진열대 위(frozen)면 다음 행동은 대기뿐 (명세 15-2). 어떤 방향·탭이든 대기로 바꿔 보낸다.
+	# 위의 실수 대기 막기(글 상자·입력 잠금·판 밖 탭)는 그대로 먼저 거친다
+	if _is_frozen():
+		if aiming:
+			_set_aim(false)
+		if a != Rules.WAIT:
+			_frozen_hint()
+		a = Rules.WAIT
 	if aiming and a < 4:
 		a += 5
 		_set_aim(false)
@@ -223,6 +231,8 @@ func _act(a: int) -> void:
 	_idle_t = 0.0
 	_feel_turn(r)
 	var n = r["next"]
+	if n.get("frozen") == true and n.status == "play":
+		_toast("꽁꽁! 다음 턴은 꼼짝 못 해요")
 	var g_delay := 320 if not n.last_throw.is_empty() else 0
 	if n.status == "caught" or n.status == "dried":
 		_room_fails += 1
@@ -281,7 +291,21 @@ func _restart() -> void:
 		tip_card.visible = false
 
 
+## 문어가 얼음 진열대에 얼어 있나 (state.frozen, 명세 15-2. 규칙이 아직 없으면 false)
+func _is_frozen() -> bool:
+	if _dev_frozen:
+		return true
+	return session.cur != null and session.cur.get("frozen") == true and session.cur.status == "play"
+
+
+func _frozen_hint() -> void:
+	_toast("꽁꽁… 얼어서 한 턴 쉬어요")
+
+
 func _set_aim(on: bool) -> void:
+	if on and _is_frozen():
+		_frozen_hint()
+		on = false
 	aiming = on and session.cur != null and session.cur.tubes > 0 and session.cur.status == "play"
 	if board:
 		board.aiming = aiming
