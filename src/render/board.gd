@@ -21,6 +21,64 @@ var font: Font
 var pal: Dictionary = Palette.make(false)
 var style := "sketch"
 var skin := "classic"  # 문어 스킨 id (src/game/skins.gd). UI가 정해 준다
+
+## 비싼·희귀 스킨의 이펙트 색 (2026-12-01 사용자: "희귀하고 좋은 스킨은 특성에 따라 이펙트가 살짝씩").
+## 새 이펙트를 더하지 않고 원래 있는 것의 색만 바꾼다: 물자국·착지 물방울·물 채우기·소용돌이·클리어 고리·폭죽·꽃가루,
+## 그리고 spark 가 있으면 몸 둘레에 가끔 반짝 한 번. 무료·싼 스킨은 표에 없음 = 기본 그대로.
+## water = 물자국·물방울 색, win = 클리어 폭죽 세 색, spark = 가끔 반짝이는 점 색 (없으면 반짝임 없음)
+const SKIN_FX := {
+	"golden": {"water": Color("#ffd166"), "win": [Color("#ffd166"), Color("#fff4c2"), Color("#e0952c")], "spark": Color("#fff4c2")},
+	"patched": {"water": Color("#8fd06a"), "win": [Color("#8fd06a"), Color("#f4efe3"), Color("#b06cff")], "spark": Color("#b8f08f")},
+	"king": {"water": Color("#c08cff"), "win": [Color("#ffd166"), Color("#b06cff"), Color("#e0453b")], "spark": Color("#ffd166")},
+	"astronaut": {"water": Color("#bfe9ff"), "win": [Color("#ffffff"), Color("#5ad6f2"), Color("#ffd166")], "spark": Color("#ffffff")},
+	"ninja": {"water": Color("#8a8299"), "win": [Color("#c9c0d4"), Color("#e0453b"), Color("#4a4458")]},
+	"glow": {"water": Color("#5af0ff"), "win": [Color("#5af0ff"), Color("#2a7fa0"), Color("#ffffff")], "spark": Color("#5af0ff")},
+	"glass": {"water": Color("#eafcff"), "win": [Color("#ffffff"), Color("#bfe9f2"), Color("#f4a7b9")], "spark": Color("#ffffff")},
+	"blue_ring": {"water": Color("#1f8bff"), "win": [Color("#1f8bff"), Color("#e8c97a"), Color("#16234a")]},
+	"mimic": {"water": Color("#d9b98a"), "win": [Color("#5a3a22"), Color("#f2e2c4"), Color("#d9b98a")]},
+	"pirate": {"win": [Color("#ffd166"), Color("#e0453b"), Color("#f4efe3")]},
+}
+
+
+func _fx(key: String, default):
+	return SKIN_FX.get(skin, {}).get(key, default)
+
+
+## 클리어 꽃가루 색 (UI 결과 창이 쓴다). 스킨 표에 없으면 빈 배열 = 기본 색
+func confetti_colors() -> Array:
+	var w = _fx("win", null)
+	return w if w != null else []
+
+
+var _tint_cache := {}
+
+
+## 물자국 그림을 스킨 물 색으로 (밝기는 그대로, 색상·채도만 바꿈)
+func _tinted(name: String) -> Texture2D:
+	var col = _fx("water", null)
+	var base := _sprite(name)
+	if col == null or base == null:
+		return base
+	var key := name + "|" + skin
+	if _tint_cache.has(key):
+		return _tint_cache[key]
+	var img := base.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var tc: Color = col
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			if c.a < 0.05:
+				continue
+			# 어두운 외곽선은 두고, 물 색 부분만 새 색으로 (밝기 비율 유지)
+			if c.v < 0.25:
+				continue
+			img.set_pixel(x, y, Color.from_hsv(tc.h, tc.s * clampf(c.s * 1.3, 0.0, 1.0), clampf(tc.v * (c.v / 0.85), 0.0, 1.0), c.a))
+	var out := ImageTexture.create_from_image(img)
+	_tint_cache[key] = out
+	return out
 var reduce_motion := false
 var aiming := false
 
@@ -451,7 +509,7 @@ func play(result: Dictionary) -> void:
 				_sfx("step")
 				if L.octo and n.water > 0 and not Rules.is_water(L, n, n.px, n.py):
 					# 착지 물방울: 몸에서 튄 물이 사방으로
-					var wc: Color = pal.get("water", pal["blue"])
+					var wc: Color = _fx("water", pal.get("water", pal["blue"]))
 					_later(140, func(): _burst(pc + Vector2(0, S * 0.3), wc, 6, 130, S * 0.035, 520))
 			"push":
 				_sfx("push")
@@ -546,10 +604,11 @@ func play(result: Dictionary) -> void:
 					if e2["type"] == "tank_break":
 						broke = true
 				if not broke:  # 수조를 깬 턴엔 "합선!"과 겹치지 않게
+					var rc: Color = _fx("water", pal["blue"])
 					_later(120, func():
-						_burst(pc, pal["blue"], 20, 240, S * 0.08)
+						_burst(pc, rc, 20, 240, S * 0.08)
 						_sfx("splash")
-						pop("촉촉!", pc - Vector2(0, S * 0.5), pal["blue"], S * 0.4))
+						pop("촉촉!", pc - Vector2(0, S * 0.5), rc, S * 0.4))
 			"water_low":
 				_later(160, func():
 					_sfx("dry")
@@ -621,13 +680,14 @@ func play(result: Dictionary) -> void:
 				_win_t = t + 120.0
 				clip_contents = true  # 클리어 줌인 때 판이 HUD·버튼 위로 넘치지 않게
 				_freeze = maxf(_freeze, 70.0)  # 닿는 순간 짧은 히트스톱 (40~160ms 권장 범위)
-				_ring(pc, pal.get("water", pal["blue"]), S * 0.9, S * 0.1, 450)  # 안쪽으로 모이는 고리
-				var wc: Color = pal.get("water", pal["blue"])
+				var wc: Color = _fx("water", pal.get("water", pal["blue"]))
+				_ring(pc, wc, S * 0.9, S * 0.1, 450)  # 안쪽으로 모이는 고리
+				var wcols: Array = _fx("win", [pal["yellow"], pal["red"], pal["blue"]])
 				_later(150, func():
 					_sfx("win")
-					_burst(pc, pal["yellow"], 30, 300, S * 0.08)
-					_burst(pc, pal["red"], 16, 260, S * 0.07)
-					_burst(pc, pal["blue"], 16, 260, S * 0.07))
+					_burst(pc, wcols[0], 30, 300, S * 0.08)
+					_burst(pc, wcols[1], 16, 260, S * 0.07)
+					_burst(pc, wcols[2], 16, 260, S * 0.07))
 				# 쏙 빨려 들어간 뒤: 잠깐 멈췄다가 배수구에서 물기둥이 솟고 고리가 퍼진다
 				_later(430, func():
 					_freeze = maxf(_freeze, 110.0)
@@ -637,7 +697,7 @@ func play(result: Dictionary) -> void:
 						_burst(pc + Vector2((k - 1.5) * S * 0.12, 0), wc, 14, 520, S * 0.07, 1300)
 					_burst(pc, Color.WHITE, 18, 420, S * 0.05, 1100)
 					_ring(pc, wc, S * 0.2, S * 2.2, 600)
-					_ring(pc, pal["yellow"], S * 0.1, S * 1.6, 450)
+					_ring(pc, wcols[0], S * 0.1, S * 1.6, 450)
 					pop("탈출!", pc - Vector2(0, S * 0.9), pal["yellow"], S * 0.75, 1100))
 	queue_redraw()
 
@@ -1583,7 +1643,7 @@ func _win_iris(ts: float) -> void:
 		draw_rect(Rect2(Vector2(left, y), Vector2(at.x - hx - left, q)), dark)
 		draw_rect(Rect2(Vector2(at.x + hx, y), Vector2(right - at.x - hx, q)), dark)
 	# 테두리: 물빛 한 칸 고리
-	_pring(at, r - q * 0.5, q, pal.get("water", pal["blue"]))
+	_pring(at, r - q * 0.5, q, _fx("water", pal.get("water", pal["blue"])))
 
 
 func _juice_under(ts: float) -> void:
@@ -1592,7 +1652,7 @@ func _juice_under(ts: float) -> void:
 	var c := _center(Vector2i(cur.px, cur.py))
 	var wk := clampf((ts - _win_t + 120.0) / 600.0, 0.0, 1.0)
 	var al := sin(PI * wk)
-	var water_c: Color = pal.get("water", pal["blue"])
+	var water_c: Color = _fx("water", pal.get("water", pal["blue"]))
 	# 소용돌이: 더 많은 물줄기가 점점 빨리 돈다
 	for i in 5:
 		var a0 := (0.0 if reduce_motion else ts / (90.0 - 40.0 * wk)) + i * TAU / 5.0
@@ -2268,6 +2328,7 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		var dsz := _px_size(bsz, h / bsz.y)
 		Skins.draw_props(self, skin, spec[0], dsz.y, dsz.x, spec[1], ts, 1.0, bot)
 	_reset_xf()
+	_skin_spark(foot - Vector2(0, hop), h, ts)
 	if _p_scale < 1.0 or _win_t >= 0.0:
 		return  # 빨려 들어가는 중엔 물방울 점을 숨긴다
 	# 물방울 점 줄: 발밑 칸 아래 끝
@@ -2277,12 +2338,31 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 
 # ---------- 문어: 규칙을 그림으로 보여 주는 표시 (2026-12-01 친구 테스트 피드백) ----------
 
+## 비싼 스킨: 1.6초마다 몸 둘레 한 곳에서 도트 반짝 (점 → 십자 → 점, 12fps 세 박자). 자리는 돌아가며
+func _skin_spark(foot: Vector2, h: float, ts: float) -> void:
+	var col = _fx("spark", null)
+	if col == null or reduce_motion or _win_t >= 0.0:
+		return
+	var cyc := int(ts / 1600.0)
+	var ph := int(fmod(ts, 1600.0) / FX_STEP)
+	if ph > 2:
+		return
+	var spots := [Vector2(-0.42, -0.85), Vector2(0.4, -0.7), Vector2(-0.3, -0.35), Vector2(0.45, -0.3)]
+	var o: Vector2 = spots[cyc % spots.size()]
+	var q := _q()
+	var p := ((foot + Vector2(o.x * S, o.y * h)) / q).floor()
+	_cell(int(p.x), int(p.y), col)
+	if ph == 1:
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			_cell(int(p.x) + d.x, int(p.y) + d.y, col)
+
+
 ## 물자국·먹물 자국. 남은 턴을 크기·진하기·물방울 점으로 보여 준다.
 ## 4턴 이상 = 큰 자국, 2턴 = 작은 자국, 1턴 = 더 작고 깜빡임 (곧 마름). 말랐으면 아주 옅은 얼룩.
 func _octo_trail(c: Vector2, is_ink: bool, rem: int, sc: float, ts: float) -> void:
 	if rem <= 0:
 		var dry := "octo/ink" if is_ink else "octo/trail_small"
-		_tex_c(_sprite(dry), c, S * 0.6 * sc, Color(1, 1, 1, 0.16))
+		_tex_c(_sprite(dry) if is_ink else _tinted(dry), c, S * 0.6 * sc, Color(1, 1, 1, 0.16))
 		return
 	var blink := 1.0
 	if rem == 1 and not reduce_motion:
@@ -2296,13 +2376,13 @@ func _octo_trail(c: Vector2, is_ink: bool, rem: int, sc: float, ts: float) -> vo
 		spr = "octo/trail_big" if rem >= 3 else "octo/trail_small"
 		k = 1.0 if rem >= 3 else (0.85 if rem == 2 else 0.62)
 	var al: float = (1.0 if rem >= 2 else 0.75) * blink
-	_tex_c(_sprite(spr), c, S * 0.8 * k * sc, Color(1, 1, 1, al))
+	_tex_c(_sprite(spr) if is_ink else _tinted(spr), c, S * 0.8 * k * sc, Color(1, 1, 1, al))
 	# 물방울 점 = 남은 턴 (4개까지). 먹물은 길어서 4턴 이하가 되면 보인다.
 	if rem > 4:
 		return
 	# 남은 턴 = 2×2 도트 점 (테두리 한 칸), 격자에 붙여서
 	var q := _q()
-	var col: Color = OCTO_INK if is_ink else pal.get("water", pal["blue"])
+	var col: Color = OCTO_INK if is_ink else _fx("water", pal.get("water", pal["blue"]))
 	var edge: Color = Color("#e8e4da") if is_ink else OCTO_INK
 	var gx := floori((c.x - (rem * 4 - 2) * q / 2.0) / q)
 	var gy := floori((c.y + S * 0.34) / q)

@@ -8,6 +8,7 @@ extends Control
 const SKINS_PATH := "res://src/game/skins.gd"
 const DEFAULT_SKIN := "default"
 const Icons = preload("res://src/ui/icons.gd")
+const Board = preload("res://src/render/board.gd")  # SKIN_FX (비싼 스킨 이펙트 색) 만 읽는다
 
 # Skins.LIST 가 아직 없을 때 화면 모양만 보이는 자리표시 (실제 목록 아님)
 const PLACEHOLDER := [
@@ -350,7 +351,9 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, plac
 		var hop := u if int(Time.get_ticks_msec() / 400) % 2 == 0 else 0.0
 		var foot := Vector2(r.get_center().x, r.end.y - u * 7 - hop)
 		ci.draw_rect(Rect2(Vector2(r.get_center().x - u * 9, r.end.y - u * 7), Vector2(u * 18, u * 2)), Color(0, 0, 0, 0.35))
-		_draw_skin(ci, id, "front", false, foot, _fit_dot(id, foot.y - r.position.y - u * 2, u))
+		var dot := _fit_dot(id, foot.y - r.position.y - u * 2, u)
+		_draw_skin(ci, id, "front", false, foot, dot)
+		_preview_fx(ci, id, foot, dot, u)
 	elif _octo_tex:
 		var th := r.size.y * 0.62
 		var tw := th * _octo_tex.get_width() / _octo_tex.get_height()
@@ -370,6 +373,30 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, plac
 		Icons.draw_bitmap(ci, Icons.BITMAPS["lock"], corner, u, Color("#ffd166"))
 	if placeholder and id.begins_with("_ph_"):
 		Icons.draw_bitmap(ci, ["..###..", ".#...#.", ".....#.", "....#..", "...#...", ".......", "...#..."], r.get_center() - Vector2(0, 10), u, Color("#e8e4da"))
+
+
+## 비싼 스킨의 이펙트 맛보기: 발밑 물방울 두 개(스킨 물 색) + 몸 둘레 반짝 (판 위와 같은 박자)
+func _preview_fx(ci: CanvasItem, id: String, foot: Vector2, dot: float, u: float) -> void:
+	var fx: Dictionary = Board.SKIN_FX.get(id, {})
+	if fx.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	if fx.has("water"):
+		var wc: Color = fx["water"]
+		var bob := u if int(now / 300) % 2 == 0 else 0.0
+		for sx in [-1, 1]:
+			ci.draw_rect(Rect2(foot + Vector2(sx * dot * 12 - u, -u * 2 - bob), Vector2(u * 2, u * 2)), wc)
+	if fx.has("spark"):
+		var ph := int(fmod(now, 1600.0) / 83.0)
+		if ph <= 2:
+			var spots := [Vector2(-10, -22), Vector2(10, -18), Vector2(-8, -9), Vector2(11, -8)]
+			var o: Vector2 = spots[int(now / 1600) % spots.size()]
+			var p: Vector2 = ((foot + o * dot) / u).floor() * u
+			var col: Color = fx["spark"]
+			ci.draw_rect(Rect2(p, Vector2(u, u)), col)
+			if ph == 1:
+				for d in [Vector2(u, 0), Vector2(-u, 0), Vector2(0, u), Vector2(0, -u)]:
+					ci.draw_rect(Rect2(p + d, Vector2(u, u)), col)
 
 
 # ---------- 상세 창: 크게, 빙글빙글 돌려 보기 ----------
@@ -447,6 +474,7 @@ func _draw_detail() -> void:
 	var dot := _fit_dot(String(e.get("id", "")), foot.y - r.position.y - u * 2, u * 2.0)
 	ci.draw_rect(Rect2(Vector2(r.get_center().x - dot * 9, r.end.y - u * 9), Vector2(dot * 18, dot * 2)), Color(0, 0, 0, 0.35))
 	_draw_skin(ci, String(e.get("id", "")), view, flip, foot, dot)
+	_preview_fx(ci, String(e.get("id", "")), foot, dot, u)
 
 
 func _select(id: String) -> void:

@@ -1483,6 +1483,9 @@ func _show_win() -> void:
 	_stars_got = st
 	_perfect_t = -100.0
 	confetti.clear_all()
+	# 비싼 스킨이면 꽃가루도 그 스킨 색으로 (board.SKIN_FX)
+	var cc: Array = board.confetti_colors()
+	confetti.colors.assign(cc if not cc.is_empty() else Confetti.DEFAULT_COLORS)
 	var full_line := ov_line.text
 	ov_line.text = "이동 0"
 	ov_stars.queue_redraw()

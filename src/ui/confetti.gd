@@ -4,7 +4,8 @@ extends Control
 
 var _bits: Array = []
 var _rng := RandomNumberGenerator.new()
-var colors: Array[Color] = [Color("#ffd166"), Color("#ff5a54"), Color("#5ad6f2"), Color("#f4efe4")]
+const DEFAULT_COLORS: Array[Color] = [Color("#ffd166"), Color("#ff5a54"), Color("#5ad6f2"), Color("#f4efe4")]
+var colors: Array[Color] = DEFAULT_COLORS.duplicate()
 
 
 func _ready() -> void:
