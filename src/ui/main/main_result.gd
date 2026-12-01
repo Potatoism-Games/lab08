@@ -202,15 +202,18 @@ func _show_win() -> void:
 		return
 	var st := Session.stars_for(s.moves, session.par())
 	store.set_best(session.def["id"], st)
+	var prev_best := store.best_moves(session.def["id"])
+	var new_best := store.set_best_moves(session.def["id"], s.moves) and prev_best > 0
 	ov_stamp.text = "탈출!"
 	ov_stamp.add_theme_color_override("font_color", pal["blue"])
 	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
 	ov_title.text = session.def["title"]
-	# 최소 수는 숫자로 알려 주지 않는다. 별을 다 못 받았을 때만 더 줄일 수 있다는 것만
+	# 별을 다 못 받았으면 목표 수를 알려 주고 다시 도전하게 한다 (2026-12-02 사용자 승인: 방 고르기 + 목표 표시)
 	ov_line.text = "%d걸음 만에 탈출" % s.moves
+	if new_best:
+		ov_line.text += " · 최고 기록!"
 	if st < 3:
-		ov_line.text += "
-더 짧은 길이 있어요"
+		ov_line.text += "\n목표는 %d걸음" % session.par()
 	ov_art.visible = true
 	ov_art.setup(session.level, s.art, "octo", board.pal, _px)
 	ov_stars.visible = true
@@ -226,10 +229,13 @@ func _show_win() -> void:
 	ov_stars.queue_redraw()
 	var last := session.index >= levels.size() - 1
 	var next_i := 0 if last else session.index + 1
-	if last:
-		_set_ov_buttons("이야기 계속", "next", _play_ending, "이 방 다시", _restart)
+	var go_text := "이야기 계속" if last else "다음 방"
+	var go_cb: Callable = _play_ending if last else func(): _load(next_i)
+	if st < 3:
+		# 별 3개가 아니면 "N수에 도전"이 큰 버튼, 다음 방은 아래 버튼으로
+		_set_ov_buttons("%d수에 도전" % session.par(), "restart", _restart, go_text, go_cb)
 	else:
-		_set_ov_buttons("다음 방", "next", func(): _load(next_i), "이 방 다시", _restart)
+		_set_ov_buttons(go_text, "next", go_cb, "이 방 다시", _restart)
 	_open_overlay()
 	# 리플레이: 발자국을 순서대로 다시 찍고 별을 하나씩
 	_replay_gen += 1
@@ -318,6 +324,9 @@ func _build_menu() -> void:
 		if ev is InputEventMouseButton and ev.pressed:
 			menu.visible = false)
 	menu.add_child(dim)
+	menu.visibility_changed.connect(func():
+		if not menu.visible:
+			_lock_input())
 	var center := CenterContainer.new()
 	_full(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE

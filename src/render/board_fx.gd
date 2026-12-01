@@ -42,6 +42,10 @@ func play(result: Dictionary) -> void:
 	var pc := _center(Vector2i(n.px, n.py))
 	for e in events:
 		match e["type"]:
+			"wait":
+				# 대기했다는 걸 바로 알 수 있게 문어 머리 위에 잠깐 "쉿"
+				if n.status == "play":
+					pop("쉿…", pc - Vector2(0, S * 0.8), Color("#eaf6ff"), S * 0.46, 700)
 			"move":
 				_sfx("step")
 				if skin == "chef" and not reduce_motion:

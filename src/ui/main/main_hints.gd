@@ -79,7 +79,8 @@ func _build_hint_panel() -> void:
 	hint_panel.add_child(dim)
 	hint_panel.visibility_changed.connect(func():
 		if not hint_panel.visible:
-			_hint_waiting = false)
+			_hint_waiting = false
+			_lock_input())
 	var center := CenterContainer.new()
 	_full(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE

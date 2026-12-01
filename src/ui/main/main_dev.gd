@@ -5,7 +5,7 @@
 extends "res://src/ui/main/main_story.gd"
 
 
-# godot --path . -- --level=4 --theme=dark --play=solution --guide=→→· --aim --story=intro:2 --talk=줄1|연구원: 줄2 --rooms --skins --skin=id --menu --tip --pad --shot=out.png
+# godot --path . -- --best=3:9,4:6 --level=4 --theme=dark --play=solution --guide=→→· --aim --story=intro:2 --talk=줄1|연구원: 줄2 --rooms --skins --skin=id --menu --tip --pad --shot=out.png
 func _handle_cmdline() -> void:
 	var args := {}
 	for a in OS.get_cmdline_user_args():
@@ -23,6 +23,15 @@ func _handle_cmdline() -> void:
 	_apply_theme()
 	if args.has("guide"):
 		_guide_override = args["guide"]
+	if args.has("best"):
+		# 개발용: --best=방번호:수,방번호:수 … 그 방을 그 수로 깬 것처럼 (스크린샷 땐 저장 안 됨)
+		for item in String(args["best"]).split(","):
+			var bv := item.split(":")
+			var bd: Dictionary = levels[int(bv[0]) - 1]
+			var bmv := int(bv[1])
+			store.set_best(bd["id"], Session.stars_for(bmv, int(bd.get("par", 0))))
+			store.set_best_moves(bd["id"], bmv)
+			store.set_setting("last", int(bv[0]) - 1)
 	if args.has("skin"):
 		store.set_setting("skin", args["skin"])  # 개발용: 이 스킨으로 시작 (스크린샷 땐 저장 안 됨). 방을 열기 전에
 		_apply_skin()
@@ -31,6 +40,7 @@ func _handle_cmdline() -> void:
 		if not args.has("tip"):
 			tip_card.visible = false
 	if args.has("play") and game_screen.visible:
+		_input_lock_until = 0  # 개발용 자동 재생은 입력 잠금을 건너뛴다
 		var path: Array = Rules.parse_path(session.def["solution"]) if args["play"] == "solution" else Rules.parse_path(args["play"])
 		for a in path:
 			_act(a)

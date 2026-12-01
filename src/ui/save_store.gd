@@ -23,6 +23,21 @@ func set_best(id: String, stars: int) -> bool:
 	return true
 
 
+## 이 방을 탈출한 가장 적은 이동 수 (0 = 아직 못 깸)
+func best_moves(id: String) -> int:
+	return int(cfg.get_value("moves", id, 0))
+
+
+## 더 적은 수로 깼으면 기록하고 true
+func set_best_moves(id: String, moves: int) -> bool:
+	var b := best_moves(id)
+	if b > 0 and moves >= b:
+		return false
+	cfg.set_value("moves", id, moves)
+	save()
+	return true
+
+
 func get_setting(key: String, default):
 	return cfg.get_value("settings", key, default)
 
