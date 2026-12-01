@@ -794,6 +794,23 @@ func _draw() -> void:
 			z = 1.14 - 0.08 * (1.0 - pow(1.0 - back, 3.0))  # 220ms 동안 1.06배로 내려앉음
 		var wat := _center(Vector2i(cur.px, cur.py))
 		_base = _base * Transform2D(0.0, Vector2(z, z), 0.0, wat * (1.0 - z))
+	elif _win_t >= 0.0 and not reduce_motion:
+		# 문어(픽셀): 클리어 줌을 계단식으로. 부드럽게 늘리면 도트 크기가 프레임마다 바뀌어 지글거리므로
+		# 도트 한 칸이 반 픽셀 단위로 떨어지는 배율만 쓴다 (q = 1.5 이면 1 → 4/3 → 5/3).
+		# 70ms 만에 1.5배 근처로 "쿵", 한 박자 머문 뒤 1.35배 근처로 내려앉아 아이리스가 닫힐 때까지 유지
+		var wt2 := ts - (_win_t - 120.0)
+		var z2 := 1.0
+		if wt2 >= 0.0 and wt2 < 70.0:
+			z2 = 1.0 + 0.25 * (wt2 / 70.0)
+		elif wt2 >= 70.0 and wt2 < 70.0 + FX_STEP * 2.0:
+			z2 = 1.5
+		elif wt2 >= 70.0:
+			z2 = 1.35
+		var q0 := _q()
+		z2 = maxf(1.0, roundf(q0 * z2 * 2.0) / (q0 * 2.0))
+		var wat2 := _center(Vector2i(cur.px, cur.py))
+		var off2 := (wat2 * (1.0 - z2)).round()
+		_base = _base * Transform2D(0.0, Vector2(z2, z2), 0.0, off2)
 	_cur_xf = _base
 	_reset_xf()
 	var pixel := style == "pixel"
