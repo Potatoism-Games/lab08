@@ -203,8 +203,12 @@ const BAYER4 := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 const FX_STEP := 1000.0 / 12.0  # 이펙트 깜빡임 박자 (12fps)
 
 
+## 판 한 칸 = 32 도트. 바닥·벽·스프라이트·이펙트가 모두 이 격자를 쓴다
+const GRID := 32.0
+
+
 func _q() -> float:
-	return S / 16.0
+	return S / GRID
 
 
 ## 12fps 로 끊은 박자 번호 (깜빡임용)
@@ -1529,6 +1533,7 @@ func _juice_under(ts: float) -> void:
 
 ## 액터 위: 충격파 고리, 먹물 임팩트 프레임, 합선 스파크
 func _juice_over(ts: float) -> void:
+	_draw_pips(ts)
 	for r in _rings:
 		var k: float = (ts - r["start"]) / r["dur"]
 		if k < 0.0 or k >= 1.0:
@@ -1606,46 +1611,114 @@ func _octo_sheet() -> void:
 	draw_rect(Rect2(Vector2(-m, -m), Vector2(L.w * S + m * 2, L.h * S + m * 2)), pal["wall_dark"])
 
 
+## 32 도트 격자 사각형 (타일 안 좌표)
+func _px2(p0: Vector2, x: int, y: int, w: int, h: int, col: Color) -> void:
+	var q := S / GRID
+	draw_rect(Rect2(p0 + Vector2(x * q, y * q), Vector2(w * q, h * q)).abs(), col)
+
+
+static func _hash(x: int, y: int, k: int) -> int:
+	return absi((x * 73856093) ^ (y * 19349663) ^ (k * 83492791)) % 1000
+
+
 func _px_rect(p0: Vector2, x: int, y: int, w: int, h: int, col: Color) -> void:
 	var q := S / 16.0
 	draw_rect(Rect2(p0 + Vector2(x * q, y * q), Vector2(w * q, h * q)).abs(), col)
 
 
+## 문어 버전 타일 (32×32 도트). 콘셉트(F 픽셀 저녁): 큰 베이지 타일 + 짙은 줄눈, 청록 금속 벽판
 func _octo_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
 	if t == "#":
-		var below_floor := Rules.tile_at(L, x, y + 1) != "#"
-		draw_rect(Rect2(p0, Vector2(S, S)), pal["wall"])
-		_px_rect(p0, 0, 0, 16, 2, pal["wall_top"])
-		_px_rect(p0, 0, 15, 16, 1, pal["wall_dark"])
-		if (x * 7 + y * 3) % 4 == 0:
-			_px_rect(p0, 3, 6, 4, 3, pal["wall_dark"])  # 패널 볼트·환기구 느낌
-		if below_floor:
-			_px_rect(p0, 0, 12, 16, 4, pal["wall_dark"])  # 바닥 쪽 벽면
+		_octo_wall(x, y, p0)
 		return
-	draw_rect(Rect2(p0, Vector2(S, S)), pal["floor_a"] if (x + y) % 2 == 0 else pal["floor_b"])
-	_px_rect(p0, 0, 15, 16, 1, pal["grout"])
-	_px_rect(p0, 15, 0, 1, 16, pal["grout"])
-	if (x * 5 + y * 11) % 7 == 0:
-		_px_rect(p0, 4, 9, 2, 1, pal["grout"])  # 바닥 흠집
+	var base: Color = pal["floor_a"] if (x + y) % 2 == 0 else pal["floor_b"]
+	var hi := base.lightened(0.09)
+	var lo := base.darkened(0.07)
+	var grout: Color = pal["grout"]
+	draw_rect(Rect2(p0, Vector2(S, S)), base)
+	# 타일 모서리: 위·왼쪽 밝은 테, 아래·오른쪽 줄눈 (한 칸이 한 장의 큰 타일)
+	_px2(p0, 1, 1, 30, 1, hi)
+	_px2(p0, 1, 1, 1, 30, hi)
+	_px2(p0, 1, 30, 30, 1, lo)
+	_px2(p0, 30, 1, 1, 30, lo)
+	_px2(p0, 0, 31, 32, 1, grout)
+	_px2(p0, 31, 0, 1, 32, grout)
+	_px2(p0, 0, 0, 32, 1, grout.lightened(0.05))
+	_px2(p0, 0, 0, 1, 32, grout.lightened(0.05))
+	# 얼룩 점 몇 개 (칸마다 다른 자리)
+	for k in 5:
+		var h := _hash(x, y, k)
+		_px2(p0, 4 + h % 24, 4 + (h / 24) % 24, 1 + int(h % 3 == 0), 1, lo)
+	if _hash(x, y, 9) % 7 == 0:
+		# 금 간 타일
+		var cx := 6 + _hash(x, y, 10) % 14
+		for k in 6:
+			_px2(p0, cx + k, 8 + k + (k / 3), 1, 1, grout)
 	if Rules.tile_at(L, x, y - 1) == "#":
-		_px_rect(p0, 0, 0, 16, 3, Color(0, 0, 0, 0.18))  # 위쪽 벽 그림자
+		# 위쪽 벽 그림자: 4줄 진하게 + 1줄 체커 디더
+		_px2(p0, 0, 0, 32, 4, Color(0, 0, 0, 0.28))
+		for k in 16:
+			_px2(p0, k * 2 + (y % 2), 4, 1, 1, Color(0, 0, 0, 0.28))
+	if Rules.tile_at(L, x - 1, y) == "#":
+		_px2(p0, 0, 0, 2, 32, Color(0, 0, 0, 0.18))
 	var c := p0 + Vector2(S / 2, S / 2)
 	if t == Rules.WATER or (cur != null and t != "#" and Rules.is_water(L, cur, x, y)):
-		var bob := 1.0 + sin(ts / 600.0 + x + y) * 0.03
-		_tex_c(_sprite("octo/puddle"), c, S * 0.96 * bob, Color.WHITE)
+		_tex_c(_sprite("octo/puddle"), c, S * 0.96, Color.WHITE)
 	elif t == Rules.TANK:
 		# 안 깨진 유리 수조 (보스 방). 깨지면 위에서 물 칸으로 그린다
 		_tex_bottom(_sprite("octo/tank"), c + Vector2(0, S * 0.48), S * 1.05, Color.WHITE)
 	elif t == "E":
 		_tex_c(_sprite("octo/drain"), c, S * 0.92, Color.WHITE)
 		if cur != null and cur.has_boss and cur.bhp > 0:
-			# 잠긴 배수구: 빨간 띠 두 줄
+			# 잠긴 배수구: 빨간 X (픽셀 선 두 줄)
 			var lc: Color = pal["red"]
-			draw_line(p0 + Vector2(S * 0.2, S * 0.2), p0 + Vector2(S * 0.8, S * 0.8), lc, maxf(2.0, S * 0.08))
-			draw_line(p0 + Vector2(S * 0.8, S * 0.2), p0 + Vector2(S * 0.2, S * 0.8), lc, maxf(2.0, S * 0.08))
+			_pline(p0 + Vector2(S * 0.2, S * 0.2), p0 + Vector2(S * 0.8, S * 0.8), lc, S * 0.09)
+			_pline(p0 + Vector2(S * 0.8, S * 0.2), p0 + Vector2(S * 0.2, S * 0.8), lc, S * 0.09)
 
 
-## 문어 규칙의 수조·물웅덩이 칸: 파란 물 + 물결 두 줄
+## 벽 (32×32 도트): 위에서 본 청록 금속판. 아래가 바닥이면 앞면(어두운 판 + 밝은 턱)이 보인다
+func _octo_wall(x: int, y: int, p0: Vector2) -> void:
+	var wall: Color = pal["wall"]
+	var top: Color = pal["wall_top"]
+	var dark: Color = pal["wall_dark"]
+	var below_floor := Rules.tile_at(L, x, y + 1) != "#"
+	var right_wall := Rules.tile_at(L, x + 1, y) == "#"
+	var left_wall := Rules.tile_at(L, x - 1, y) == "#"
+	draw_rect(Rect2(p0, Vector2(S, S)), wall)
+	var face := 10 if below_floor else 0
+	var h := 32 - face
+	# 윗면 판: 테두리 밝게/어둡게, 이웃 벽과 이어지는 쪽은 이음매만
+	_px2(p0, 0, 0, 32, 1, top)
+	_px2(p0, 0, 1, 32, 1, top.lerp(wall, 0.5))
+	if not left_wall:
+		_px2(p0, 0, 0, 1, h, top)
+	if not right_wall:
+		_px2(p0, 31, 0, 1, h, dark)
+	else:
+		_px2(p0, 31, 2, 1, h - 3, dark.lerp(wall, 0.4))  # 판 이음매
+	if not below_floor:
+		_px2(p0, 0, 31, 32, 1, dark.lerp(wall, 0.4))
+	# 리벳 네 개 (2×2, 밝은 점 하나)
+	for rv in [Vector2i(4, 4), Vector2i(26, 4), Vector2i(4, h - 6), Vector2i(26, h - 6)]:
+		if rv.y < 3:
+			continue
+		_px2(p0, rv.x, rv.y, 2, 2, dark)
+		_px2(p0, rv.x, rv.y, 1, 1, top)
+	# 가끔 환기구 (짧은 가로줄 세 개)
+	if _hash(x, y, 3) % 5 == 0 and h >= 20:
+		for k in 3:
+			_px2(p0, 10, 8 + k * 3, 12, 1, dark)
+			_px2(p0, 10, 9 + k * 3, 12, 1, top.lerp(wall, 0.6))
+	if below_floor:
+		# 앞면: 턱(밝은 줄) + 어두운 판 + 아래 그림자 줄
+		_px2(p0, 0, h, 32, 1, top)
+		_px2(p0, 0, h + 1, 32, face - 1, dark)
+		_px2(p0, 0, h + 4, 32, 1, dark.darkened(0.25))
+		_px2(p0, 0, 31, 32, 1, Color(0, 0, 0, 0.45))
+		if _hash(x, y, 5) % 3 == 0:
+			_px2(p0, 6, h + 2, 3, 1, Color(pal["red"], 0.9))  # 작은 경고등
+
+
 func _water_tile(p0: Vector2, x: int, y: int, ts: float) -> void:
 	var blue: Color = pal["blue"]
 	var wob := sin(ts / 600.0 + x * 1.3 + y) * S * 0.03
@@ -1796,7 +1869,11 @@ var _player_facing := 2
 
 func _sprite(name: String) -> Texture2D:
 	if not _sprites.has(name):
-		_sprites[name] = load("res://assets/sprites/%s.png" % name)
+		# 문어 스프라이트는 원래 도트 크기로 줄여 둔 octo_px 를 쓴다 (큰 원본을 최근접으로 줄이면 도트가 뭉개짐)
+		var path := "res://assets/sprites/%s.png" % name
+		if name.begins_with("octo/"):
+			path = "res://assets/sprites/octo_px/%s.png" % name.trim_prefix("octo/")
+		_sprites[name] = load(path)
 	return _sprites[name]
 
 
@@ -1808,6 +1885,8 @@ func _tex_c(tex: Texture2D, c: Vector2, max_side: float, mod: Color, flip := fal
 	var k := max_side / maxf(ts.x, ts.y)
 	var sz := ts * k
 	var r := Rect2(c - sz / 2.0, sz)
+	if style == "octo":
+		r = _px_snap_rect(ts, k, c - _px_size(ts, k) / 2.0)
 	if flip:
 		var keep := _cur_xf
 		draw_set_transform_matrix(keep * Transform2D(0.0, Vector2(-1, 1), 0.0, Vector2(c.x * 2.0, 0)))
@@ -1824,6 +1903,9 @@ func _tex_bottom(tex: Texture2D, bottom: Vector2, h: float, mod: Color, flip := 
 	var ts := tex.get_size()
 	var sz := ts * (h / ts.y)
 	var r := Rect2(bottom - Vector2(sz.x / 2.0, sz.y), sz)
+	if style == "octo":
+		var psz := _px_size(ts, h / ts.y)
+		r = _px_snap_rect(ts, h / ts.y, bottom - Vector2(psz.x / 2.0, psz.y))
 	if flip:
 		# 음수 크기 사각형은 뒤집히지 않고 자리만 밀리므로, 발 기준 세로선에 대해 변환으로 뒤집는다
 		var keep := _cur_xf
@@ -1832,6 +1914,23 @@ func _tex_bottom(tex: Texture2D, bottom: Vector2, h: float, mod: Color, flip := 
 		draw_set_transform_matrix(keep)
 		return
 	draw_texture_rect(tex, r, false, mod)
+
+
+## 작은 도트 스프라이트(octo_px)는 한 도트 = 격자 한 칸(또는 정수 배)으로 그린다.
+## 그리라는 크기와 가장 가까운 정수 배를 고르고, 위치도 격자에 붙인다 (도트 크기가 들쭉날쭉하지 않게)
+func _px_size(ts: Vector2, k: float) -> Vector2:
+	if ts.y > 64.0:
+		return ts * k  # 큰 원본 그림은 그대로
+	var q := _q()
+	var m := maxf(1.0, roundf(k / q))
+	if k < q * 0.75:
+		m = maxf(0.25, roundf(k / q * 4.0) / 4.0)  # 작게 줄인 아이콘(힌트 말풍선 등)
+	return ts * q * m
+
+
+func _px_snap_rect(ts: Vector2, k: float, pos: Vector2) -> Rect2:
+	var q := _q()
+	return Rect2((pos / q).round() * q, _px_size(ts, k))
 
 
 func _facing_sprite(prefix: String, facing: int) -> Array:
@@ -2048,24 +2147,8 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	if _p_scale < 1.0:
 		return  # 빨려 들어가는 중엔 물방울 점을 숨긴다
 	# 물방울 점 줄: 발밑 칸 아래 끝
-	# 크게: 작은 폰에서도 한눈에 보이도록 (2026-11-30 사용자 요청)
-	var gap := S * 0.2
-	var r := S * 0.1
-	var y := foot.y + S * 0.17
-	var x0 := foot.x - gap * (mw - 1) / 2.0
-	var blink := 0.75 + 0.25 * sin(ts / 140.0) if low else 1.0
-	# 받침: 어두운 알약 모양 띠 위에 점을 올려 바닥 무늬와 섞이지 않게
-	var half := gap * (mw - 1) / 2.0 + r + S * 0.04
-	var band := Rect2(Vector2(foot.x - half, y - r - S * 0.035), Vector2(half * 2.0, r * 2.0 + S * 0.07))
-	draw_rect(band, Color(0, 0, 0, 0.55))
-	draw_rect(band, Color(1, 1, 1, 0.25), false, 1.0)
-	for i in mw:
-		var c := Vector2(x0 + gap * i, y)
-		if i < w:
-			_pdisc(c, r, Color(pal["red"] if low else water_c, blink))
-			_pdisc(c + Vector2(-r * 0.3, -r * 0.3), r * 0.3, Color(1, 1, 1, 0.6 * blink))
-		else:
-			_parc(c, r * 0.75, 0, TAU, 16, Color(1, 1, 1, 0.35), 1.5, true)
+	# 수분 방울은 벽 앞면에 가리지 않게 액터 다 그린 뒤 (_juice_over) 그린다
+	_pip_req = {"foot": foot, "w": w, "mw": mw, "low": low, "water": water_c}
 
 
 # ---------- 문어: 규칙을 그림으로 보여 주는 표시 (2026-12-01 친구 테스트 피드백) ----------
@@ -2093,15 +2176,19 @@ func _octo_trail(c: Vector2, is_ink: bool, rem: int, sc: float, ts: float) -> vo
 	# 물방울 점 = 남은 턴 (4개까지). 먹물은 길어서 4턴 이하가 되면 보인다.
 	if rem > 4:
 		return
-	var r := maxf(1.5, S * 0.045)
-	var gap := r * 2.6
-	var y := c.y + S * 0.36
-	var x0 := c.x - gap * (rem - 1) / 2.0
+	# 남은 턴 = 2×2 도트 점 (테두리 한 칸), 격자에 붙여서
+	var q := _q()
 	var col: Color = OCTO_INK if is_ink else pal.get("water", pal["blue"])
+	var edge: Color = Color("#e8e4da") if is_ink else OCTO_INK
+	var gx := floori((c.x - (rem * 4 - 2) * q / 2.0) / q)
+	var gy := floori((c.y + S * 0.34) / q)
+	if blink < 0.6:
+		return
 	for i in rem:
-		var pc := Vector2(x0 + gap * i, y)
-		draw_circle(pc, r + 1.0, Color(0, 0, 0, 0.45 * blink) if not is_ink else Color(1, 1, 1, 0.55 * blink))
-		draw_circle(pc, r, Color(col, blink))
+		var bx := gx + i * 4
+		for dy in range(-1, 3):
+			for dx in range(-1, 3):
+				_cell(bx + dx, gy + dy, edge if dx < 0 or dy < 0 or dx > 1 or dy > 1 else col)
 
 
 ## 연구원 → 노리는 자국: 흐르는 점선 + 다음에 들어갈 칸 화살표 (액터 밑에 그림)
@@ -2125,8 +2212,8 @@ func _octo_intent(v_alpha: float, ts: float) -> void:
 			if t > 0.92:
 				continue
 			var p := a + d * t
-			draw_circle(p, S * 0.055 + 1.5, Color(OCTO_INK, 0.6 * v_alpha))
-			draw_circle(p, S * 0.055, col)
+			_pdisc(p, S * 0.055 + 1.5, Color(OCTO_INK, 0.6 * v_alpha))
+			_pdisc(p, S * 0.055, col)
 		# 다음 칸 화살표 (따라갈 자국 칸이면 그 칸 위에)
 		var nx: Vector2i = tg["next"]
 		if Rules.tile_at(L, nx.x, nx.y) != "#":
@@ -2154,7 +2241,7 @@ func _octo_eyes(v_alpha: float, ts: float) -> void:
 		var col: Color = pal["red"] if tg["kind"] == "chase" else pal["yellow"]
 		var at := _center(tg["pos"]) - Vector2(0, S * 0.2)
 		var r := S * 0.24 * sc * pulse
-		draw_circle(at, r * 1.2, Color(col, 0.4 * v_alpha))
+		_pdisc(at, r * 1.2, Color(col, 0.4 * v_alpha))
 		_eye_icon(at, r, col, v_alpha, false)
 
 
@@ -2173,14 +2260,14 @@ func _eye_icon(c: Vector2, r: float, col: Color, alpha: float, slash: bool) -> v
 	var dark := Color(OCTO_INK, alpha)
 	var ring := pts.duplicate()
 	ring.append(pts[0])
-	draw_colored_polygon(pts, Color(1, 1, 1, alpha))
-	draw_circle(c, r * 0.4, Color(col, alpha))
-	draw_circle(c, r * 0.18, dark)
-	draw_circle(c + Vector2(-r * 0.14, -r * 0.14), r * 0.08, Color(1, 1, 1, alpha))
-	draw_polyline(ring, dark, maxf(1.5, r * 0.16), true)
+	_pfill_poly(pts, Color(1, 1, 1, alpha))
+	_pdisc(c, r * 0.4, Color(col, alpha))
+	_pdisc(c, r * 0.18, dark)
+	_pdisc(c + Vector2(-r * 0.14, -r * 0.14), r * 0.08, Color(1, 1, 1, alpha))
+	_ppoly(ring, dark, maxf(1.5, r * 0.16), true)
 	if slash:
-		draw_line(c + Vector2(-r * 0.85, r * 0.7), c + Vector2(r * 0.85, -r * 0.7), dark, maxf(2.5, r * 0.3), true)
-		draw_line(c + Vector2(-r * 0.85, r * 0.7), c + Vector2(r * 0.85, -r * 0.7), Color(col, alpha), maxf(1.2, r * 0.13), true)
+		_pline(c + Vector2(-r * 0.85, r * 0.7), c + Vector2(r * 0.85, -r * 0.7), dark, maxf(2.5, r * 0.3), true)
+		_pline(c + Vector2(-r * 0.85, r * 0.7), c + Vector2(r * 0.85, -r * 0.7), Color(col, alpha), maxf(1.2, r * 0.13), true)
 
 
 ## 방향 화살표 (뾰족한 쪽이 dir)
@@ -2190,8 +2277,8 @@ func _chevron(c: Vector2, dir: int, r: float, col: Color) -> void:
 	var tri := PackedVector2Array([c + f * r, c - f * r * 0.55 + side * r * 0.9, c - f * r * 0.15, c - f * r * 0.55 - side * r * 0.9])
 	var ring := tri.duplicate()
 	ring.append(tri[0])
-	draw_colored_polygon(tri, col)
-	draw_polyline(ring, Color(OCTO_INK, col.a), maxf(1.5, S * 0.035), true)
+	_pfill_poly(tri, col)
+	_ppoly(ring, Color(OCTO_INK, col.a), maxf(1.5, S * 0.035), true)
 
 
 ## 카트: 문어가 옆에 서면 밀 수 있는 쪽에 화살표, 시야를 막고 있으면 막힌 자리에 가린 눈
@@ -2215,8 +2302,8 @@ func _octo_cart_hints(prev, v_alpha: float, ts: float) -> void:
 				var side := Vector2(-f.y, f.x)
 				var bar: Color = pal["yellow"]
 				bar.a = 0.95 * v_alpha
-				draw_line(edge - side * S * 0.36, edge + side * S * 0.36, Color(OCTO_INK, v_alpha), maxf(4.0, S * 0.14), true)
-				draw_line(edge - side * S * 0.33, edge + side * S * 0.33, bar, maxf(2.0, S * 0.08), true)
+				_pline(edge - side * S * 0.36, edge + side * S * 0.36, Color(OCTO_INK, v_alpha), maxf(4.0, S * 0.14), true)
+				_pline(edge - side * S * 0.33, edge + side * S * 0.33, bar, maxf(2.0, S * 0.08), true)
 				_eye_icon(edge + f * S * 0.3 - Vector2(0, S * 0.1), S * 0.17, pal["yellow"], v_alpha, true)
 				break
 	# 밀기 화살표: 움직임이 끝난 뒤, 카트가 문어 바로 옆이고 실제로 밀리는 방향일 때만
@@ -2249,31 +2336,31 @@ func _ink_face(c: Vector2, w: float, ts: float, alpha := 1.0, drop := 0.0) -> vo
 		var drip := w * (0.35 + 0.3 * fmod(ts / 900.0 + k * 0.37, 1.0)) if not reduce_motion else w * 0.4
 		var x := (k - 1) * w * 0.55
 		var top := c + off + Vector2(x, w * 0.3)
-		draw_line(top, top + Vector2(0, drip), ink, maxf(1.5, w * 0.18), true)
-		draw_circle(top + Vector2(0, drip), maxf(1.2, w * 0.13), ink)
-	draw_circle(c + off + Vector2(-w * 0.35, -w * 0.18), w * 0.12, Color(1, 1, 1, 0.5 * alpha))
+		_pline(top, top + Vector2(0, drip), ink, maxf(1.5, w * 0.18), true)
+		_pdisc(top + Vector2(0, drip), maxf(1.2, w * 0.13), ink)
+	_pdisc(c + off + Vector2(-w * 0.35, -w * 0.18), w * 0.12, Color(1, 1, 1, 0.5 * alpha))
 
 
 ## 실명 남은 턴: 감은 눈 말풍선 + 먹물 점 (점 하나 = 다음 한 턴 동안 못 봄)
 func _blind_bubble(at: Vector2, turns: int) -> void:
 	var r := S * 0.22
-	draw_circle(at + Vector2(2, 3), r, Color(0, 0, 0, 0.35))
-	draw_circle(at, r, Color(pal["paper"].lightened(0.4) if not pal["dark"] else Color("#f5efe1")))
-	draw_circle(at, r, OCTO_INK, false, maxf(1.5, S * 0.035), true)
+	_pdisc(at + Vector2(2, 3), r, Color(0, 0, 0, 0.35))
+	_pdisc(at, r, Color(pal["paper"].lightened(0.4) if not pal["dark"] else Color("#f5efe1")))
+	_pdisc(at, r, OCTO_INK, false, maxf(1.5, S * 0.035), true)
 	# 감은 눈 ︶ + 속눈썹
-	draw_arc(at + Vector2(0, -r * 0.35), r * 0.6, PI * 0.15, PI * 0.85, 10, OCTO_INK, maxf(1.5, S * 0.045), true)
+	_parc(at + Vector2(0, -r * 0.35), r * 0.6, PI * 0.15, PI * 0.85, 10, OCTO_INK, maxf(1.5, S * 0.045), true)
 	for k in 3:
 		var a := PI * (0.3 + 0.2 * k)
 		var p := at + Vector2(0, -r * 0.35) + Vector2(cos(a), sin(a)) * r * 0.6
-		draw_line(p, p + Vector2(cos(a), sin(a)) * r * 0.25, OCTO_INK, maxf(1.0, S * 0.025), true)
+		_pline(p, p + Vector2(cos(a), sin(a)) * r * 0.25, OCTO_INK, maxf(1.0, S * 0.025), true)
 	# 말풍선 아래 먹물 점 = 남은 실명 턴
 	var pr := maxf(2.0, S * 0.06)
 	var gap := pr * 2.8
 	var x0 := at.x - gap * (turns - 1) / 2.0
 	for i in turns:
 		var pc := Vector2(x0 + gap * i, at.y + r + pr + 1.0)
-		draw_circle(pc, pr + 1.5, Color(1, 1, 1, 0.85))
-		draw_circle(pc, pr, OCTO_INK)
+		_pdisc(pc, pr + 1.5, Color(1, 1, 1, 0.85))
+		_pdisc(pc, pr, OCTO_INK)
 
 
 ## 실명이 풀린 턴: 먹물이 얼굴에서 뚝뚝 떨어지며 사라진다 (_wipe 시각부터 0.7초)
@@ -2305,8 +2392,8 @@ func _dizzy(at: Vector2, ts: float) -> void:
 			star.append(p + Vector2(cos(aa), sin(aa)) * rr)
 		var ring := star.duplicate()
 		ring.append(star[0])
-		draw_colored_polygon(star, col)
-		draw_polyline(ring, OCTO_INK, maxf(1.0, S * 0.025), true)
+		_pfill_poly(star, col)
+		_ppoly(ring, OCTO_INK, maxf(1.0, S * 0.025), true)
 
 
 # ---------- 문어: 새 요소 소개 (레벨 "teach" 키) ----------
@@ -2522,8 +2609,8 @@ func _teach_spot(focus: Array, ta: float, ts: float) -> void:
 	var pulse := 0.0 if reduce_motion else 0.5 + 0.5 * sin(ts / 260.0)
 	var f0: Vector2i = focus[0]
 	var col: Color = pal["yellow"]
-	draw_arc(_center(f0), S * (0.62 + 0.06 * pulse), 0, TAU, 32, Color(OCTO_INK, 0.5 * ta), maxf(4.0, S * 0.1), true)
-	draw_arc(_center(f0), S * (0.62 + 0.06 * pulse), 0, TAU, 32, Color(col, (0.65 + 0.3 * pulse) * ta), maxf(2.0, S * 0.05), true)
+	_parc(_center(f0), S * (0.62 + 0.06 * pulse), 0, TAU, 32, Color(OCTO_INK, 0.5 * ta), maxf(4.0, S * 0.1), true)
+	_parc(_center(f0), S * (0.62 + 0.06 * pulse), 0, TAU, 32, Color(col, (0.65 + 0.3 * pulse) * ta), maxf(2.0, S * 0.05), true)
 
 
 ## 그림 말풍선: 대상 칸 위 (판 위쪽 끝이면 아래). 글자는 짧은 label 하나만
@@ -2541,20 +2628,20 @@ func _teach_bubble(anchor: Vector2i, icon: String, label: String, ta: float, ts:
 	var tip := c + Vector2(0, -S * 0.42 if up else S * 0.42)
 	var tail_y := at.y + (r * 0.8 if up else -r * 0.8)
 	var tail := PackedVector2Array([Vector2(at.x - r * 0.3, tail_y), Vector2(at.x + r * 0.3, tail_y), tip.lerp(Vector2(at.x, tail_y), 0.35)])
-	draw_colored_polygon(tail, Color(fill, ta))
-	draw_polyline(PackedVector2Array([tail[0], tail[2], tail[1]]), ink, maxf(1.5, S * 0.04), true)
+	_pfill_poly(tail, Color(fill, ta))
+	_ppoly(PackedVector2Array([tail[0], tail[2], tail[1]]), ink, maxf(1.5, S * 0.04), true)
 	# 몸통 (알약)
 	var body := Rect2(at - Vector2(half_w, r), Vector2(half_w * 2.0, r * 2.0))
 	draw_rect(Rect2(body.position + Vector2(2, 3), body.size).grow(-r * 0.0), Color(0, 0, 0, 0.3 * ta))
-	draw_circle(at - Vector2(half_w - r, 0), r, Color(fill, ta))
-	draw_circle(at + Vector2(half_w - r, 0), r, Color(fill, ta))
+	_pdisc(at - Vector2(half_w - r, 0), r, Color(fill, ta))
+	_pdisc(at + Vector2(half_w - r, 0), r, Color(fill, ta))
 	draw_rect(Rect2(at - Vector2(half_w - r, r), Vector2((half_w - r) * 2.0, r * 2.0)), Color(fill, ta))
-	draw_arc(at - Vector2(half_w - r, 0), r, PI / 2, PI * 1.5, 16, ink, maxf(1.5, S * 0.04), true)
-	draw_arc(at + Vector2(half_w - r, 0), r, -PI / 2, PI / 2, 16, ink, maxf(1.5, S * 0.04), true)
-	draw_line(at + Vector2(-(half_w - r), -r), at + Vector2(half_w - r, -r), ink, maxf(1.5, S * 0.04), true)
-	draw_line(at + Vector2(-(half_w - r), r), at + Vector2(half_w - r, r), ink, maxf(1.5, S * 0.04), true)
+	_parc(at - Vector2(half_w - r, 0), r, PI / 2, PI * 1.5, 16, ink, maxf(1.5, S * 0.04), true)
+	_parc(at + Vector2(half_w - r, 0), r, -PI / 2, PI / 2, 16, ink, maxf(1.5, S * 0.04), true)
+	_pline(at + Vector2(-(half_w - r), -r), at + Vector2(half_w - r, -r), ink, maxf(1.5, S * 0.04), true)
+	_pline(at + Vector2(-(half_w - r), r), at + Vector2(half_w - r, r), ink, maxf(1.5, S * 0.04), true)
 	# 꼬리 이음새 가리기
-	draw_line(Vector2(at.x - r * 0.26, tail_y), Vector2(at.x + r * 0.26, tail_y), Color(fill, ta), maxf(2.0, S * 0.06))
+	_pline(Vector2(at.x - r * 0.26, tail_y), Vector2(at.x + r * 0.26, tail_y), Color(fill, ta), maxf(2.0, S * 0.06))
 	var ic := at - Vector2(S * 0.3 if label != "" else 0.0, 0)
 	_teach_icon(icon, ic, r * 0.78, ta, ts)
 	if label != "":
@@ -2567,15 +2654,15 @@ func _teach_icon(icon: String, c: Vector2, r: float, ta: float, ts: float) -> vo
 		"move":
 			for d in 4:
 				_chevron(c + Vector2(Rules.DX[d], Rules.DY[d]) * r * 0.62, d, r * 0.36, Color(pal["yellow"], ta))
-			draw_circle(c, r * 0.18, Color(OCTO_INK, ta))
+			_pdisc(c, r * 0.18, Color(OCTO_INK, ta))
 		"drop", "wait":
 			_drop(c + Vector2(0, r * 0.08), r * 0.72, Color(water_c, ta), ta)
 		"cam":
 			_tex_c(_sprite("octo/camera_down"), c + Vector2(0, r * 0.08), r * 1.25, Color(1, 1, 1, ta))
 			var a0 := -PI * 0.15 if reduce_motion else fmod(ts / 500.0, TAU)
-			draw_arc(c, r * 0.95, a0, a0 + PI * 1.2, 18, Color(pal["red"], ta), maxf(2.0, r * 0.14), true)
+			_parc(c, r * 0.95, a0, a0 + PI * 1.2, 18, Color(pal["red"], ta), maxf(2.0, r * 0.14), true)
 			var tip := c + Vector2(cos(a0 + PI * 1.2), sin(a0 + PI * 1.2)) * r * 0.95
-			draw_circle(tip, r * 0.16, Color(pal["red"], ta))
+			_pdisc(tip, r * 0.16, Color(pal["red"], ta))
 		"eye":
 			_eye_icon(c, r * 0.85, pal["yellow"], ta, false)
 		"lure", "bait":
@@ -2594,10 +2681,10 @@ func _teach_icon(icon: String, c: Vector2, r: float, ta: float, ts: float) -> vo
 			_eye_icon(c, r * 0.85, pal["yellow"], ta, true)
 		"ink_eye":
 			_drop(c + Vector2(-r * 0.4, -r * 0.1), r * 0.5, Color(OCTO_INK, ta), ta)
-			draw_arc(c + Vector2(r * 0.35, -r * 0.05), r * 0.42, PI * 0.15, PI * 0.85, 10, Color(OCTO_INK, ta), maxf(1.5, r * 0.16), true)
+			_parc(c + Vector2(r * 0.35, -r * 0.05), r * 0.42, PI * 0.15, PI * 0.85, 10, Color(OCTO_INK, ta), maxf(1.5, r * 0.16), true)
 		"claw":
 			_chevron(c + Vector2(0, -r * 0.2), 2, r * 0.45, Color(pal["red"], ta))
-			draw_line(c + Vector2(-r * 0.6, r * 0.55), c + Vector2(r * 0.6, r * 0.55), Color(OCTO_INK, ta), maxf(2.0, r * 0.16), true)
+			_pline(c + Vector2(-r * 0.6, r * 0.55), c + Vector2(r * 0.6, r * 0.55), Color(OCTO_INK, ta), maxf(2.0, r * 0.16), true)
 		"bolt":
 			_bolt(c, r, ta)
 
@@ -2608,11 +2695,11 @@ func _drop(c: Vector2, r: float, col: Color, ta: float) -> void:
 	for k in 13:
 		var a := -PI * 0.2 + PI * 1.4 * k / 12.0  # 오른쪽 → 아래 → 왼쪽 둥근 부분
 		pts.append(c + Vector2(cos(a), sin(a)) * r * 0.62 + Vector2(0, r * 0.25))
-	draw_colored_polygon(pts, col)
+	_pfill_poly(pts, col)
 	var ring := pts.duplicate()
 	ring.append(pts[0])
-	draw_polyline(ring, Color(OCTO_INK, ta), maxf(1.5, r * 0.12), true)
-	draw_circle(c + Vector2(-r * 0.22, r * 0.12), r * 0.14, Color(1, 1, 1, 0.7 * ta))
+	_ppoly(ring, Color(OCTO_INK, ta), maxf(1.5, r * 0.12), true)
+	_pdisc(c + Vector2(-r * 0.22, r * 0.12), r * 0.14, Color(1, 1, 1, 0.7 * ta))
 
 
 func _bolt(c: Vector2, r: float, ta: float) -> void:
@@ -2648,8 +2735,8 @@ func _teach_dots(a: Vector2, b: Vector2, col: Color, k: float, alpha: float) -> 
 		if t > k:
 			break
 		var p := a + d * t
-		draw_circle(p, S * 0.05 + 1.5, Color(OCTO_INK, 0.6 * alpha))
-		draw_circle(p, S * 0.05, Color(col, alpha))
+		_pdisc(p, S * 0.05 + 1.5, Color(OCTO_INK, 0.6 * alpha))
+		_pdisc(p, S * 0.05, Color(col, alpha))
 
 
 func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
@@ -2670,7 +2757,7 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 				# 톡: 물 위에서 기다리면 물방울이 다시 찬다 → 퍼지는 물결 + 차오르는 방울
 				for i in 2:
 					var rk := fmod(k * 2.0 + i * 0.5, 1.0)
-					draw_arc(_center(Vector2i(me)), S * (0.2 + 0.45 * rk), 0, TAU, 24, Color(1, 1, 1, (1.0 - rk) * a), maxf(2.0, S * 0.05), true)
+					_parc(_center(Vector2i(me)), S * (0.2 + 0.45 * rk), 0, TAU, 24, Color(1, 1, 1, (1.0 - rk) * a), maxf(2.0, S * 0.05), true)
 			for i in 3:
 				var dk := clampf(k * 1.4 - i * 0.18, 0.0, 1.0)
 				if dk <= 0.0 or dk >= 1.0:
@@ -2696,7 +2783,7 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 			var c := _center(Vector2i(g.x, g.y)) - Vector2(0, S * 0.36)
 			var a0 := atan2(Rules.DY[g.facing], Rules.DX[g.facing])
 			var a1 := a0 + PI / 2 * _ease(clampf(k * 1.5, 0.0, 1.0))
-			draw_arc(c, S * 0.55, a0, a1, 16, Color(pal["red"], a), maxf(2.5, S * 0.07), true)
+			_parc(c, S * 0.55, a0, a1, 16, Color(pal["red"], a), maxf(2.5, S * 0.07), true)
 			_chevron(c + Vector2(cos(a1), sin(a1)) * S * 0.55, nf if a1 - a0 > PI / 4 else g.facing, S * 0.13, Color(pal["red"], a))
 		"researcher":
 			var gi: int = plan["g"]
@@ -2725,7 +2812,7 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 				if tp < 1.0:
 					var p0 := _center(Vector2i(me))
 					var pp := p0.lerp(bc, tp) - Vector2(0, sin(PI * tp) * S * 0.8)
-					draw_circle(pp, S * 0.1, Color(OCTO_INK, a))
+					_pdisc(pp, S * 0.1, Color(OCTO_INK, a))
 			var appear := clampf((k - k0) / 0.12, 0.0, 1.0)
 			if appear > 0.0:
 				var spr := "octo/trail_big" if _teach == "trail_lure" else "octo/ink"
@@ -2748,8 +2835,8 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 				var gap := r * 2.6
 				var x0 := cc.x - gap * (rem - 1) / 2.0
 				for i in rem:
-					draw_circle(Vector2(x0 + gap * i, cc.y + S * 0.36), r + 1.0, Color(0, 0, 0, 0.45 * a))
-					draw_circle(Vector2(x0 + gap * i, cc.y + S * 0.36), r, Color(pal.get("water", pal["blue"]), a))
+					_pdisc(Vector2(x0 + gap * i, cc.y + S * 0.36), r + 1.0, Color(0, 0, 0, 0.45 * a))
+					_pdisc(Vector2(x0 + gap * i, cc.y + S * 0.36), r, Color(pal.get("water", pal["blue"]), a))
 		"cart_push":
 			var d4: int = plan["d"]
 			if d4 < 0:
@@ -2762,7 +2849,7 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 			if t4 > 0.0:
 				for i in 3:
 					var puff := cp * S + Vector2(S / 2, S * 0.85) + f * S * t4 - f * S * (0.3 + 0.12 * i)
-					draw_circle(puff, S * 0.05 * (1.0 + i * 0.3), Color(1, 1, 1, 0.5 * a * (1.0 - t4 * 0.5)))
+					_pdisc(puff, S * 0.05 * (1.0 + i * 0.3), Color(1, 1, 1, 0.5 * a * (1.0 - t4 * 0.5)))
 		"cart_block":
 			var spot: Vector2i = plan["spot"]
 			var gi2: int = plan["g"]
@@ -2776,8 +2863,8 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 			if t5 >= 1.0:
 				var edge := _center(spot) - f2 * S * 0.5
 				var side := Vector2(-f2.y, f2.x)
-				draw_line(edge - side * S * 0.36, edge + side * S * 0.36, Color(OCTO_INK, a), maxf(4.0, S * 0.14), true)
-				draw_line(edge - side * S * 0.33, edge + side * S * 0.33, Color(pal["yellow"], a), maxf(2.0, S * 0.08), true)
+				_pline(edge - side * S * 0.36, edge + side * S * 0.36, Color(OCTO_INK, a), maxf(4.0, S * 0.14), true)
+				_pline(edge - side * S * 0.33, edge + side * S * 0.33, Color(pal["yellow"], a), maxf(2.0, S * 0.08), true)
 				_eye_icon(edge + f2 * S * 0.3 - Vector2(0, S * 0.1), S * 0.2, pal["yellow"], a, true)
 		"ink_blind":
 			var g5 = cur.guards[plan["g"]]
@@ -2786,7 +2873,7 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 			var tp2 := clampf(k / 0.35, 0.0, 1.0)
 			if tp2 < 1.0:
 				var p1 := _center(Vector2i(me))
-				draw_circle(p1.lerp(head, tp2) - Vector2(0, sin(PI * tp2) * S * 0.8), S * 0.1, Color(OCTO_INK, a))
+				_pdisc(p1.lerp(head, tp2) - Vector2(0, sin(PI * tp2) * S * 0.8), S * 0.1, Color(OCTO_INK, a))
 			else:
 				_ink_face(head, S * 0.17, ts, a)
 				_blind_bubble(head + Vector2(S * 0.42, -S * 0.2), 2)
@@ -2794,10 +2881,10 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 			var tgt: Vector2i = plan["tgt"]
 			var tc := _center(tgt)
 			var drop := _ease(clampf(k / 0.5, 0.0, 1.0))
-			draw_arc(tc, S * (0.9 - 0.5 * drop), 0, TAU, 24, Color(pal["red"], a), maxf(2.5, S * 0.07), true)
+			_parc(tc, S * (0.9 - 0.5 * drop), 0, TAU, 24, Color(pal["red"], a), maxf(2.5, S * 0.07), true)
 			if drop >= 1.0:
 				var ring := clampf((k - 0.5) / 0.4, 0.0, 1.0)
-				draw_arc(tc, S * (0.3 + 0.5 * ring), 0, TAU, 24, Color(Color.WHITE, a * (1.0 - ring)), maxf(2.0, S * 0.05), true)
+				_parc(tc, S * (0.3 + 0.5 * ring), 0, TAU, 24, Color(Color.WHITE, a * (1.0 - ring)), maxf(2.0, S * 0.05), true)
 		"shock":
 			var cells: Array = plan["cells"]
 			for i in cells.size():
@@ -2809,8 +2896,8 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 				for j in 6:
 					var fj := j / 5.0
 					pts.append(cc2 + Vector2(lerpf(-S * 0.35, S * 0.35, fj), S * 0.16 * (1 if (j + int(ts / 90.0)) % 2 == 0 else -1)))
-				draw_polyline(pts, Color(Color.WHITE, a), maxf(3.0, S * 0.08))
-				draw_polyline(pts, Color(pal["yellow"], a), maxf(1.5, S * 0.04))
+				_ppoly(pts, Color(Color.WHITE, a), maxf(3.0, S * 0.08))
+				_ppoly(pts, Color(pal["yellow"], a), maxf(1.5, S * 0.04))
 
 
 var _dry_cache := {}
@@ -2858,7 +2945,43 @@ func _badge(i: int, g, at: Vector2, ts: float) -> void:
 		return
 	_xf(at, rot, Vector2(bs, bs))
 	var col: Color = pal["red"] if badge == "!" else pal["blue"]
-	draw_circle(Vector2(2, 3), S * 0.24, Color(pal["yellow"], 0.9))
-	draw_circle(Vector2.ZERO, S * 0.24, col)
+	_pdisc(Vector2(2, 3), S * 0.24, Color(pal["yellow"], 0.9))
+	_pdisc(Vector2.ZERO, S * 0.24, col)
 	_text(badge, Vector2(0, -S * 0.01), S * 0.34, pal["paper"])
 	_reset_xf()
+
+
+var _pip_req := {}
+
+
+## 문어 발밑 수분 방울. _octo_player 가 자리를 남기고, 액터·벽을 다 그린 뒤 여기서 그린다
+func _draw_pips(ts: float) -> void:
+	if _pip_req.is_empty():
+		return
+	var foot: Vector2 = _pip_req["foot"]
+	var w: int = _pip_req["w"]
+	var mw: int = _pip_req["mw"]
+	var low: bool = _pip_req["low"]
+	var water_c: Color = _pip_req["water"]
+	_pip_req = {}
+	# 수분 = 발밑 물방울 (한 방울 5×6 도트, 검은 테두리). 띠 없이 방울만
+	# (2026-12-01 사용자: 막대처럼 보여 이상함 → 하나하나 떨어진 방울로)
+	const DROP := ["..#..", ".#f#.", "#fff#", "#hff#", "#fff#", ".###."]
+	var q := _q()
+	var dw := 6  # 방울 간격 (도트)
+	var x0 := floori(foot.x / q) - (mw * dw - 1) / 2
+	var y0 := floori((foot.y - S * 0.02) / q)  # 발 바로 아래
+	var on := not low or _fx_tick(ts) % 4 != 0
+	for i in mw:
+		var full := i < w
+		var fill: Color = (pal["red"] if low else water_c) if full else Color("#1a2326")
+		if full and not on:
+			fill = fill.darkened(0.45)
+		for ry in 6:
+			var row: String = DROP[ry]
+			for rx in 5:
+				var ch := row[rx]
+				if ch == ".":
+					continue
+				var col: Color = OCTO_INK if ch == "#" else (fill.lightened(0.5) if ch == "h" and full else fill)
+				draw_rect(Rect2(Vector2(x0 + i * dw + rx, y0 + ry) * q, Vector2(q, q)), col)
