@@ -799,18 +799,20 @@ func _draw_ov_stars() -> void:
 		Icons.draw_star(ov_stars, c, 23.0 * big * lerpf(2.6, 1.0, u * u), col)
 	# 마스코트: 별 옆에서 통통 튄다. 별 3개면 높이 뛰며 빙글
 	if _mascot and _stars_got > 0 and _stars_shown > 0:
-		var hop := absf(sin(now * 7.0)) * 5.0
+		# 판과 같은 도트 크기(판 도트의 정수 배), 통통·회전도 도트·90도 계단으로
+		var dot: float = board._q() if board else 1.5
+		var hop := roundf(absf(sin(now * 7.0)) * 3.0) * dot
 		var spin := 0.0
 		var pt := now - _perfect_t
 		if pt >= 0.0 and pt < 0.7:
-			hop = sin(pt / 0.7 * PI) * 30.0
-			spin = pt / 0.7 * TAU
-		var mc := Vector2(w / 2 + 128, 30 - hop)
+			hop = roundf(sin(pt / 0.7 * PI) * 20.0 / dot) * dot
+			spin = snappedf(pt / 0.7 * TAU, PI / 2.0)
+		var mc := (Vector2(w / 2 + 128, 30 - hop) / dot).round() * dot
 		var ms := 40.0
 		ov_stars.draw_set_transform(mc, spin, Vector2.ONE)
 		var sk = SkinScreen.skins_script()
 		if sk != null:
-			sk.draw_preview(ov_stars, SkinScreen.current(store), Vector2.ZERO, ms)  # 고른 스킨으로
+			sk.draw_preview(ov_stars, SkinScreen.current(store), Vector2.ZERO, ms, dot)  # 고른 스킨으로
 		else:
 			ov_stars.draw_texture_rect(_mascot, Rect2(Vector2(-ms / 2, -ms / 2), Vector2(ms, ms * _mascot.get_height() / _mascot.get_width())), false)
 		ov_stars.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -1599,6 +1601,7 @@ func _maybe_talk(d: Dictionary) -> void:
 	if lines.is_empty() or (_talk_override == null and (_no_story or _talk_seen(String(d["id"])))):
 		return
 	tip_card.visible = false
+	talk_box.dot = board._q()  # 대화창 얼굴도 판과 같은 도트 크기로
 	talk_box.play(lines)
 
 

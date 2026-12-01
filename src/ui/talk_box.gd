@@ -15,6 +15,7 @@ var font: Font
 var font_bold: Font
 var pal: Dictionary = {}
 var sfx: Node
+var dot := 1.5  # 판 도트 한 칸 (main 이 board._q() 로 넣어 준다). 얼굴은 이 크기의 정수 배로
 
 var _lines: Array = []
 var _i := 0
@@ -29,6 +30,10 @@ func _ready() -> void:
 	set_process(false)
 	for who in Story.SPEAKERS:
 		var p: String = Story.SPEAKERS[who]["face"]
+		# 얼굴도 판과 같은 도트 격자: 원래 도트 크기로 줄인 octo_px 를 쓴다
+		var px := p.replace("/sprites/octo/", "/sprites/octo_px/")
+		if ResourceLoader.exists(px):
+			p = px
 		if ResourceLoader.exists(p):
 			_faces[who] = load(p)
 
@@ -115,11 +120,14 @@ func _draw() -> void:
 	var tex: Texture2D = _faces.get(who)
 	if tex:
 		var typing := _t * TYPE_CPS < text.length()
-		var bob := -absf(sin(_t * 18.0)) * 3.0 if typing else 0.0
 		var ts := tex.get_size()
-		var sc := minf(70.0 / ts.x, 70.0 / ts.y)
-		var ds := ts * sc
-		draw_texture_rect(tex, Rect2(face_r.position + (face_r.size - ds) / 2 + Vector2(0, bob), ds), false)
+		# 도트 한 칸 = 판 도트 × 정수 (70px 상자에 가장 가깝게), 들썩임도 그 도트 단위
+		var k := maxf(1.0, roundf(minf(70.0 / ts.x, 70.0 / ts.y) / dot))
+		var u := dot * k
+		var bob := -roundf(absf(sin(_t * 18.0)) * 2.0) * u if typing else 0.0
+		var ds := ts * u
+		var pos := ((face_r.position + (face_r.size - ds) / 2) / u).round() * u + Vector2(0, bob)
+		draw_texture_rect(tex, Rect2(pos, ds), false)
 	# 이름표
 	var fb := font_bold if font_bold else ThemeDB.fallback_font
 	var f := font if font else fb

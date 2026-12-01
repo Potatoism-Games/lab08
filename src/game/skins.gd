@@ -8,6 +8,8 @@
 #   board.gd 의 `skin` 변수 = 판 위 문어 스킨 id
 extends RefCounted
 
+const PX = preload("res://src/render/px_draw.gd")
+
 ## unlock: "free" | "gems" (price = 다이아 수, 임시값) | "ad" (광고 보기) | "clear" (room 방을 깨면)
 const LIST := [
 	{"id": "classic", "name": "기본 08", "price": 0, "unlock": "free"},
@@ -36,6 +38,7 @@ const HEAD := {"front": Vector2(0.5, 0.27), "side": Vector2(0.5, 0.28), "back": 
 const EYES := {"front": [Vector2(0.335, 0.42), Vector2(0.675, 0.42)], "side": [Vector2(0.67, 0.41)], "back": []}
 
 static var _cache := {}
+static var _q := 1.0  # 소품 도트 한 칸 (= 문어 스프라이트 도트 한 칸, draw_props 가 정한다)
 
 
 static func get_skin(id: String) -> Dictionary:
@@ -115,9 +118,25 @@ static func _recolor(img: Image, body: PackedByteArray, rc: Dictionary) -> void:
 static func _stamp_rings(img: Image, body: PackedByteArray) -> void:
 	var w := img.get_width()
 	var h := img.get_height()
-	var step := int(w / 6.0)
 	var ring := Color("#1f8bff")
 	var core := Color("#16234a")
+	if w < 64:
+		# 작은 도트 스프라이트(octo_px): 고리 하나 = 3×3 도트 (가운데 짙은 점 + 둘레 파랑), 엇갈려 배치
+		var st := 7
+		var rw := 0
+		var yy := 3
+		while yy < h - 3:
+			var xx := 3 + (3 if rw % 2 == 1 else 0)
+			while xx < w - 3:
+				if _all_body(body, w, h, xx, yy, 2):
+					for dy in range(-1, 2):
+						for dx in range(-1, 2):
+							img.set_pixel(xx + dx, yy + dy, core if dx == 0 and dy == 0 else ring)
+				xx += st
+			yy += st - 2
+			rw += 1
+		return
+	var step := int(w / 6.0)
 	var rr := maxf(4.0, w / 24.0)
 	var row := 0
 	var y := step / 2
@@ -156,18 +175,22 @@ static func _stamp_takoyaki(img: Image, body: PackedByteArray, view: String) -> 
 	var mayo := Color("#fff6dc")
 	var nori := Color("#3f7a2a")
 	# 마요네즈: 머리 윗부분을 가로지르는 지그재그 두 줄 (뒷모습·옆모습도 같은 자리)
+	var small := w < 64  # 작은 도트 스프라이트: 줄 굵기 1도트, 지그재그 마디도 도트 단위로
+	var thick := 1 if small else 3
+	var period := 3.0 if small else w / 12.0
+	var amp := 1.0 if small else h * 0.06
 	for line in 2:
 		var y0 := int(h * (0.14 + 0.1 * line))
 		for x in w:
-			var yy := y0 + int(abs(fmod(float(x) / (w / 12.0), 2.0) - 1.0) * h * 0.06)
-			for t in 3:
+			var yy := y0 + int(roundf(abs(fmod(float(x) / period, 2.0) - 1.0) * amp))
+			for t in thick:
 				var py := yy + t
 				if py >= 0 and py < h and body[py * w + x] == 1:
 					img.set_pixel(x, py, mayo)
 	# 파래 가루: 머리 위쪽 몸 픽셀에 드문드문
 	for y in int(h * 0.5):
 		for x in w:
-			if body[y * w + x] == 1 and (x * 37 + y * 91 + x * y) % 53 == 0:
+			if body[y * w + x] == 1 and (x * 37 + y * 91 + x * y) % (17 if small else 53) == 0:
 				img.set_pixel(x, y, nori)
 				if x + 1 < w and body[y * w + x + 1] == 1:
 					img.set_pixel(x + 1, y, nori)
@@ -177,26 +200,29 @@ static func _stamp_takoyaki(img: Image, body: PackedByteArray, view: String) -> 
 
 ## 판 위 문어 소품. 발(아래 가운데)이 (0,0)인 지역 좌표에서 그린다 (board 가 _xf 로 늘이기·회전을 이미 걸었음).
 ## name = 스프라이트 이름, h = 그린 높이, w = 그린 너비, flip = 좌우 뒤집힘
-static func draw_props(ci: CanvasItem, id: String, name: String, h: float, w: float, flip: bool, ts: float, alpha := 1.0) -> void:
+static func draw_props(ci: CanvasItem, id: String, name: String, h: float, w: float, flip: bool, ts: float, alpha := 1.0, origin := Vector2.ZERO) -> void:
+	# 소품도 문어 스프라이트와 같은 도트 격자: 도트 한 칸 = 그린 높이 / 스프라이트 도트 수
+	var bt := tex(name, id)
+	_q = h / float(bt.get_height()) if bt != null else maxf(1.0, h / 26.0)
 	var view := _view(name)
 	var fx := -1.0 if flip else 1.0
 	var P := func(u: float, v: float) -> Vector2:
-		return Vector2((u - 0.5) * w * fx, -(1.0 - v) * h)
+		return origin + Vector2((u - 0.5) * w * fx, -(1.0 - v) * h)
 	var s := h  # 소품 크기 기준
 	match id:
 		"glass":
 			# 비치는 몸 속 작은 장기 + 유리 반짝임
 			var hc: Vector2 = P.call(HEAD[view].x, HEAD[view].y + 0.05)
 			_ellipse(ci, hc, s * 0.09, s * 0.07, Color(1.0, 0.55, 0.65, 0.55 * alpha))
-			ci.draw_line(P.call(0.36, 0.1), P.call(0.3, 0.3), Color(1, 1, 1, 0.8 * alpha), maxf(1.5, s * 0.035))
+			_line(ci, P.call(0.36, 0.1), P.call(0.3, 0.3), Color(1, 1, 1, 0.8 * alpha), maxf(1.5, s * 0.035))
 		"takoyaki":
 			# 가쓰오부시 조각: 머리 위에서 하늘하늘
 			for i in 4:
 				var base: Vector2 = P.call(0.32 + 0.12 * i, 0.06 + 0.03 * (i % 2))
 				var sway := sin(ts / 260.0 + i * 1.7) * s * 0.03
 				var pts := PackedVector2Array([base + Vector2(-s * 0.05, 0), base + Vector2(sway, -s * 0.09), base + Vector2(s * 0.05, -s * 0.01)])
-				ci.draw_colored_polygon(pts, Color("#e7b7a0", alpha))
-				ci.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2]]), Color("#8a4a30", alpha), maxf(1.0, s * 0.015))
+				_fill(ci, pts, Color("#e7b7a0", alpha))
+				_poly(ci, PackedVector2Array([pts[0], pts[1], pts[2]]), Color("#8a4a30", alpha), maxf(1.0, s * 0.015))
 		"lab":
 			_lab(ci, view, P, s, alpha)
 		"astronaut":
@@ -219,50 +245,50 @@ static func _lab(ci: CanvasItem, view: String, P: Callable, s: float, alpha: flo
 	# 흰 가운 깃: 머리와 다리 사이에 V자 옷깃 두 장 + 이름표
 	# 가운 몸판: 머리 아래를 두르는 흰 띠
 	var band := PackedVector2Array([P.call(0.22, 0.56), P.call(0.78, 0.56), P.call(0.82, 0.7), P.call(0.18, 0.7)])
-	ci.draw_colored_polygon(band, white)
+	_fill(ci, band, white)
 	var bring := band.duplicate()
 	bring.append(band[0])
-	ci.draw_polyline(bring, line, lw)
+	_poly(ci, bring, line, lw)
 	if view != "back":
 		for sgn in ([-1.0, 1.0] if view == "front" else [1.0]):
 			var a: Vector2 = P.call(0.5 + sgn * 0.02, 0.7)
 			var b: Vector2 = P.call(0.5 + sgn * 0.2, 0.55)
 			var c: Vector2 = P.call(0.5 + sgn * 0.12, 0.7)
-			ci.draw_colored_polygon(PackedVector2Array([a, b, c]), white)
-			ci.draw_polyline(PackedVector2Array([a, b, c, a]), line, lw)
+			_fill(ci, PackedVector2Array([a, b, c]), white)
+			_poly(ci, PackedVector2Array([a, b, c, a]), line, lw)
 		if view == "front":
-			ci.draw_rect(Rect2(P.call(0.6, 0.64), Vector2(s * 0.08, s * 0.05)), Color("#2fa8c9", alpha))
+			_rect(ci, Rect2(P.call(0.6, 0.64), Vector2(s * 0.08, s * 0.05)), Color("#2fa8c9", alpha))
 	else:
-		ci.draw_line(P.call(0.28, 0.6), P.call(0.72, 0.6), white, maxf(2.0, s * 0.06))
+		_line(ci, P.call(0.28, 0.6), P.call(0.72, 0.6), white, maxf(2.0, s * 0.06))
 	# 동그란 안경
 	var eyes: Array = EYES[view]
 	for e in eyes:
-		ci.draw_arc(P.call(e.x, e.y), s * 0.085, 0, TAU, 18, line, maxf(1.5, s * 0.03))
-		ci.draw_arc(P.call(e.x, e.y), s * 0.085, PI * 1.1, PI * 1.4, 6, Color(1, 1, 1, 0.8 * alpha), maxf(1.0, s * 0.02))
+		_arc(ci, P.call(e.x, e.y), s * 0.085, 0, TAU, 18, line, maxf(1.5, s * 0.03))
+		_arc(ci, P.call(e.x, e.y), s * 0.085, PI * 1.1, PI * 1.4, 6, Color(1, 1, 1, 0.8 * alpha), maxf(1.0, s * 0.02))
 	if eyes.size() == 2:
-		ci.draw_line(P.call(eyes[0].x + 0.06, eyes[0].y - 0.01), P.call(eyes[1].x - 0.06, eyes[1].y - 0.01), line, maxf(1.5, s * 0.025))
+		_line(ci, P.call(eyes[0].x + 0.06, eyes[0].y - 0.01), P.call(eyes[1].x - 0.06, eyes[1].y - 0.01), line, maxf(1.5, s * 0.025))
 	elif eyes.size() == 1:
-		ci.draw_line(P.call(eyes[0].x - 0.06, eyes[0].y - 0.01), P.call(0.42, 0.38), line, maxf(1.5, s * 0.025))
+		_line(ci, P.call(eyes[0].x - 0.06, eyes[0].y - 0.01), P.call(0.42, 0.38), line, maxf(1.5, s * 0.025))
 
 
 static func _helmet(ci: CanvasItem, view: String, P: Callable, s: float, ts: float, alpha: float) -> void:
 	var hc: Vector2 = P.call(HEAD[view].x, HEAD[view].y + 0.08)
 	var r := s * 0.44
 	_ellipse(ci, hc, r, r * 0.95, Color(0.7, 0.92, 1.0, 0.18 * alpha))
-	ci.draw_arc(hc, r, 0, TAU, 36, Color(INK, 0.8 * alpha), maxf(2.0, s * 0.05))
-	ci.draw_arc(hc, r, 0, TAU, 36, Color("#e8f6ff", 0.95 * alpha), maxf(1.2, s * 0.025))
-	ci.draw_arc(hc, r * 0.78, PI * 1.08, PI * 1.42, 10, Color(1, 1, 1, 0.9 * alpha), maxf(1.5, s * 0.04))
+	_arc(ci, hc, r, 0, TAU, 36, Color(INK, 0.8 * alpha), maxf(2.0, s * 0.05))
+	_arc(ci, hc, r, 0, TAU, 36, Color("#e8f6ff", 0.95 * alpha), maxf(1.2, s * 0.025))
+	_arc(ci, hc, r * 0.78, PI * 1.08, PI * 1.42, 10, Color(1, 1, 1, 0.9 * alpha), maxf(1.5, s * 0.04))
 	# 목 고리
 	var a: Vector2 = P.call(0.24, 0.66)
 	var b: Vector2 = P.call(0.76, 0.66)
-	ci.draw_line(a, b, Color(INK, alpha), maxf(4.0, s * 0.1))
-	ci.draw_line(a, b, Color("#c9d3d8", alpha), maxf(2.5, s * 0.07))
+	_line(ci, a, b, Color(INK, alpha), maxf(4.0, s * 0.1))
+	_line(ci, a, b, Color("#c9d3d8", alpha), maxf(2.5, s * 0.07))
 	# 안테나 + 깜빡이는 빨간 불
 	var top := hc + Vector2(r * 0.45, -r * 0.88)
 	var tip := top + Vector2(s * 0.05, -s * 0.12)
-	ci.draw_line(top, tip, Color(INK, alpha), maxf(1.5, s * 0.03))
+	_line(ci, top, tip, Color(INK, alpha), maxf(1.5, s * 0.03))
 	var on := int(ts / 400.0) % 2 == 0
-	ci.draw_circle(tip, s * 0.035, Color("#ff5a54", alpha) if on else Color("#7a2a28", alpha))
+	_disc(ci, tip, s * 0.035, Color("#ff5a54", alpha) if on else Color("#7a2a28", alpha))
 
 
 static func _pirate(ci: CanvasItem, view: String, P: Callable, s: float, fx: float, alpha: float) -> void:
@@ -272,33 +298,54 @@ static func _pirate(ci: CanvasItem, view: String, P: Callable, s: float, fx: flo
 	var l: Vector2 = P.call(0.14, 0.12)
 	var r: Vector2 = P.call(0.86, 0.12)
 	var poly := PackedVector2Array([l, P.call(0.3, -0.12), P.call(0.5, -0.04), P.call(0.7, -0.12), r, P.call(0.5, 0.17)])
-	ci.draw_colored_polygon(poly, black)
+	_fill(ci, poly, black)
 	var ring := poly.duplicate()
 	ring.append(poly[0])
-	ci.draw_polyline(ring, gold, maxf(1.2, s * 0.022))
+	_poly(ci, ring, gold, maxf(1.2, s * 0.022))
 	if view != "back":
 		# 해골 표시
 		var sk: Vector2 = P.call(0.5 + (0.0 if view == "front" else 0.08), 0.04)
-		ci.draw_circle(sk, s * 0.035, Color("#f7f5ef", alpha))
-		ci.draw_circle(sk + Vector2(-s * 0.012, 0), s * 0.008, black)
-		ci.draw_circle(sk + Vector2(s * 0.012, 0), s * 0.008, black)
+		_disc(ci, sk, s * 0.035, Color("#f7f5ef", alpha))
+		_disc(ci, sk + Vector2(-s * 0.012, 0), s * 0.008, black)
+		_disc(ci, sk + Vector2(s * 0.012, 0), s * 0.008, black)
 	# 안대: 앞모습은 오른쪽 눈, 옆모습은 보이는 눈
 	var eyes: Array = EYES[view]
 	if not eyes.is_empty():
 		var e: Vector2 = eyes[eyes.size() - 1]
 		var ec: Vector2 = P.call(e.x, e.y)
-		ci.draw_line(P.call(0.18, 0.3), P.call(0.86, 0.5) if view == "front" else P.call(0.9, 0.44), black, maxf(1.5, s * 0.025))
+		_line(ci, P.call(0.18, 0.3), P.call(0.86, 0.5) if view == "front" else P.call(0.9, 0.44), black, maxf(1.5, s * 0.025))
 		_ellipse(ci, ec, s * 0.075, s * 0.065, black)
 	elif view == "back":
-		ci.draw_line(P.call(0.18, 0.3), P.call(0.82, 0.32), black, maxf(1.5, s * 0.025))
+		_line(ci, P.call(0.18, 0.3), P.call(0.82, 0.32), black, maxf(1.5, s * 0.025))
 
 
 static func _ellipse(ci: CanvasItem, c: Vector2, rx: float, ry: float, col: Color) -> void:
-	var pts := PackedVector2Array()
-	for i in 20:
-		var a := TAU * i / 20.0
-		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
-	ci.draw_colored_polygon(pts, col)
+	PX.ellipse(ci, _q, c, rx, ry, col)
+
+
+# 격자 도구 (px_draw.gd). draw_* 와 같은 인자 순서, 도트 한 칸 = _q
+static func _line(ci: CanvasItem, a: Vector2, b: Vector2, col: Color, w := -1.0) -> void:
+	PX.line(ci, _q, a, b, col, w)
+
+
+static func _poly(ci: CanvasItem, pts: PackedVector2Array, col: Color, w := -1.0) -> void:
+	PX.polyline(ci, _q, pts, col, w)
+
+
+static func _fill(ci: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
+	PX.fill(ci, _q, pts, col)
+
+
+static func _arc(ci: CanvasItem, c: Vector2, r: float, a0: float, a1: float, _segs: int, col: Color, w := -1.0) -> void:
+	PX.arc(ci, _q, c, r, a0, a1, col, w)
+
+
+static func _disc(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
+	PX.disc(ci, _q, c, r, col)
+
+
+static func _rect(ci: CanvasItem, r: Rect2, col: Color) -> void:
+	PX.rect(ci, _q, r, col)
 
 
 static func _sparkle(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
@@ -307,20 +354,25 @@ static func _sparkle(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
 		var rr := r if j % 2 == 0 else r * 0.25
 		var a := j * TAU / 8.0 - PI / 2.0
 		pts.append(c + Vector2(cos(a), sin(a)) * rr)
-	ci.draw_colored_polygon(pts, col)
+	_fill(ci, pts, col)
 
 
-## 스킨 고르기 카드·결과 마스코트용 미리보기: 문어 앞모습을 center 에 size 크기로
-static func draw_preview(ci: CanvasItem, id: String, center: Vector2, size: float) -> void:
+## 스킨 고르기 카드·결과 마스코트용 미리보기: 문어 앞모습을 center 에 size 크기로.
+## dot > 0 이면 도트 한 칸을 dot 의 정수 배로 맞춘다 (판과 같은 도트 크기로 보이게)
+static func draw_preview(ci: CanvasItem, id: String, center: Vector2, size: float, dot := 0.0) -> void:
 	var name := "octo/octo_front"
 	var t := tex(name, id)
 	if t == null:
 		return
 	var ts := t.get_size()
 	var h := size * minf(1.0, ts.y / ts.x)
+	if dot > 0.0:
+		h = ts.y * dot * maxf(1.0, roundf(h / ts.y / dot))
 	var w := h * ts.x / ts.y
 	var foot := center + Vector2(0, h / 2.0)
+	if dot > 0.0:
+		var px := h / ts.y
+		foot = ((foot - Vector2(w / 2.0, 0)) / px).round() * px + Vector2(w / 2.0, 0)
 	ci.draw_texture_rect(t, Rect2(foot - Vector2(w / 2.0, h), Vector2(w, h)), false)
-	ci.draw_set_transform(foot, 0.0, Vector2.ONE)
-	draw_props(ci, id, name, h, w, false, Time.get_ticks_msec())
-	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 소품은 지금 변환을 건드리지 않고 발 위치를 원점으로 넘겨 그린다 (결과 카드 마스코트는 회전 변환 안에서 부름)
+	draw_props(ci, id, name, h, w, false, Time.get_ticks_msec(), 1.0, foot)

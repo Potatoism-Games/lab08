@@ -7,6 +7,7 @@ signal tapped  # 판을 짧게 한 번 톡: 대기 (먹물 조준 중엔 옆 칸
 
 const Rules = preload("res://src/core/rules.gd")
 const Palette = preload("res://src/render/palette.gd")
+const PX = preload("res://src/render/px_draw.gd")
 const PixelArt = preload("res://src/render/pixel_art.gd")
 const RisoArt = preload("res://src/render/riso_art.gd")
 const Events = preload("res://src/game/events.gd")
@@ -313,6 +314,11 @@ func _pfill_poly(pts: PackedVector2Array, col: Color, _uvs := PackedVector2Array
 
 
 ## 픽셀 타원 (그림자·웅덩이). 반투명 그림자는 디더 대신 그대로 반투명 칸으로
+## 격자에 맞춘 사각형 (filled=false 면 한 칸 테두리)
+func _prect(r: Rect2, col: Color, filled := true, _w := 1.0) -> void:
+	PX.rect(self, _q(), r, col, filled)
+
+
 func _pellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
 	var q := _q()
 	rx = maxf(rx, q * 0.5)
@@ -331,7 +337,7 @@ func _pellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
 
 ## 픽셀 글자: 갈무리 글꼴 크기를 10의 배수로, 테두리는 글자 픽셀 한 칸짜리 딱딱한 외곽선
 func _text_px(text: String, c: Vector2, sz: float, col: Color, edge: Color) -> void:
-	var fs := maxi(10, roundi(sz / 10.0) * 10)
+	var fs := PX.font_size(_q(), sz)  # 글자 도트 = 판 도트의 정수 배
 	var u := fs / 10.0
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var pos := (Vector2(c.x - w / 2.0, c.y + (font.get_ascent(fs) - font.get_descent(fs)) / 2.0) / u).round() * u
@@ -708,6 +714,18 @@ func _ellipse_line(c: Vector2, rx: float, ry: float, col: Color, w: float, rot :
 
 
 func _text(text: String, c: Vector2, sz: float, col: Color, align := HORIZONTAL_ALIGNMENT_CENTER, outline := 0.0, outline_col := Color.WHITE) -> void:
+	if style == "octo":
+		# 판 글자도 같은 도트: 갈무리 글자 도트 하나 = 판 도트(q)의 정수 배, 위치도 그 격자에
+		var fs2 := PX.font_size(_q(), sz)
+		var u2 := fs2 / 10.0
+		var w2 := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
+		var x2 := c.x - w2 / 2.0 if align != HORIZONTAL_ALIGNMENT_RIGHT else c.x - w2
+		var pos2 := (Vector2(x2, c.y + (font.get_ascent(fs2) - font.get_descent(fs2)) / 2.0) / u2).round() * u2
+		if outline > 0.0:
+			for d in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1), Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				draw_string(font, pos2 + d * u2, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(outline_col, 1.0 if outline_col.a > 0.5 else outline_col.a))
+		draw_string(font, pos2, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, col)
+		return
 	var fs := maxi(6, roundi(sz))
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var x := c.x - w / 2.0
@@ -1507,8 +1525,8 @@ func _draw_hint(ts: float) -> void:
 	var label: String = HINT_LABEL.get(key, "여기로")
 	var lp := c - Vector2(0, S * 0.72)
 	var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, int(S * 0.26)).x + S * 0.2
-	draw_rect(Rect2(lp - Vector2(tw / 2, S * 0.18), Vector2(tw, S * 0.34)), Color(0.08, 0.1, 0.12, 0.85))
-	draw_rect(Rect2(lp - Vector2(tw / 2, S * 0.18), Vector2(tw, S * 0.34)), yel, false, 1.5)
+	_prect(Rect2(lp - Vector2(tw / 2, S * 0.18), Vector2(tw, S * 0.34)), Color(0.08, 0.1, 0.12, 0.85))
+	_prect(Rect2(lp - Vector2(tw / 2, S * 0.18), Vector2(tw, S * 0.34)), yel, false, 1.5)
 	_text(label, lp + Vector2(0, S * 0.02), S * 0.26, yel)
 
 
@@ -1631,14 +1649,14 @@ func _draw_boss_hp() -> void:
 	var x0: float = (L.w * S - bar_w) / 2.0
 	var y0 := S * 0.22
 	var h := S * 0.42
-	draw_rect(Rect2(Vector2(x0 - 4, y0 - 4), Vector2(bar_w + 8, h + 8)), Color(0, 0, 0, 0.7))
+	_prect(Rect2(Vector2(x0 - 4, y0 - 4), Vector2(bar_w + 8, h + 8)), Color(0, 0, 0, 0.7))
 	for i in hp_max:
 		var r := Rect2(Vector2(x0 + i * cell_w + 2, y0 + 2), Vector2(cell_w - 4, h - 4))
 		if i < cur.bhp:
-			draw_rect(r, red)
-			draw_rect(Rect2(r.position, Vector2(r.size.x, r.size.y * 0.3)), Color(1, 1, 1, 0.25))
+			_prect(r, red)
+			_prect(Rect2(r.position, Vector2(r.size.x, r.size.y * 0.3)), Color(1, 1, 1, 0.25))
 		else:
-			draw_rect(r, Color(1, 1, 1, 0.08))
+			_prect(r, Color(1, 1, 1, 0.08))
 	_text("집게", Vector2(x0 - S * 0.45, y0 + h / 2.0 + S * 0.02), S * 0.26, pal["paper"])
 
 
@@ -2206,8 +2224,10 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		_pdisc(bot + Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
 	# 스킨 소품 (모자·안경·헬멧 등): 같은 변환 안이라 늘어남·찌그러짐·회전을 같이 탄다
 	if skin != "classic" and body_tex != null:
+		# 실제로 그려진 크기(도트 격자에 맞춘 크기)와 발 자리(bot)를 넘겨야 소품 도트가 몸 도트와 맞는다
 		var bsz := body_tex.get_size()
-		Skins.draw_props(self, skin, spec[0], h, h * bsz.x / bsz.y, spec[1], ts)
+		var dsz := _px_size(bsz, h / bsz.y)
+		Skins.draw_props(self, skin, spec[0], dsz.y, dsz.x, spec[1], ts, 1.0, bot)
 	_reset_xf()
 	if _p_scale < 1.0 or _win_t >= 0.0:
 		return  # 빨려 들어가는 중엔 물방울 점을 숨긴다
@@ -2697,10 +2717,10 @@ func _teach_bubble(anchor: Vector2i, icon: String, label: String, ta: float, ts:
 	_ppoly(PackedVector2Array([tail[0], tail[2], tail[1]]), ink, maxf(1.5, S * 0.04), true)
 	# 몸통 (알약)
 	var body := Rect2(at - Vector2(half_w, r), Vector2(half_w * 2.0, r * 2.0))
-	draw_rect(Rect2(body.position + Vector2(2, 3), body.size).grow(-r * 0.0), Color(0, 0, 0, 0.3 * ta))
+	_prect(Rect2(body.position + Vector2(2, 3), body.size).grow(-r * 0.0), Color(0, 0, 0, 0.3 * ta))
 	_pdisc(at - Vector2(half_w - r, 0), r, Color(fill, ta))
 	_pdisc(at + Vector2(half_w - r, 0), r, Color(fill, ta))
-	draw_rect(Rect2(at - Vector2(half_w - r, r), Vector2((half_w - r) * 2.0, r * 2.0)), Color(fill, ta))
+	_prect(Rect2(at - Vector2(half_w - r, r), Vector2((half_w - r) * 2.0, r * 2.0)), Color(fill, ta))
 	_parc(at - Vector2(half_w - r, 0), r, PI / 2, PI * 1.5, 16, ink, maxf(1.5, S * 0.04), true)
 	_parc(at + Vector2(half_w - r, 0), r, -PI / 2, PI / 2, 16, ink, maxf(1.5, S * 0.04), true)
 	_pline(at + Vector2(-(half_w - r), -r), at + Vector2(half_w - r, -r), ink, maxf(1.5, S * 0.04), true)

@@ -70,8 +70,13 @@ func entries() -> Array:
 	return PLACEHOLDER
 
 
+## 고른 스킨 id. 고른 적 없으면 목록 첫 스킨(Skins.LIST[0], 무료 기본)
 static func current(store) -> String:
-	return String(store.get_setting("skin", DEFAULT_SKIN))
+	var d := DEFAULT_SKIN
+	var sk = skins_script()
+	if sk != null and not sk.LIST.is_empty():
+		d = String(sk.LIST[0]["id"])
+	return String(store.get_setting("skin", d))
 
 
 ## 쓸 수 있는 스킨인가: 무료 / 지갑에 있음 / 정해진 방을 깼음
@@ -219,7 +224,7 @@ func _draw_preview(ci: Control, e: Dictionary, owned: bool, placeholder: bool) -
 	ci.draw_rect(floor_r, Color("#24403f"), false, 3.0)
 	var sk = skins_script()
 	if sk != null:
-		sk.draw_preview(ci, String(e.get("id", "")), c, sz * 0.8)
+		sk.draw_preview(ci, String(e.get("id", "")), c, sz * 0.8, m.board._q() * 2.0)  # 판 도트의 2배 (카드에서 읽히게)
 	elif _octo_tex:
 		var th := sz * 0.62
 		var tw := th * _octo_tex.get_width() / _octo_tex.get_height()
