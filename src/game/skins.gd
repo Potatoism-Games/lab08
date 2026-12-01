@@ -58,7 +58,11 @@ static func tex(name: String, id: String) -> Texture2D:
 	var key := name + "|" + id
 	if _cache.has(key):
 		return _cache[key]
-	var base: Texture2D = load("res://assets/sprites/%s.png" % name)
+	# 판과 같은 도트 격자: 문어 스프라이트는 octo_px(원래 도트 크기로 줄인 것)를 쓴다
+	var path := "res://assets/sprites/%s.png" % name
+	if name.begins_with("octo/") and ResourceLoader.exists("res://assets/sprites/octo_px/%s.png" % name.trim_prefix("octo/")):
+		path = "res://assets/sprites/octo_px/%s.png" % name.trim_prefix("octo/")
+	var base: Texture2D = load(path)
 	if base == null or (not RECOLOR.has(id) and id != "blue_ring" and id != "takoyaki"):
 		_cache[key] = base
 		return base

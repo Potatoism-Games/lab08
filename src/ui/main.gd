@@ -27,6 +27,7 @@ const HintWallet = preload("res://src/ui/hint_wallet.gd")
 const Story = preload("res://src/game/story.gd")
 const Cutscene = preload("res://src/ui/cutscene.gd")
 const TalkBox = preload("res://src/ui/talk_box.gd")
+const SkinScreen = preload("res://src/ui/skin_screen.gd")
 
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
@@ -108,7 +109,7 @@ var continue_btn: InkButton
 var title_settings: HBoxContainer
 var title_fade: Gradient
 var title_logo: Label
-var title_sub: Label
+var skin_screen: SkinScreen
 var rooms_list: VBoxContainer
 
 var _want_h := 0.0
@@ -202,6 +203,14 @@ func _apply_board_style() -> void:
 	board.set_style("octo")
 	if ov_art:
 		ov_art.pal = board.pal
+	_apply_skin()
+
+
+## 고른 스킨을 판에 적용 (board.skin 은 시각 세션이 만든다. 아직 없으면 저장만)
+func _apply_skin() -> void:
+	if board and "skin" in board:
+		board.skin = SkinScreen.current(store)
+		board.queue_redraw()
 
 
 func _apply_theme() -> void:
@@ -348,6 +357,11 @@ func _build() -> void:
 	_build_title()
 	_build_game()
 	_build_rooms()
+	skin_screen = SkinScreen.new()
+	_full(skin_screen)
+	add_child(skin_screen)
+	skin_screen.setup(self)
+	skin_screen.visible = false
 	_build_overlay()
 	_build_menu()
 	wallet = HintWallet.new(store)
@@ -397,15 +411,12 @@ func _build_title() -> void:
 	v.name = "TitleColumn"
 	v.add_theme_constant_override("separation", 2)
 	title_screen.add_child(v)
-	title_logo = _label("실험체 08", 60, f_black)
+	title_logo = _label("실험체 08", 70, f_black)
 	title_logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_logo.add_theme_constant_override("shadow_offset_y", 5)
 	title_logo.add_theme_constant_override("shadow_offset_x", 5)
 	title_logo.add_theme_constant_override("shadow_outline_size", 0)
 	v.add_child(title_logo)
-	title_sub = _label("SUBJECT 08  ·  LAB  ESCAPE", 14, f_black)
-	title_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title_sub)
 
 	var bottom := VBoxContainer.new()
 	bottom.name = "TitleBottom"
@@ -414,9 +425,16 @@ func _build_title() -> void:
 	continue_btn = _ink("시작하기", "play", "primary", func(): _start(_last_room()), 20, 20)
 	continue_btn.custom_minimum_size = Vector2(0, 62)
 	bottom.add_child(continue_btn)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	bottom.add_child(row)
 	var rooms_btn := _ink("방 고르기", "grid", "paper", _show_rooms, 17, 18)
 	rooms_btn.custom_minimum_size = Vector2(0, 54)
-	bottom.add_child(rooms_btn)
+	rooms_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(rooms_btn)
+	var skins_btn := _ink("스킨", "", "paper", _show_skins, 17, 18)
+	skins_btn.custom_minimum_size = Vector2(110, 54)
+	row.add_child(skins_btn)
 	title_settings = HBoxContainer.new()
 	title_settings.alignment = BoxContainer.ALIGNMENT_CENTER
 	title_settings.add_theme_constant_override("separation", 8)
@@ -432,11 +450,6 @@ func _style_title() -> void:
 	title_fade.set_color(1, Color(b, 0.97))
 	title_logo.add_theme_color_override("font_color", pal["on_fill"])
 	title_logo.add_theme_color_override("font_shadow_color", pal["red"])
-	title_sub.add_theme_color_override("font_color", pal["yellow"])
-	title_sub.add_theme_color_override("font_shadow_color", Color("#132423"))
-	title_sub.add_theme_constant_override("shadow_offset_x", 2)
-	title_sub.add_theme_constant_override("shadow_offset_y", 2)
-	title_sub.add_theme_constant_override("shadow_outline_size", 0)
 
 
 func _refresh_settings() -> void:
@@ -795,7 +808,11 @@ func _draw_ov_stars() -> void:
 		var mc := Vector2(w / 2 + 128, 30 - hop)
 		var ms := 40.0
 		ov_stars.draw_set_transform(mc, spin, Vector2.ONE)
-		ov_stars.draw_texture_rect(_mascot, Rect2(Vector2(-ms / 2, -ms / 2), Vector2(ms, ms * _mascot.get_height() / _mascot.get_width())), false)
+		var sk = SkinScreen.skins_script()
+		if sk != null:
+			sk.draw_preview(ov_stars, SkinScreen.current(store), Vector2.ZERO, ms)  # 고른 스킨으로
+		else:
+			ov_stars.draw_texture_rect(_mascot, Rect2(Vector2(-ms / 2, -ms / 2), Vector2(ms, ms * _mascot.get_height() / _mascot.get_width())), false)
 		ov_stars.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -1006,7 +1023,7 @@ func _layout() -> void:
 	column.position = Vector2(x, top)
 	column.size = Vector2(w, _want_h)
 	var tc: Control = title_screen.get_node("TitleColumn")
-	tc.position = Vector2(x, size.y * 0.06)
+	tc.position = Vector2(x, size.y * 0.07)  # 부제가 빠진 만큼 로고를 조금 내려 키 아트 윗부분 빈 곳 가운데에
 	tc.size = Vector2(w, 0)
 	var tb: Control = title_screen.get_node("TitleBottom")
 	tb.size = Vector2(minf(w, 360), 0)
@@ -1014,6 +1031,8 @@ func _layout() -> void:
 	var rc: Control = rooms_screen.get_node("RoomsColumn")
 	rc.position = Vector2(x, top)
 	rc.size = Vector2(w, _want_h)
+	if skin_screen:
+		skin_screen.layout(Vector2(x, top), Vector2(w, _want_h))
 
 
 func _process(delta: float) -> void:
@@ -1040,7 +1059,7 @@ func _process(delta: float) -> void:
 
 func _show_only(c: Control) -> void:
 	var was := c.visible
-	for s in [title_screen, game_screen, rooms_screen]:
+	for s in [title_screen, game_screen, rooms_screen, skin_screen]:
 		s.visible = s == c
 	if not was:
 		# 화면 전환: 살짝 아래에서 올라오며 나타남
@@ -1066,6 +1085,12 @@ func _show_title() -> void:
 	var last := _last_room()
 	continue_btn.set_text("이어하기 · %d. %s" % [last + 1, levels[last]["title"]] if last > 0 else "시작하기")
 	_refresh_settings()
+
+
+func _show_skins() -> void:
+	_overlay_gen += 1
+	skin_screen.refresh()
+	_show_only(skin_screen)
 
 
 func _show_rooms() -> void:
@@ -1641,7 +1666,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			menu.visible = false
 		get_viewport().set_input_as_handled()
 		return
-	if rooms_screen.visible:
+	if rooms_screen.visible or skin_screen.visible:
 		if k == KEY_ESCAPE:
 			_show_title()
 		return
@@ -1678,7 +1703,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 # ---------- 개발용: 명령줄 ----------
-# godot --path . -- --level=4 --theme=dark --play=solution --guide=→→· --aim --story=intro:2 --talk=줄1|연구원: 줄2 --rooms --menu --tip --pad --shot=out.png
+# godot --path . -- --level=4 --theme=dark --play=solution --guide=→→· --aim --story=intro:2 --talk=줄1|연구원: 줄2 --rooms --skins --skin=id --menu --tip --pad --shot=out.png
 
 func _handle_cmdline() -> void:
 	var args := {}
@@ -1728,8 +1753,13 @@ func _handle_cmdline() -> void:
 		if kv[0] == "next":
 			idx = cuts.size() - 1
 		cutscene.show_cut(cuts, idx)
+	if args.has("skin"):
+		store.set_setting("skin", args["skin"])  # 개발용: 이 스킨으로 시작 (스크린샷 땐 저장 안 됨)
+		_apply_skin()
 	if args.has("rooms"):
 		_show_rooms()
+	if args.has("skins"):
+		_show_skins()
 	if args.has("menu"):
 		_show_menu()
 	if args.has("shot"):
