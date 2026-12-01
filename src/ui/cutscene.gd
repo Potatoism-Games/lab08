@@ -157,15 +157,23 @@ func _draw_cut(c: Dictionary, tex: Texture2D, t: float, a: float) -> void:
 		_draw_placeholder(c, area, zoom, a)
 	# 아래쪽 어둡게 (자막 자리)
 	var band_h := 190.0
-	for k in 12:
-		var y := size.y - band_h + band_h * k / 12.0
-		draw_rect(Rect2(0, y, size.x, band_h / 12.0 + 1), Color(0, 0, 0, a * 0.07 * (k + 1)))
+	# 위는 투명, 자막 줄부터 아래는 진하게 (줄무늬 없이 한 번에)
+	var top := size.y - band_h
+	var mid := size.y - band_h * 0.62
+	var dark := Color(0, 0, 0, 0.78 * a)
+	var clear := Color(0, 0, 0, 0)
+	draw_polygon(PackedVector2Array([Vector2(0, top), Vector2(size.x, top), Vector2(size.x, mid), Vector2(0, mid)]),
+		PackedColorArray([clear, clear, dark, dark]))
+	draw_rect(Rect2(0, mid, size.x, size.y - mid), dark)
 	# 자막: 타자 치듯
 	var text := String(c.get("text", ""))
 	var n := clampi(int(t * TYPE_CPS), 0, text.length())
 	var shown := text.substr(0, n)
 	var fs := 26
 	var f := font_bold if font_bold else ThemeDB.fallback_font
+	# 좁은 화면에서는 한 줄에 들어가게 글자를 줄인다 (양옆 여백 28)
+	while fs > 16 and f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > size.x - 56:
+		fs -= 1
 	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var x := (size.x - w) / 2
 	var y := size.y - 104
