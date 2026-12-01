@@ -2121,8 +2121,8 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 				var kind := "aide" if g.type == "aide" else "guard"
 				if octo and kind == "guard":
 					# 감시 카메라: 위·오른쪽·아래 세 장, 왼쪽은 오른쪽을 뒤집어서
-					# 판에 보이는 방향 = 이번 행동 뒤에 들키는 방향 (Rules.cam_look, 명세 5절). 시야 칸도 이 방향
-					var cf: int = Rules.cam_look(g)
+					# 지금 보는 방향. 행동하면 화살표 쪽으로 돈 뒤 그쪽만 본다 (명세 5절)
+					var cf: int = g.facing
 					var cam: String = ["octo/camera_up", "octo/camera_right", "octo/camera_down", "octo/camera_right"][cf]
 					var cc: Vector2 = foot - Vector2(0, S * 0.36)
 					var blind_now: bool = g.blind > 0 and _projectile.is_empty()
@@ -2141,7 +2141,7 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 						var la1 := la + 1.05
 						var acol := Color(pal["red"], 0.8)
 						_parc(cc, S * 0.46, la + 0.3, la1, 8, acol, maxf(2.0, S * 0.045), true)
-						_chevron(cc + Vector2(cos(la1), sin(la1)) * S * 0.46, (cf + 1) % 4, S * 0.09, acol)
+						_chevron(cc + Vector2(cos(la1), sin(la1)) * S * 0.46, Rules.cam_look(g), S * 0.09, acol)
 					_badge(it["i"], g, cc + Vector2(S * 0.32, -S * 0.3), ts)
 					continue
 				var spec := _facing_sprite("octo/researcher" if octo else kind, g.facing)
@@ -2380,10 +2380,9 @@ func _octo_cart_hints(prev, v_alpha: float, ts: float) -> void:
 		return
 	# 시야 막힘: 시야 줄이 카트에서 끊긴 자리 (카트 가장자리)
 	for g in cur.guards:
-		var camd := Rules.cam_danger(L, g)
-		if g.blind > (1 if camd else 0):
+		if g.blind > 0:
 			continue
-		var fd: int = Rules.cam_look(g) if camd else g.facing
+		var fd: int = g.facing
 		var x: int = g.x
 		var y: int = g.y
 		for k in Rules.vision_range(g, L):
@@ -2865,8 +2864,8 @@ func _teach_ghost(plan: Dictionary, k: float, a: float, ts: float) -> void:
 		"camera":
 			var g = cur.guards[plan["g"]]
 			# 도는 화살만: 지금 보는 방향 → 다음 방향 (다음 시야 칸은 미리 그리지 않는다. 헷갈린다는 피드백, 2026-12-01)
-			var lf: int = Rules.cam_look(g)
-			var nf: int = (lf + 1) % 4
+			var lf: int = g.facing
+			var nf: int = Rules.cam_look(g)
 			var c := _center(Vector2i(g.x, g.y)) - Vector2(0, S * 0.36)
 			var a0 := atan2(Rules.DY[lf], Rules.DX[lf])
 			var a1 := a0 + PI / 2 * _ease(clampf(k * 1.5, 0.0, 1.0))

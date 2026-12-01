@@ -354,23 +354,18 @@ static func vision_range(g: Guard, L: Level = null) -> int:
 	return VISION["guard"] if g.type == "guard" else VISION["aide"]
 
 
-## 문어 규칙 카메라가 "다음 행동 뒤에" 볼 방향 (명세 5절). 먹물이 이번 턴에 풀리면(blind 1) 돌지 않고 지금 방향
+## 문어 규칙 카메라가 다음 행동 뒤에 돌아갈 방향 (판의 작은 화살표). 먹물이 이번 턴에 풀리면(blind 1) 돌지 않는다
 static func cam_look(g: Guard) -> int:
 	return g.facing if g.blind > 0 else (g.facing + 1) % 4
 
 
-## 문어 규칙 카메라인가: 돈 뒤(6절 9단계)에만 보고, 판에는 그 방향을 "지금 보는 곳"으로 그린다 (명세 5절)
-static func cam_danger(L: Level, g: Guard) -> bool:
-	return L != null and L.octo and g.type == "guard"
-
-
-## 그릴 시야 = 다음 행동 뒤에 들키는 칸. 연구원·미대 경비는 지금 시야, 문어 규칙 카메라는 cam_look 방향 (명세 5절)
+## 그릴 시야 = 적이 지금 보는 칸. 문어 규칙 카메라는 돈 뒤(6절 9단계)에만 보므로,
+## 행동이 끝난 판에서 이 칸 안에 있으면 이미 들킨 것이다 (명세 5절)
 static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	var cam := cam_danger(L, g)
-	if g.blind > (1 if cam else 0):
+	if g.blind > 0:
 		return out
-	var f := cam_look(g) if cam else g.facing
+	var f := g.facing
 	var r := vision_range(g, L)
 	var x := g.x
 	var y := g.y

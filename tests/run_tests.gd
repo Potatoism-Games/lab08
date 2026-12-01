@@ -154,9 +154,10 @@ func test_octopus() -> void:
 	check(s.status == "play", "문어 카메라: 지금 보는 칸은 안 들킴 (got %s)" % s.status)
 	L = Rules.parse_level({"rules": "octopus", "map": ["#######", "#S...E#", "#######"],
 		"guards": [{"type": "guard", "x": 4, "y": 1, "facing": 2}]})
-	check(Rules.vision_tiles(L, Rules.create_state(L), Rules.create_state(L).guards[0]).has(Vector2i(2, 1)), "문어 카메라: 그리는 시야는 돌아갈 쪽")
+	check(Rules.vision_tiles(L, Rules.create_state(L), Rules.create_state(L).guards[0]).is_empty(), "문어 카메라: 그리는 시야는 지금 방향")
 	s = Rules.step(L, Rules.create_state(L), 1, true)
 	check(s.status == "caught", "문어 카메라: 돌아서 볼 칸에서 멈추면 들킴 (got %s)" % s.status)
+	check(Rules.vision_tiles(L, s, s.guards[0]).has(Vector2i(2, 1)), "문어 카메라: 들킨 판에선 그려진 시야 안에 있음")
 	# 9-5: 짧은 순찰로가 카트에 막히면 제자리에서 두리번 (시계방향 회전), 카트가 비키면 다시 순찰
 	L = Rules.parse_level({"rules": "octopus", "map": ["#######", "#S...E#", "###O###", "##...##", "#######"],
 		"guards": [{"type": "aide", "path": [[3, 3], [3, 2]]}]})
