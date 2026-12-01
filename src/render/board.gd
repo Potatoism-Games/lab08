@@ -22,21 +22,26 @@ var pal: Dictionary = Palette.make(false)
 var style := "sketch"
 var skin := "classic"  # 문어 스킨 id (src/game/skins.gd). UI가 정해 준다
 
-## 비싼·희귀 스킨의 이펙트 색 (2026-12-01 사용자: "희귀하고 좋은 스킨은 특성에 따라 이펙트가 살짝씩").
+## 비싼·희귀 스킨의 이펙트 색 (2026-12-01 사용자: "희귀하고 좋은 스킨은 특성에 따라 이펙트가 살짝씩",
+## 이어서 "물웅덩이도 바꾸고 좀 더 화려하게, 과해도 되니까 사고 싶게"). puddle = 물웅덩이 무늬 종류
 ## 새 이펙트를 더하지 않고 원래 있는 것의 색만 바꾼다: 물자국·착지 물방울·물 채우기·소용돌이·클리어 고리·폭죽·꽃가루,
 ## 그리고 spark 가 있으면 몸 둘레에 가끔 반짝 한 번. 무료·싼 스킨은 표에 없음 = 기본 그대로.
 ## water = 물자국·물방울 색, win = 클리어 폭죽 세 색, spark = 가끔 반짝이는 점 색 (없으면 반짝임 없음)
 const SKIN_FX := {
-	"golden": {"water": Color("#ffd166"), "win": [Color("#ffd166"), Color("#fff4c2"), Color("#e0952c")], "spark": Color("#fff4c2")},
-	"patched": {"water": Color("#8fd06a"), "win": [Color("#8fd06a"), Color("#f4efe3"), Color("#b06cff")], "spark": Color("#b8f08f")},
-	"king": {"water": Color("#c08cff"), "win": [Color("#ffd166"), Color("#b06cff"), Color("#e0453b")], "spark": Color("#ffd166")},
-	"astronaut": {"water": Color("#bfe9ff"), "win": [Color("#ffffff"), Color("#5ad6f2"), Color("#ffd166")], "spark": Color("#ffffff")},
-	"ninja": {"water": Color("#8a8299"), "win": [Color("#c9c0d4"), Color("#e0453b"), Color("#4a4458")]},
-	"glow": {"water": Color("#5af0ff"), "win": [Color("#5af0ff"), Color("#2a7fa0"), Color("#ffffff")], "spark": Color("#5af0ff")},
-	"glass": {"water": Color("#eafcff"), "win": [Color("#ffffff"), Color("#bfe9f2"), Color("#f4a7b9")], "spark": Color("#ffffff")},
-	"blue_ring": {"water": Color("#1f8bff"), "win": [Color("#1f8bff"), Color("#e8c97a"), Color("#16234a")]},
-	"mimic": {"water": Color("#d9b98a"), "win": [Color("#5a3a22"), Color("#f2e2c4"), Color("#d9b98a")]},
-	"pirate": {"win": [Color("#ffd166"), Color("#e0453b"), Color("#f4efe3")]},
+	"golden": {"water": Color("#ffd166"), "win": [Color("#ffd166"), Color("#fff4c2"), Color("#e0952c")], "spark": Color("#fff4c2"), "puddle": "glint"},
+	"patched": {"water": Color("#8fd06a"), "win": [Color("#8fd06a"), Color("#f4efe3"), Color("#b06cff")], "spark": Color("#b8f08f"), "puddle": "bubbles"},
+	"king": {"water": Color("#c08cff"), "win": [Color("#ffd166"), Color("#b06cff"), Color("#e0453b")], "spark": Color("#ffd166"), "puddle": "gems"},
+	"astronaut": {"water": Color("#7f9cff"), "win": [Color("#ffffff"), Color("#5ad6f2"), Color("#ffd166")], "spark": Color("#ffffff"), "puddle": "stars"},
+	"ninja": {"water": Color("#8a8299"), "win": [Color("#c9c0d4"), Color("#e0453b"), Color("#4a4458")], "spark": Color("#e0453b"), "puddle": "smoke"},
+	"glow": {"water": Color("#5af0ff"), "win": [Color("#5af0ff"), Color("#2a7fa0"), Color("#ffffff")], "spark": Color("#5af0ff"), "puddle": "glow"},
+	"glass": {"water": Color("#eafcff"), "win": [Color("#ffffff"), Color("#bfe9f2"), Color("#f4a7b9")], "spark": Color("#ffffff"), "puddle": "glint"},
+	"blue_ring": {"water": Color("#1f8bff"), "win": [Color("#1f8bff"), Color("#e8c97a"), Color("#16234a")], "spark": Color("#7ec3ff"), "puddle": "rings"},
+	"mimic": {"water": Color("#d9b98a"), "win": [Color("#5a3a22"), Color("#f2e2c4"), Color("#d9b98a")], "puddle": "glint"},
+	"pirate": {"water": Color("#2a9d8f"), "win": [Color("#ffd166"), Color("#e0453b"), Color("#f4efe3")], "spark": Color("#ffd166"), "puddle": "gems"},
+	"takoyaki": {"water": Color("#a0602a"), "win": [Color("#b5702e"), Color("#fff6dc"), Color("#3f7a2a")], "spark": Color("#fff6dc"), "puddle": "glint"},
+	"dumbo": {"water": Color("#f4a7b9"), "win": [Color("#f4a7b9"), Color("#ffffff"), Color("#b06cff")], "spark": Color("#ffe3ea"), "puddle": "bubbles"},
+	"party": {"water": Color("#ff7ab6"), "win": [Color("#ff5a54"), Color("#ffd166"), Color("#5ad6f2")], "spark": Color("#ffd166"), "puddle": "confetti"},
+	"chef": {"win": [Color("#ffffff"), Color("#b5702e"), Color("#ffd166")], "spark": Color("#ffffff")},
 }
 
 
@@ -147,6 +152,76 @@ func _skin_glint(t: Texture2D, bot: Vector2, hb: float, flip: bool, ts_ms: float
 					_sprite_cell(t, bot, hb, flip, x, y, Color("#e8ffff"))
 
 
+## 물웅덩이 무늬 (스킨 표의 puddle). 물웅덩이 그림의 물 도트 위에만, 12fps 계단으로 깜빡인다.
+## 물 모양·외곽선·밝은 테는 그대로라 한눈에 물로 읽힌다 (물자국·바닥과 다름)
+func _puddle_fx(c: Vector2, tx: int, ty: int, ts_ms: float) -> void:
+	var style = _fx("puddle", null)
+	if style == null:
+		return
+	var t := _tinted("octo/puddle")
+	if t == null:
+		return
+	var img := _tex_image(t)
+	var w := img.get_width()
+	var h := img.get_height()
+	var k := t.get_size()
+	var kk := S * 0.96 / maxf(k.x, k.y)
+	var psz := _px_size(k, kk)
+	var r := _px_snap_rect(k, kk, c - psz / 2.0)
+	var cell := psz / k
+	var beat := int(ts_ms / FX_STEP) if not reduce_motion else 0
+	draw_puddle_fx(self, img, r.position, cell, String(style), _fx("water", Color.WHITE), beat, tx * 7 + ty * 13)
+
+
+## 웅덩이 무늬 그리기 (판·상점 공용). img = 웅덩이 그림, pos·cell = 그려진 자리와 도트 크기
+static func draw_puddle_fx(ci: CanvasItem, img: Image, pos: Vector2, cell: Vector2, style: String, water: Color, beat: int, seed: int) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var hi := water.lightened(0.6)
+	var draw_at := func(x: int, y: int, col: Color) -> void:
+		if x >= 0 and y >= 0 and x < w and y < h and img.get_pixel(x, y).a > 0.5 and img.get_pixel(x, y).v > 0.3:
+			ci.draw_rect(Rect2(pos + Vector2(x, y) * cell, cell), col)
+	match style:
+		"glint":
+			# 비스듬한 빛줄기가 웅덩이를 지나감 (칸마다 엇박) + 반짝 한 점
+			var period := (w + h) + 18
+			var d0 := (beat + seed) % period - 6
+			for y in h:
+				for x in w:
+					var dd := x + (h - 1 - y)
+					if dd >= d0 and dd <= d0 + 2:
+						draw_at.call(x, y, hi if dd != d0 + 1 else Color.WHITE)
+			var sp := (beat / 4 + seed) % 5
+			draw_at.call(4 + sp * 4, 4 + (sp % 3) * 4, Color.WHITE)
+		"glow", "rings", "bubbles", "confetti", "gems", "stars", "smoke":
+			# 웅덩이 안 몇 자리에서 점이 박자마다 번갈아 켜진다 (자리는 칸마다 다르게)
+			var cols: Array = {
+				"glow": [Color("#e8ffff"), Color("#5af0ff")], "rings": [Color("#1f8bff"), Color("#16234a")],
+				"bubbles": [Color("#ffffff"), hi], "confetti": [Color("#ff5a54"), Color("#ffd166"), Color("#5ad6f2"), Color("#b06cff")],
+				"gems": [Color("#ffd166"), Color("#ffffff"), Color("#e0453b")], "stars": [Color("#ffffff"), Color("#ffd166")],
+				"smoke": [Color("#d4cee0"), Color("#6b6480")]}[style]
+			for i in 7:
+				var hx := (seed * 31 + i * 17) % maxi(1, w - 6) + 3
+				var hy := (seed * 11 + i * 23) % maxi(1, h - 6) + 3
+				var on := (beat / 2 + i * 3 + seed) % 5
+				if on > 2:
+					continue
+				var col: Color = cols[(i + beat / 6) % cols.size()]
+				draw_at.call(hx, hy, col)
+				if on == 1:  # 십자로 커짐
+					if style == "rings":
+						for d in [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+							draw_at.call(hx + d.x, hy + d.y, col)
+					else:
+						for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+							draw_at.call(hx + d.x, hy + d.y, col)
+			if style == "bubbles":
+				# 거품 하나가 위로 올라와 터짐
+				var bp := (beat + seed) % 12
+				if bp < 6:
+					draw_at.call((seed * 5) % maxi(1, w - 4) + 2, h - 3 - bp, Color.WHITE)
+
+
 var _flourish := {}  # 움직일 때 잠깐 나오는 소품 연출 (chef 타코야끼)
 var _flourish_head := Vector2.ZERO
 
@@ -184,11 +259,17 @@ func _tinted(name: String) -> Texture2D:
 	var key := name + "|" + skin
 	if _tint_cache.has(key):
 		return _tint_cache[key]
+	var out := tint_texture(base, col)
+	_tint_cache[key] = out
+	return out
+
+
+## 물 그림(물자국·웅덩이)을 다른 물 색으로: 밝기는 두고 색상·채도만, 어두운 외곽선은 그대로 (상점도 씀)
+static func tint_texture(base: Texture2D, tc: Color) -> Texture2D:
 	var img := base.get_image()
 	if img.is_compressed():
 		img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
-	var tc: Color = col
 	for y in img.get_height():
 		for x in img.get_width():
 			var c := img.get_pixel(x, y)
@@ -198,9 +279,7 @@ func _tinted(name: String) -> Texture2D:
 			if c.v < 0.25:
 				continue
 			img.set_pixel(x, y, Color.from_hsv(tc.h, tc.s * clampf(c.s * 1.3, 0.0, 1.0), clampf(tc.v * (c.v / 0.85), 0.0, 1.0), c.a))
-	var out := ImageTexture.create_from_image(img)
-	_tint_cache[key] = out
-	return out
+	return ImageTexture.create_from_image(img)
 var reduce_motion := false
 var aiming := false
 
@@ -280,6 +359,20 @@ func set_level(level, state) -> void:
 	clear_fx()
 	_teach_arm()
 	_layout()
+	_start_flourish()
+
+
+## 좋은 스킨: 방이 열릴 때 문어 자리에서 스킨 색 고리 + 반짝이 (짧은 등장 연출)
+func _start_flourish() -> void:
+	if not SKIN_FX.has(skin) or reduce_motion or cur == null or L == null or not L.octo:
+		return
+	var pc := _center(Vector2i(cur.px, cur.py))
+	var cols: Array = _fx("win", [pal["yellow"], Color.WHITE, pal["blue"]])
+	_later(280, func():
+		_ring(pc, cols[0], S * 0.1, S * 1.3, 420)
+		_ring(pc, cols[1], S * 0.1, S * 0.8, 320)
+		_burst(pc - Vector2(0, S * 0.2), cols[0], 14, 260, S * 0.07, 500)
+		_burst(pc - Vector2(0, S * 0.2), cols[2], 8, 220, S * 0.06, 500))
 
 
 func set_state(state) -> void:
@@ -640,6 +733,13 @@ func play(result: Dictionary) -> void:
 					# 착지 물방울: 몸에서 튄 물이 사방으로
 					var wc: Color = _fx("water", pal.get("water", pal["blue"]))
 					_later(140, func(): _burst(pc + Vector2(0, S * 0.3), wc, 6, 130, S * 0.035, 520))
+				if SKIN_FX.has(skin) and not reduce_motion:
+					# 좋은 스킨: 착지할 때 스킨 색 반짝이가 발밑에서 튐 + 작은 고리
+					var sc2: Array = _fx("win", [pal["yellow"]])
+					_later(150, func():
+						_burst(pc + Vector2(0, S * 0.25), sc2[0], 5, 200, S * 0.06, 600)
+						_burst(pc + Vector2(0, S * 0.25), sc2[1], 3, 170, S * 0.05, 600)
+						_ring(pc + Vector2(0, S * 0.3), sc2[0], S * 0.15, S * 0.55, 260))
 			"push":
 				_sfx("push")
 				var sp: Vector2 = _center(e["pos"])
@@ -734,8 +834,12 @@ func play(result: Dictionary) -> void:
 						broke = true
 				if not broke:  # 수조를 깬 턴엔 "합선!"과 겹치지 않게
 					var rc: Color = _fx("water", pal["blue"])
+					var fancy := SKIN_FX.has(skin) and not reduce_motion
 					_later(120, func():
-						_burst(pc, rc, 20, 240, S * 0.08)
+						_burst(pc, rc, 20 if not fancy else 34, 240 if not fancy else 320, S * 0.08)
+						if fancy:
+							_ring(pc, rc, S * 0.2, S * 1.1, 380)
+							_burst(pc, Color.WHITE, 10, 260, S * 0.05)
 						_sfx("splash")
 						pop("촉촉!", pc - Vector2(0, S * 0.5), rc, S * 0.4))
 			"water_low":
@@ -827,6 +931,17 @@ func play(result: Dictionary) -> void:
 					_burst(pc, Color.WHITE, 18, 420, S * 0.05, 1100)
 					_ring(pc, wc, S * 0.2, S * 2.2, 600)
 					_ring(pc, wcols[0], S * 0.1, S * 1.6, 450)
+					if SKIN_FX.has(skin) and not reduce_motion:
+						# 좋은 스킨 클리어: 스킨 색 고리 두 겹 더 + 큰 폭죽 세 번
+						_ring(pc, wcols[1], S * 0.1, S * 2.6, 620)
+						_ring(pc, wcols[2], S * 0.1, S * 3.2, 760)
+						for kx in 3:
+							var pp := pc + Vector2((kx - 1) * S * 0.9, -S * 0.4)
+							var col3: Color = wcols[kx]
+							_later(120 + kx * 140, func():
+								_burst(pp, col3, 24, 380, S * 0.08, 700)
+								_burst(pp, Color.WHITE, 8, 300, S * 0.05, 700)
+								_sfx("star", kx))
 					pop("탈출!", pc - Vector2(0, S * 0.9), pal["yellow"], S * 0.75, 1100))
 	queue_redraw()
 
@@ -1936,7 +2051,8 @@ func _octo_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> void:
 		_px2(p0, 0, 0, 2, 32, Color(0, 0, 0, 0.18))
 	var c := p0 + Vector2(S / 2, S / 2)
 	if t == Rules.WATER or (cur != null and t != "#" and Rules.is_water(L, cur, x, y)):
-		_tex_c(_sprite("octo/puddle"), c, S * 0.96, Color.WHITE)
+		_tex_c(_tinted("octo/puddle"), c, S * 0.96, Color.WHITE)
+		_puddle_fx(c, x, y, ts)
 	elif t == Rules.TANK:
 		# 안 깨진 유리 수조 (보스 방). 깨지면 위에서 물 칸으로 그린다
 		_tex_bottom(_sprite("octo/tank"), c + Vector2(0, S * 0.48), S * 1.05, Color.WHITE)
@@ -2488,18 +2604,21 @@ func _skin_spark(foot: Vector2, h: float, ts: float) -> void:
 	var col = _fx("spark", null)
 	if col == null or reduce_motion or _win_t >= 0.0:
 		return
-	var cyc := int(ts / 1600.0)
-	var ph := int(fmod(ts, 1600.0) / FX_STEP)
-	if ph > 2:
+	# 0.8초마다 두 자리에서 반짝 (점 → 십자 → 긴 십자 → 십자 → 점)
+	var cyc := int(ts / 800.0)
+	var ph := int(fmod(ts, 800.0) / FX_STEP)
+	if ph > 4:
 		return
-	var spots := [Vector2(-0.42, -0.85), Vector2(0.4, -0.7), Vector2(-0.3, -0.35), Vector2(0.45, -0.3)]
-	var o: Vector2 = spots[cyc % spots.size()]
+	var spots := [Vector2(-0.42, -0.85), Vector2(0.4, -0.7), Vector2(-0.3, -0.35), Vector2(0.45, -0.3), Vector2(0.0, -1.0), Vector2(-0.5, -0.55)]
 	var q := _q()
-	var p := ((foot + Vector2(o.x * S, o.y * h)) / q).floor()
-	_cell(int(p.x), int(p.y), col)
-	if ph == 1:
-		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			_cell(int(p.x) + d.x, int(p.y) + d.y, col)
+	var arm: int = [0, 1, 2, 1, 0][ph]
+	for j in 2:
+		var o: Vector2 = spots[(cyc * 2 + j * 3) % spots.size()]
+		var p := ((foot + Vector2(o.x * S, o.y * h)) / q).floor()
+		_cell(int(p.x), int(p.y), Color.WHITE if arm == 2 else col)
+		for a in range(1, arm + 1):
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				_cell(int(p.x) + d.x * a, int(p.y) + d.y * a, col)
 
 
 ## 물자국·먹물 자국. 남은 턴을 크기·진하기·물방울 점으로 보여 준다.

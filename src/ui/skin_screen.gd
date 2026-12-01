@@ -343,6 +343,7 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, plac
 		var dot := u  # 모든 스킨 같은 도트 크기 (몸 크기가 같게). 큰 모자는 위로 더 올라갈 뿐
 		var ia: Dictionary = Board.idle_anim(id, Time.get_ticks_msec())  # 판과 같은 맞춤 애니메이션
 		foot += Vector2(ia["off"]) * dot
+		_preview_puddle(ci, id, Vector2(r.get_center().x, r.end.y - u * 2), 2.0)  # 웅덩이는 한 단계 작은 정수 도트
 		if not ia["hide"]:
 			_draw_skin(ci, id, "front", false, foot, dot)
 		_preview_fx(ci, id, foot, dot, u)
@@ -368,21 +369,43 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool, plac
 
 
 ## 비싼 스킨의 이펙트 맛보기: 발밑 물방울 두 개(스킨 물 색) + 몸 둘레 반짝 (판 위와 같은 박자)
+var _puddle_cache := {}
+
+
+## 스킨 물 색 웅덩이 (판의 물 칸과 같은 그림·무늬). 문어가 그 위에 서 있게 발밑에 깐다
+func _preview_puddle(ci: CanvasItem, id: String, bottom: Vector2, dot: float) -> void:
+	var fx: Dictionary = Board.SKIN_FX.get(id, {})
+	if not fx.has("water"):
+		return  # 웅덩이 무늬가 있는 스킨만
+	var base: Texture2D = load("res://assets/sprites/octo_px/puddle.png")
+	if base == null:
+		return
+	if not _puddle_cache.has(id):
+		var tt: Texture2D = Board.tint_texture(base, fx["water"])
+		var im := tt.get_image()
+		if im.is_compressed():
+			im.decompress()
+		im.convert(Image.FORMAT_RGBA8)
+		_puddle_cache[id] = [tt, im]
+	var t: Texture2D = _puddle_cache[id][0]
+	var sz := t.get_size() * dot
+	var pos := (bottom - Vector2(sz.x / 2.0, sz.y)).round()  # 바닥 줄에 붙여 문어 다리 뒤로
+	ci.draw_texture_rect(t, Rect2(pos, sz), false)
+	if fx.has("puddle") and fx.has("water"):
+		var beat := int(Time.get_ticks_msec() / 83)
+		Board.draw_puddle_fx(ci, _puddle_cache[id][1], pos, Vector2(dot, dot), String(fx["puddle"]), fx["water"], beat, 3)
+
+
 func _preview_fx(ci: CanvasItem, id: String, foot: Vector2, dot: float, u: float) -> void:
 	var fx: Dictionary = Board.SKIN_FX.get(id, {})
 	if fx.is_empty():
 		return
 	var now := Time.get_ticks_msec()
-	if fx.has("water"):
-		var wc: Color = fx["water"]
-		var bob := u if int(now / 300) % 2 == 0 else 0.0
-		for sx in [-1, 1]:
-			ci.draw_rect(Rect2(foot + Vector2(sx * dot * 12 - u, -u * 2 - bob), Vector2(u * 2, u * 2)), wc)
 	if fx.has("spark"):
-		var ph := int(fmod(now, 1600.0) / 83.0)
+		var ph := int(fmod(now, 800.0) / 83.0)
 		if ph <= 2:
 			var spots := [Vector2(-10, -22), Vector2(10, -18), Vector2(-8, -9), Vector2(11, -8)]
-			var o: Vector2 = spots[int(now / 1600) % spots.size()]
+			var o: Vector2 = spots[int(now / 800) % spots.size()]
 			var p: Vector2 = ((foot + o * dot) / u).floor() * u
 			var col: Color = fx["spark"]
 			ci.draw_rect(Rect2(p, Vector2(u, u)), col)
@@ -467,6 +490,7 @@ func _draw_detail() -> void:
 	ci.draw_rect(Rect2(Vector2(r.get_center().x - dot * 9, r.end.y - u * 9), Vector2(dot * 18, dot * 2)), Color(0, 0, 0, 0.35))
 	var ia: Dictionary = Board.idle_anim(String(e.get("id", "")), Time.get_ticks_msec())
 	foot += Vector2(ia["off"]) * dot
+	_preview_puddle(ci, String(e.get("id", "")), Vector2(r.get_center().x, r.end.y - u * 2), 4.0)
 	if not ia["hide"]:
 		_draw_skin(ci, String(e.get("id", "")), view, flip, foot, dot)
 	_preview_fx(ci, String(e.get("id", "")), foot, dot, u)
