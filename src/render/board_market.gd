@@ -103,18 +103,10 @@ func _is_frozen(s) -> bool:
 
 # ---------- 칸 ----------
 
-## 활어 수조(벽에 붙은 ~)·물웅덩이·하수구·얼음 반짝임. 그렸으면 true (아니면 1부 그림)
+## 물웅덩이·하수구·얼음 반짝임. 그렸으면 true (아니면 1부 그림).
+## 활어 수조는 뺐다 (2026-12-02 사용자: "수조인지 분간이 안 가"): 시장의 ~ 는 모두 바닥 물웅덩이
 func _market_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> bool:
 	var c := p0 + Vector2(S / 2, S / 2)
-	if t == Rules.WATER and Rules.tile_at(L, x, y - 1) == "#":
-		_tex_c(_sprite("octo/market/fish_tank"), c, S * 0.96, Color.WHITE)
-		if not reduce_motion:
-			# 기포 하나가 위로 (12fps 계단)
-			var k := (_fx_tick(ts) + x * 5 + y * 3) % 10
-			var q := _q()
-			var bc := ((p0 + Vector2(S * (0.3 + 0.4 * float((x * 7 + y) % 3) / 2.0), S * (0.62 - k * 0.045))) / q).floor()
-			_cell(int(bc.x), int(bc.y), Color("#e6f8ff"))
-		return true
 	if t != "I" and (t == Rules.WATER or (cur != null and Rules.is_water(L, cur, x, y))):
 		# 바닥 물웅덩이: 스킨 물색으로 물들이지 않는다 (시장 바닷물. 초록 스킨이면 점액처럼 보였음)
 		_tex_c(_sprite("octo/puddle"), c, S * 0.96, Color.WHITE)
@@ -135,15 +127,25 @@ func _market_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> bool:
 			_pline(p0 + Vector2(S * 0.8, S * 0.2), p0 + Vector2(S * 0.2, S * 0.8), lc, S * 0.09)
 		return true
 	if t == "I":
-		# 얼음 진열대 반짝임: 칸마다 다른 때 십자 한 번
+		if reduce_motion:
+			return true
+		var q2 := _q()
+		var o2 := (p0 / q2).floor()
+		# 얼음 더미 반짝임: 칸마다 다른 때 덩어리 윗면에서 십자 한 번
 		var ph := (_fx_tick(ts) + (x * 13 + y * 7)) % 24
-		if ph < 3 and not reduce_motion:
-			var q2 := _q()
-			var g := ((p0 + Vector2(S * (0.25 + 0.5 * float((x + y) % 2)), S * 0.3)) / q2).floor()
-			_cell(int(g.x), int(g.y), Color.WHITE)
+		if ph < 3:
+			var spots := [Vector2i(8, 12), Vector2i(22, 11), Vector2i(13, 20)]
+			var g: Vector2i = spots[((_fx_tick(ts) + x * 5 + y * 3) / 24) % 3]
+			_cell(int(o2.x) + g.x, int(o2.y) + g.y, Color.WHITE)
 			if ph == 1:
 				for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-					_cell(int(g.x) + d.x, int(g.y) + d.y, ICE_EDGE)
+					_cell(int(o2.x) + g.x + d.x, int(o2.y) + g.y + d.y, ICE_EDGE)
+		# 냉기: 흰 점 두 개가 더미 위로 천천히 올라가며 흔들리다 사라진다
+		for j in 2:
+			var k := ((_fx_tick(ts) / 2) + j * 6 + x * 3 + y * 5) % 12
+			if k < 9:
+				var mx := 10 + j * 10 + (1 if (k / 3) % 2 == 0 else 0)
+				_cell(int(o2.x) + mx, int(o2.y) + 4 - k, Color(0.88, 0.97, 1.0))
 		return true
 	return false
 
@@ -461,7 +463,9 @@ func _frozen_fx(foot: Vector2, h: float, ts: float) -> void:
 func _ice_block(r: Rect2, ts: float) -> void:
 	var q := _q()
 	_prect(r, Color(ICE_TINT, 0.3))
+	_prect(r.grow(q), Color("#123a52"), false)  # 얼음 진열대와 같은 짙은 남색 테두리
 	_prect(r, ICE_EDGE, false)
+	_pline(r.position + Vector2(r.size.x * 0.55, q * 2), r.position + Vector2(r.size.x - q * 2, r.size.y * 0.35), Color("#6cc4e2"), q)  # 깨진 면
 	# 위·왼쪽 밝은 모서리, 빗금 반사 두 줄
 	_pline(r.position + Vector2(q, q), Vector2(r.end.x - q, r.position.y + q), Color.WHITE, q)
 	_pline(r.position + Vector2(q * 3, r.size.y * 0.55), r.position + Vector2(r.size.x * 0.45, q * 3), Color(1, 1, 1, 0.8), q)

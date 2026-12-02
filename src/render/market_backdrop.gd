@@ -1,6 +1,6 @@
 # 어시장 방의 판 둘레 배경 (판 밖 화면 전체): 젖은 콘크리트 바닥, 판 테두리 턱,
 # 위쪽(HUD 뒤~판 위) 구역 장식, 아래쪽 소품과 부두·바다. 구역(level "floor")마다 다르게:
-#   M1 활어 골목: 줄무늬 차양 + 전구 줄 + 가격표, 활어 수조 불빛, 상자 더미
+#   M1 활어 골목: 줄무늬 차양 + 전구 줄 + 가격표, 고무장화, 상자 더미
 #   M2 얼음 창고: 서리 낀 천장 + 고드름, 형광등, 얼음 통
 #   M3 경매장: 갓 전등 세 개 + 경매 칠판, 스티로폼 상자 줄
 #   그 밖(M4·M5 등)은 M1 모습.
@@ -366,28 +366,24 @@ func _bottom(A: Dictionary, lft: int, rgt: int, gap_bot: int, bot: int) -> void:
 			_styro_row(lft + 4, py, 3)
 			_styro_row(rgt - 4 - 3 * 24, py, 3)
 		_:
-			_fish_tank(lft + 6, py)
+			_crates(lft + 8, py)  # 활어 수조는 뺐다 (판의 ~ 와 헷갈림): 상자 + 고무장화
+			_boots(lft + 60, py)
 			_crates(rgt - 52, py)
 
 
-func _fish_tank(x: int, base: int) -> void:
-	var w := 40
-	var h := 22
-	var y := base - h
-	_dither(self, x - 4, y - 4, w + 8, h + 8, Color("#1c6f8f"))  # 수조 불빛
-	_r(self, x - 1, y - 1, w + 2, h + 2, INK)
-	_r(self, x, y, w, h, Color("#596770"))
-	_r(self, x + 2, y + 2, w - 4, h - 4, Color("#1a6a96"))
-	_r(self, x + 2, y + 2, w - 4, 4, Color("#3aa0c8"))
-	_r(self, x + 2, y + 2, w - 4, 1, Color("#9fe0f4"))
-	for f in 2:
-		var fx := x + 6 + f * 16
-		var fy := y + 9 + f * 5
-		_r(self, fx, fy, 9, 3, Color("#b6ccde"))
-		_r(self, fx, fy, 9, 1, Color("#6888aa"))
-		_r(self, fx + 9, fy - 1, 2, 5, Color("#344660"))
-		_r(self, fx + 1, fy + 1, 1, 1, INK)
-	drips.append(Vector2i(x + w + 1, y + 2))
+## 벗어 둔 노란 고무장화 한 켤레
+func _boots(x: int, base: int) -> void:
+	for i in 2:
+		var bx := x + i * 7
+		var top := base - 14 + i
+		_r(self, bx - 1, top - 1, 7, 16 - i, INK)
+		_r(self, bx, top, 5, 11 - i, Color("#e8b22c"))
+		_r(self, bx, top, 1, 11 - i, Color("#ffd866"))
+		_r(self, bx, top, 5, 1, Color("#ffe9a0"))
+		_r(self, bx, base - 4, 7 if i == 1 else 6, 3, Color("#e8b22c"))  # 발 앞코
+		_r(self, bx, base - 2, 7 if i == 1 else 6, 1, Color("#8a5a10"))  # 밑창
+		_r(self, bx + 1, top + 2, 3, 1, Color("#b8801a"))
+	drips.append(Vector2i(x + 3, base - 13))  # 장화에서 물방울
 
 
 func _crates(x: int, base: int) -> void:
