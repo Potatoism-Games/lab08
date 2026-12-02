@@ -5,6 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o6c-ink",
 	"rules": "octopus",
+	"allowStill": true,  # 서 있는 연구원이 이 방의 핵심이라 일부러 세워 둔다 (levels_check 한 칸 경로 검사 예외)
 	"floor": "B4",
 	"title": "길목 지킴이",
 	"tip": "먹물로 저쪽으로 보내 버려요.",

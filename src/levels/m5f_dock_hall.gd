@@ -2,6 +2,7 @@ extends RefCounted
 
 # 어시장 M5: 상인 + 좌판 주인 둘 + 호스 + 얼음.
 # 생성기(seed=4501 need=hose,ice,enemy guards=1 cams=2 hoses=1 ice=1 pools=0-0 w=7 h=7 noback=1 maxwait=3).
+# 2026-12-02: 제자리에 서 있던 상인을 좌판 주인(매 턴 도는 카메라)으로 바꿨다. 풀이·par 그대로.
 const DEF := {
 	"id": "m5f-dock-hall",
 	"rules": "octopus",
@@ -20,7 +21,7 @@ const DEF := {
 		"#######",
 	],
 	"guards": [
-		{"type": "aide", "path": [[3, 4]], "facing": 1, "look": "merchant"},
+		{"type": "guard", "x": 3, "y": 4, "facing": 0, "look": "stall"},
 		{"type": "guard", "x": 2, "y": 4, "facing": 0, "look": "stall"},
 		{"type": "guard", "x": 1, "y": 3, "facing": 0, "look": "stall"},
 	],

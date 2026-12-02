@@ -54,6 +54,14 @@ func _init() -> void:
 			if gs == null or gs.status != "win":
 				line += "\n     FAIL guide 를 따라 해도 못 이김"
 				ok = false
+		# 문어 규칙: 한 칸 경로 연구원(상인·고양이)은 서 있기만 해서 고장 난 것처럼 보인다.
+		# 정말 세워 둬야 하면 "allowStill": true, 아니면 좌판 주인(카메라)을 쓴다 (2026-12-02 플레이 테스트)
+		if String(def.get("rules", "")) == "octopus" and not def.get("allowStill", false):
+			for gd in def.get("guards", []):
+				if gd["type"] == "aide" and gd["path"].size() < 2:
+					line += "
+     FAIL 한 칸 경로 연구원 (%s): 움직이지 않음" % str(gd["path"][0])
+					ok = false
 		if def.has("teach") and not TEACH_IDS.has(def["teach"]):
 			line += "\n     FAIL 모르는 teach id '%s'" % def["teach"]
 			ok = false

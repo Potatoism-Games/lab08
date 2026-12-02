@@ -77,11 +77,11 @@ const FILES := [
 	preload("res://src/levels/m4a_cold_ink.gd"),
 	preload("res://src/levels/m4b_cold_wait.gd"),
 	preload("res://src/levels/m4c_cold_cat.gd"),
+	preload("res://src/levels/m4e_ice_cave.gd"),
 	preload("res://src/levels/m4d_cold_blind.gd"),
+	preload("res://src/levels/m4h_fish_box.gd"),
 	preload("res://src/levels/m4f_cold_stalls.gd"),
 	preload("res://src/levels/m4g_cold_box.gd"),
-	preload("res://src/levels/m4e_ice_cave.gd"),
-	preload("res://src/levels/m4h_fish_box.gd"),
 	# M5 위판장: 웅덩이 없음. 다 섞기, 마지막이 챕터 끝 방
 	preload("res://src/levels/m5a_dock_gate.gd"),
 	preload("res://src/levels/m5d_dock_cat.gd"),

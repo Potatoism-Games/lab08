@@ -2,6 +2,7 @@ extends RefCounted
 
 # 어시장 M5: 상인 둘 + 호스 + 얼음.
 # 생성기(seed=4601 need=hose,ice,enemy guards=2 hoses=1 ice=1 pools=0-0 w=7 h=7 noback=1 maxwait=2).
+# 2026-12-02: 한 칸에 서 있던 상인·고양이가 고장 난 것처럼 보여서 두세 칸을 오가게 고쳤다.
 const DEF := {
 	"id": "m5e-dock-twins",
 	"rules": "octopus",
@@ -19,7 +20,7 @@ const DEF := {
 		"#######",
 	],
 	"guards": [
-		{"type": "aide", "path": [[5, 5]], "facing": 2, "look": "merchant"},
+		{"type": "aide", "path": [[3, 5], [4, 5], [5, 5]], "look": "merchant"},
 		{"type": "aide", "path": [[4, 3], [3, 3]], "look": "merchant"},
 	],
 	"hoses": [

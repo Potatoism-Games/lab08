@@ -514,20 +514,20 @@ hoses?: [{ x, y, dir, period, phase }]
 | 59 | M3 | `m3f_hose_box.gd` | 상자 물막이 | 웅덩이·호스 | 12 |  | `hose`, `statue` |
 | 60 | M3 | `m3c_auction.gd` | 경매장 | 얼음·호스 | 12 |  | `hose`, `ice`, `enemy` |
 | 61 | M4 냉동 창고 | `m4a_cold_ink.gd` | 냉동 창고 입구 | 호스 | 11 |  | `hose`, `tube`, `ink_bait` |
-| 62 | M4 | `m4b_cold_wait.gd` | 냉동 선반 | 얼음·호스 | 11 |  | `hose`, `ice`, `wait` |
+| 62 | M4 | `m4b_cold_wait.gd` | 냉동 선반 | 얼음·호스 | 10 |  | `hose`, `ice`, `wait` |
 | 63 | M4 | `m4c_cold_cat.gd` | 냉동 고양이 | 얼음·호스 | 11 |  | `hose`, `ice`, `enemy` |
-| 64 | M4 | `m4d_cold_blind.gd` | 얼음 너머 | 얼음·호스 | 12 |  | `hose`, `tube`, `ink_blind` |
-| 65 | M4 | `m4f_cold_stalls.gd` | 두 좌판 | 얼음·호스 | 13 |  | `hose`, `ice`, `enemy` |
-| 66 | M4 | `m4g_cold_box.gd` | 얼린 상자 | 얼음·호스 | 13 |  | `ice`, `statue` |
-| 67 | M4 | `m4e_ice_cave.gd` | 얼음 굴 | 얼음·호스 | 13 |  | `hose`, `ice`, `wait` |
-| 68 | M4 | `m4h_fish_box.gd` | 생선 상자 | 얼음 | 13 |  | `ice`, `statue` |
+| 64 | M4 | `m4e_ice_cave.gd` | 얼음 굴 | 얼음·호스 | 11 |  | `hose`, `ice`, `wait` |
+| 65 | M4 | `m4d_cold_blind.gd` | 얼음 너머 | 얼음·호스 | 12 |  | `hose`, `tube`, `ink_blind` |
+| 66 | M4 | `m4h_fish_box.gd` | 생선 상자 | 얼음 | 12 |  | `ice`, `statue` |
+| 67 | M4 | `m4f_cold_stalls.gd` | 두 좌판 | 얼음·호스 | 13 |  | `hose`, `ice`, `enemy` |
+| 68 | M4 | `m4g_cold_box.gd` | 얼린 상자 | 얼음·호스 | 13 |  | `ice`, `statue` |
 | 69 | M5 위판장 | `m5a_dock_gate.gd` | 위판장 입구 | 얼음·호스 | 12 |  | `hose`, `tube`, `ink_bait` |
 | 70 | M5 | `m5d_dock_cat.gd` | 생선 지키는 고양이 | 얼음·호스 | 12 |  | `hose`, `ice`, `enemy` |
 | 71 | M5 | `m5e_dock_twins.gd` | 갈림 통로 | 얼음·호스 | 13 |  | `hose`, `ice`, `enemy` |
-| 72 | M5 | `m5b_dock_pair.gd` | 두 상인 | 얼음·호스 | 14 |  | `hose`, `ice`, `wait` |
+| 72 | M5 | `m5b_dock_pair.gd` | 두 상인 | 얼음·호스 | 14 |  | `hose`, `ice`, `wait`, `lure` |
 | 73 | M5 | `m5c_dock_watch.gd` | 감시하는 눈 | 얼음·호스 | 14 |  | `hose`, `ice`, `enemy` |
 | 74 | M5 | `m5f_dock_hall.gd` | 생선 저울 | 얼음·호스 | 14 |  | `hose`, `ice`, `enemy` |
-| 75 | M5 | `m5g_dock_ring.gd` | 좌판 셋 | 얼음·호스 | 14 |  | `hose`, `ice`, `enemy` |
+| 75 | M5 | `m5g_dock_ring.gd` | 좌판 넷 | 얼음·호스 | 14 |  | `hose`, `ice`, `enemy` |
 | 76 | M5 | `m5h_finale.gd` | 마지막 하수구 | 얼음·호스 | 16 |  | `hose`, `ice`, `enemy` |
 
 - 후반(M4·M5, 61~76번)은 **바닥 물웅덩이가 없다.** 물은 호스와 얼음뿐이라 "물이 움직인다"가 이 챕터의 얼굴이다. 호스 기다리기만 반복되지 않게 생성기 `maxwait`(대기 2~3개 이하, 얼음에서 풀려나는 대기 포함)로 거른다
@@ -536,6 +536,8 @@ hoses?: [{ x, y, dir, period, phase }]
 - 가르치는 순서는 1부와 같다: 보여 주기(`guide`) → 혼자 → 섞기. 새 요소는 얼음(45 보여 주기, 46 혼자), 호스(53 보여 주기, 54 혼자), 자국 지우기(55)뿐이다
 - par는 구역마다 조금씩 오른다: M1 8~10, M2 8~10, M3 9~12, M4 11~13, M5 12~16
 - 도전 방은 이번엔 넣지 않았다. 생성기 후보 중 par가 크고 되돌아가기·대기가 적은 방이 따로 나오지 않았다 (par 16 이상은 대기·되돌아가기가 많았다)
+
+- **2026-12-02 플레이 테스트: 서 있는 상인·고양이.** 49번 고양이가 한 칸 경로라 꼼짝 안 해서 고장 난 것처럼 보였다 (1부 옛 23번과 같은 불만). 한 칸 경로 상인·고양이가 있던 13방을 고쳤다: 6방(49·52·58·69·71·76)은 같은 판에서 두세 칸을 오가게만 바꿔 par 그대로, 5방(51·62·64·66·72)은 생성기로 다시 뽑았고, 2방(74·75)은 서 있던 상인을 좌판 주인(매 턴 도는 카메라)으로 바꿨다 (풀이·par 그대로, 75번 이름은 "좌판 넷"). 이제 `levels_check`는 문어 규칙 방에서 한 칸 경로 연구원을 실패로 본다 (`"allowStill": true`면 예외). 생성기도 두 칸 이상 경로만 만든다. 1부의 `o4c_block_show`(21번 가림막: 고정된 시선을 카트로 가리는 보여 주기라 서 있어야 함), `o6c_ink`(29번 길목 지킴이), 도전 방 `o4_pair`는 `allowStill`로 그대로 뒀다
 
 **구현 메모 (2026-12-02):**
 - 방은 55번(물청소)만 빼고 모두 `tools/gen_octo_rooms.gd`로 뽑았다 (각 파일 주석에 시드·인수). 생성기 옵션: `ice=N` `hoses=N` `pools=최소-최대` `hosenear=1` `maxwait=N` `mingain=N` `market=1` `look=cat`. 55번은 생성기로 안 나와서 손으로 짠 템플릿(가운데 줄 순찰 + 옆 줄 호스)을 솔버로 돌려 골랐다

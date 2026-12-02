@@ -109,26 +109,30 @@ func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 		g[cp.y][cp.x] = "O"
 	var guards: Array = []
 	for gi in n_guards:
-		# 연구원: 바닥 칸에서 직선 순찰 경로 (길이 1~4)
+		# 연구원: 바닥 칸에서 직선 순찰 경로 (길이 2~4). 한 칸 경로는 서 있기만 해서
+		# 고장 난 것처럼 보이므로 만들지 않는다 (2026-12-02 플레이 테스트, levels_check 도 거름)
 		var gp: Vector2i = fl[k]
 		k += 1
 		if g[gp.y][gp.x] != ".":
 			return {}
 		var dirs := [0, 1, 2, 3]
 		shuffle(dirs)
-		var path: Array = [[gp.x, gp.y]]
-		var dd: int = dirs[0]
-		var want := rng.randi_range(1, 4)
-		var c := gp
-		for i in want - 1:
-			var n := c + Vector2i(Rules.DX[dd], Rules.DY[dd])
-			if g[n.y][n.x] != ".":
+		var want := rng.randi_range(2, 4)
+		var path: Array = []
+		for dd in dirs:
+			path = [[gp.x, gp.y]]
+			var c := gp
+			for i in want - 1:
+				var n := c + Vector2i(Rules.DX[dd], Rules.DY[dd])
+				if g[n.y][n.x] != ".":
+					break
+				path.append([n.x, n.y])
+				c = n
+			if path.size() >= 2:
 				break
-			path.append([n.x, n.y])
-			c = n
+		if path.size() < 2:
+			return {}
 		var gd := {"type": "aide", "path": path}
-		if path.size() == 1:
-			gd["facing"] = rng.randi() % 4
 		guards.append(gd)
 	for ci in n_cams:
 		# 감시 카메라: 제자리에서 매 턴 시계방향으로 돈다

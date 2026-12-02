@@ -5,6 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o4-pair",
 	"rules": "octopus",
+	"allowStill": true,  # 서 있는 연구원이 이 방의 핵심이라 일부러 세워 둔다 (levels_check 한 칸 경로 검사 예외)
 	"floor": "B2",
 	"title": "야간 당직실",
 	"tip": "연구원이 둘이에요.",
