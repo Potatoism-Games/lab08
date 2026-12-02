@@ -84,12 +84,14 @@ func _apply_theme() -> void:
 
 func _build() -> void:
 	bg = ColorRect.new()
+	bg.z_index = -2  # 판이 그리는 화면 배경(어시장, z -1)이 이 위·UI 아래에 오게
 	_full(bg)
 	add_child(bg)
 	grain = TextureRect.new()
 	grain.texture = _ri.grain()
 	grain.stretch_mode = TextureRect.STRETCH_TILE
 	grain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grain.z_index = -2
 	_full(grain)
 	add_child(grain)
 

@@ -9,6 +9,7 @@
 extends RefCounted
 
 const PX = preload("res://src/render/px_draw.gd")
+const SkinIdle = preload("res://src/game/skin_idle.gd")
 
 ## unlock: "free" | "gems" (price = 다이아 수, 임시값) | "ad" (광고 보기) | "clear" (room 방을 깨면)
 const LIST := [
@@ -354,13 +355,26 @@ static func _stamp_lab(img: Image, body: PackedByteArray, view: String) -> void:
 # ---------- 소품 (코드로 그림) ----------
 
 ## 판 위 문어 소품. 발(아래 가운데)이 (0,0)인 지역 좌표에서 그린다 (board 가 _xf 로 늘이기·회전을 이미 걸었음).
-## name = 스프라이트 이름, h = 그린 높이, w = 그린 너비, flip = 좌우 뒤집힘
-static func draw_props(ci: CanvasItem, id: String, name: String, h: float, w: float, flip: bool, ts: float, alpha := 1.0, origin := Vector2.ZERO) -> void:
+## name = 스프라이트 이름, h = 그린 높이, w = 그린 너비, flip = 좌우 뒤집힘.
+## still = 멈춘 뒤 지난 ms (가만히 있을 때 스킨 연기, skin_idle.gd). -2 = 미리보기 (시계 값으로 계속 되풀이), 음수 = 연기 없음
+static func draw_props(ci: CanvasItem, id: String, name: String, h: float, w: float, flip: bool, ts: float, alpha := 1.0, origin := Vector2.ZERO, still := -2.0) -> void:
 	# 소품도 문어 스프라이트와 같은 도트 격자: 도트 한 칸 = 그린 높이 / 스프라이트 도트 수
 	var bt := tex(name, id)
 	_q = h / float(bt.get_height()) if bt != null else maxf(1.0, h / 26.0)
-	if _own_art(name, id) != "":
-		return  # 그림에 이미 다 그려져 있다
+	if _own_art(name, id) == "":
+		_props(ci, id, name, h, w, flip, ts, alpha, origin, bt)  # 전용 그림이면 소품까지 그림에 다 있다
+	if alpha >= 1.0:
+		SkinIdle.draw(ci, id, _view(name), bt, h, flip, origin, ts if still == -2.0 else still)
+
+
+## 몸을 숨긴 박자(닌자 연기·흉내문어 변신)에 연기 그림만
+static func draw_idle(ci: CanvasItem, id: String, name: String, h: float, flip: bool, origin: Vector2, still: float) -> void:
+	var bt := tex(name, id)
+	if bt != null:
+		SkinIdle.draw(ci, id, _view(name), bt, h, flip, origin, still)
+
+
+static func _props(ci: CanvasItem, id: String, name: String, h: float, w: float, flip: bool, ts: float, alpha: float, origin: Vector2, bt: Texture2D) -> void:
 	var view := _view(name)
 	var fx := -1.0 if flip else 1.0
 	var P := func(u: float, v: float) -> Vector2:

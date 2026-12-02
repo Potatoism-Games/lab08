@@ -85,20 +85,81 @@ func _skin_flourish(head: Vector2, ts_ms: float) -> void:
 				_cell(ix + rx - 3, iy + ry - 3, cols[ch])
 
 
-## 좋은 스킨: 방이 열릴 때 문어 자리에서 스킨 색 고리 + 반짝이 (짧은 등장 연출)
-func _start_flourish() -> void:
-	if not SKIN_FX.has(skin) or reduce_motion or cur == null or L == null or not L.octo:
-		return
-	var cols: Array = _fx("win", [pal["yellow"], Color.WHITE, pal["blue"]])
-	_later(280, func():
-		# 위치는 터질 때 계산한다: 방을 연 직후엔 판 배치(S, 원점)가 아직 0이라 왼쪽 위에서 터졌다
-		if cur == null or S <= 0.0:
-			return
-		var pc := _center(Vector2i(cur.px, cur.py))
-		_ring(pc, cols[0], S * 0.1, S * 1.3, 420)
-		_ring(pc, cols[1], S * 0.1, S * 0.8, 320)
-		_burst(pc - Vector2(0, S * 0.2), cols[0], 14, 260, S * 0.07, 500)
-		_burst(pc - Vector2(0, S * 0.2), cols[2], 8, 220, S * 0.06, 500))
+## 등장 연출 (2026-12-02 사용자: 스킨 반짝이 대신 "위에서 떨어지는 연출, 늘렸다가 착지하는 순간 살짝 찌그러졌다가
+## 다시 원래대로"). 방을 열 때와 처음부터 다시 할 때, 모든 스킨. 문어가 시작 칸 위에서 가속하며 떨어지고(세로로 늘어남),
+## 발밑 그림자가 점점 커지고, 닿는 순간 납작 + 물 튐 + 판 살짝 쿵, 250ms 동안 출렁이며 원래대로.
+## 위치는 그릴 때 계산한다 (set_level 때는 판 크기가 아직 0). 한 수 두면 바로 끝난 상태로 (board_fx.play)
+const DROP_WAIT := 120.0  # 화면이 뜨고 떨어지기 시작할 때까지
+const DROP_FALL := 300.0
+const DROP_LAND := 260.0
+var _drop_t := -1.0  # 떨어지기 시작하는 시각 (연출 시계). -2 = 다음에 그릴 때 시작, -1 = 없음
+var _drop_landed := false
+var _p_shadow := 1.0  # 문어 발밑 그림자 크기 (떨어지는 동안 작다)
+
+
+func _drop_arm() -> void:
+	_drop_t = -1.0 if reduce_motion else -2.0
+	_drop_landed = false
+
+
+func _drop_end() -> void:
+	_drop_t = -1.0
+	_drop_landed = true
+	_p_shadow = 1.0
+
+
+## 이번 프레임 문어 등장 상태: {"hide", "off"(위로 띄울 px), "st"(늘어남 가로·세로)}
+func _drop_state(ts: float, pfoot: Vector2) -> Dictionary:
+	var out := {"hide": false, "off": 0.0, "st": Vector2.ONE}
+	_p_shadow = 1.0
+	if _drop_t == -1.0 or style != "octo":
+		return out
+	if _drop_t == -2.0:
+		if S <= 8.0 or size.x <= 1.0:
+			out["hide"] = true
+			return out
+		_drop_t = ts + DROP_WAIT
+		_busy_until = maxf(_busy_until, _drop_t + DROP_FALL + DROP_LAND + 100.0)
+	var t := ts - _drop_t
+	if _dev_drop_ms >= 0.0:
+		t = _dev_drop_ms
+		_drop_landed = t >= DROP_FALL  # 착지 효과는 터뜨리지 않고 자세만
+	if t < 0.0:
+		out["hide"] = true
+		return out
+	# 판 위쪽 바깥(또는 두 칸 반 위)에서 출발
+	var fall_h := pfoot.y - minf(pfoot.y - S * 2.5, -S * 0.3)
+	if t < DROP_FALL:
+		var k := t / DROP_FALL
+		var e := k * k  # 점점 빨라짐
+		out["off"] = fall_h * (1.0 - e)
+		var stretch := lerpf(1.0, 1.3, minf(1.0, k * 2.0))
+		out["st"] = Vector2(lerpf(1.0, 0.8, minf(1.0, k * 2.0)), stretch)
+		_p_shadow = lerpf(0.25, 1.0, e)
+		return out
+	if not _drop_landed:
+		_drop_landed = true
+		_drop_land(pfoot)
+	var lt := (t - DROP_FALL) / DROP_LAND
+	if lt >= 1.0:
+		if _dev_drop_ms < 0.0:
+			_drop_t = -1.0
+		return out
+	# 착지: 납작(1.3 × 0.7) → 살짝 넘쳤다가(0.92 × 1.1) → 원래대로. 발을 기준으로 (sq 는 발 기준 변환)
+	var amt := 0.3 * exp(-lt * 4.5) * cos(lt * PI * 2.6)
+	out["st"] = Vector2(1.0 + amt, 1.0 - amt)
+	return out
+
+
+func _drop_land(pfoot: Vector2) -> void:
+	var water_c: Color = _fx("water", pal.get("water", pal["blue"]))
+	_burst(pfoot - Vector2(0, S * 0.05), water_c, 9, 170, S * 0.05, 420)
+	_burst(pfoot - Vector2(0, S * 0.05), Color(1, 1, 1, 0.9), 4, 120, S * 0.035, 360)
+	_ring(pfoot - Vector2(0, S * 0.04), water_c, S * 0.12, S * 0.55, 240)
+	_punch(Vector2.DOWN, 2.0)
+	_shake = maxf(_shake, 1.2)
+	_sfx("splash_in")
+	_still_from = _now()  # 스킨 연기는 착지하고 2초 뒤부터
 
 
 func _draw_pixel_person(c: Vector2, g) -> void:
@@ -271,7 +332,12 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 			var ang := k * TAU * 1.0
 			pfoot += Vector2(cos(ang), sin(ang) * 0.5) * S * 0.14 * (1.0 - k)
 			pfoot.y += S * 0.06 - S * 0.36 * ek  # 몸 가운데(배수구 구멍)로 모인다
-	items.append({"y": pfoot.y + 0.1, "kind": "player", "foot": pfoot, "hop": phop + _p_lift, "sq": sq})
+	var drop := _drop_state(ts, pfoot)
+	if not drop["hide"]:
+		phop += drop["off"]
+		if drop["st"] != Vector2.ONE:
+			_p_stretch = drop["st"]
+		items.append({"y": pfoot.y + 0.1, "kind": "player", "foot": pfoot, "hop": phop + _p_lift, "sq": sq})
 	items.sort_custom(func(a, b): return a["y"] < b["y"])
 
 	var blue: Color = pal["blue"]
@@ -342,7 +408,11 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 					_dizzy(head + Vector2(slide, -S * 0.12), ts)
 					_blind_bubble(head + Vector2(S * 0.38, -S * 0.05), g.blind)
 				else:
-					_tex_bottom(_sprite(spec[0]), body_foot, h, Color.WHITE, spec[1])
+					if octo and _is_cat(it["i"]):
+						var pgc = prev_g.guards[it["i"]] if prev_g != null and it["i"] < prev_g.guards.size() else null
+						_cat_draw(it["i"], g, pgc, g_raw, body_foot, h, ts)
+					else:
+						_tex_bottom(_sprite(spec[0]), body_foot, h, Color.WHITE, spec[1])
 					if octo:
 						_wipe_off(it["i"], body_foot - Vector2(0, h * 0.68), S * 0.16, ts)
 					elif g.blind > 0:
@@ -357,7 +427,7 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 					_ellipse(foot + Vector2(2, 1), S * 0.32, S * 0.11, Color(pc, 0.45))
 					_ellipse(foot, S * 0.28, S * 0.09, Color(pc, 0.95))
 				else:
-					_ellipse(foot + Vector2(2, 0), S * 0.3, S * 0.09, shadow)
+					_ellipse(foot + Vector2(2, 0), S * 0.3 * _p_shadow, S * 0.09 * _p_shadow, shadow)
 				var sq2: float = it["sq"]
 				if octo and cur.water >= 0:
 					_octo_player(foot, it["hop"], sq2, h2, spec2, ts)
@@ -380,8 +450,8 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	var low := w <= 2
 	var water_c: Color = pal.get("water", pal["blue"])
 	# 발밑: 몸에서 흘러내린 물 웅덩이. 젖을수록 넓다
-	_ellipse(foot + Vector2(1, 0), S * (0.2 + 0.12 * frac), S * (0.07 + 0.03 * frac), Color(0, 0, 0, 0.22))
-	if w > 0:
+	_ellipse(foot + Vector2(1, 0), S * (0.2 + 0.12 * frac) * _p_shadow, S * (0.07 + 0.03 * frac) * _p_shadow, Color(0, 0, 0, 0.22))
+	if w > 0 and _p_shadow >= 1.0:
 		_ellipse(foot, S * (0.12 + 0.16 * frac), S * (0.04 + 0.04 * frac), Color(water_c, 0.25 + 0.35 * frac))
 	# 몸: 마를수록 탁한 살구색으로
 	var dry_tint := Color(0.8, 0.7, 0.66)
@@ -404,16 +474,25 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	# 빨려 들어갈 땐 몸 가운데를 축으로 돈다 (발을 축으로 돌면 거꾸로 선 문어가 배수구 밖에 그려짐)
 	var piv := h * 0.5 if spin_px != 0.0 or scale_px < 1.0 else 0.0
 	# 맞춤 애니메이션: 가만히 있을 때만 (움직이는 중·클리어 중엔 쉼)
+	# 스킨 연기(skin_idle.gd): 멈춘 지 2초 뒤부터. 한 수 두면 _still_from 이 바뀌어 바로 끊긴다.
+	# reduce_motion·얼음·클리어 중엔 연기 없이 숨쉬기만 (reduce_motion 은 숨쉬기도 없음)
+	var still := ts - _still_from
+	if _dev_idle_k >= 0.0:
+		still = Skins.SkinIdle.START + Skins.SkinIdle.BIT.get(skin, Skins.SkinIdle.BIT["classic"])[1] * _dev_idle_k + 1.0
+	if reduce_motion or hop != 0.0 or _win_t >= 0.0 or _is_frozen(cur) or cur.status != "play" or _drop_t != -1.0:
+		still = -1.0
 	var ia := {"off": Vector2i.ZERO, "hide": false}
-	if not reduce_motion and hop == 0.0 and _win_t < 0.0 and skin in IDLE_ANIM:
-		ia = idle_anim(skin, ts)
+	if not reduce_motion and hop == 0.0 and _win_t < 0.0:
+		ia = idle_anim(skin, ts, still)
 	foot += Vector2(ia["off"]) * _q()
 	if ia["hide"]:
-		# 닌자: 한 박자 사라짐 → 연기 세 점
-		var q0 := _q()
-		var c0 := ((foot - Vector2(0, h * 0.45)) / q0).floor()
-		for d in [Vector2i(-3, 0), Vector2i(2, -2), Vector2i(0, 3)]:
-			_cell(int(c0.x) + d.x, int(c0.y) + d.y, Color("#c9c0d4"))
+		# 몸을 숨긴 박자 (닌자 연기·흉내문어 변신): 연기 그림만
+		var ht := Skins.tex(spec[0], skin)
+		var hb0 := h
+		var bt0 := _sprite(spec[0])
+		if ht != null and bt0 != null and ht != bt0:
+			hb0 = h * ht.get_height() / float(bt0.get_height())
+		Skins.draw_idle(self, skin, spec[0], _px_size(ht.get_size(), hb0 / ht.get_size().y).y if ht != null else hb0, spec[1], foot, still)
 		return
 	_xf(foot - Vector2(0, hop + piv * sc_v.y) + shake, spin_px, sc_v)
 	var bot := Vector2(0, piv)
@@ -436,11 +515,11 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		_pdisc(bot + Vector2(-h * 0.16, -h * 0.78), S * 0.035, Color(1, 1, 1, a))
 		_pdisc(bot + Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
 	# 스킨 소품 (모자·안경·헬멧 등): 같은 변환 안이라 늘어남·찌그러짐·회전을 같이 탄다
-	if skin != "classic" and body_tex != null:
+	if body_tex != null:
 		# 실제로 그려진 크기(도트 격자에 맞춘 크기)와 발 자리(bot)를 넘겨야 소품 도트가 몸 도트와 맞는다
 		var bsz := body_tex.get_size()
 		var dsz := _px_size(bsz, h / bsz.y)
-		Skins.draw_props(self, skin, spec[0], dsz.y, dsz.x, spec[1], ts, 1.0, bot)
+		Skins.draw_props(self, skin, spec[0], dsz.y, dsz.x, spec[1], ts, 1.0, bot, still)
 	_reset_xf()
 	_skin_spark(foot - Vector2(0, hop), h, ts)
 	_flourish_head = foot - Vector2(0, hop + h * 0.95)  # 벽에 가리지 않게 _juice_over 에서 그린다
@@ -530,8 +609,8 @@ var _pip_req := {}
 
 ## 문어 발밑 수분 방울. _octo_player 가 자리를 남기고, 액터·벽을 다 그린 뒤 여기서 그린다
 func _draw_pips(ts: float) -> void:
-	if _pip_req.is_empty():
-		return
+	if _pip_req.is_empty() or (_drop_t != -1.0 and not _drop_landed):
+		return  # 등장하며 떨어지는 중엔 수분 방울 줄을 숨긴다
 	var foot: Vector2 = _pip_req["foot"]
 	var w: int = _pip_req["w"]
 	var mw: int = _pip_req["mw"]

@@ -12,14 +12,16 @@ func set_level(level, state) -> void:
 	clear_fx()
 	_teach_arm()
 	_layout()
-	_start_flourish()
+	_drop_arm()  # 등장: 위에서 떨어져 착지 (board_actors.gd)
 
 
 func set_state(state) -> void:
 	cur = state
+	_still_from = _now()
 	clear_fx()
 	if state != null and state.moves == 0:
 		_teach_arm()  # 처음부터 다시: 소개를 다시 보여 준다
+		_drop_arm()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -119,6 +121,10 @@ func _draw_board() -> void:
 	if octo:
 		_static_layer.sync(L, S, pal)
 		_static_layer.transform = _base
+	_backdrop.visible = market
+	if market:
+		# 판 둘레 화면 배경: 흔들림 없이 판 왼쪽 위 기준 (바뀔 때만 다시 그림)
+		_backdrop.sync(L, S, get_global_transform() * Transform2D(0.0, _origin), get_viewport_rect(), reduce_motion)
 	var ink: Color = pal["ink"]
 	var paper: Color = pal["paper"]
 

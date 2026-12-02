@@ -48,8 +48,15 @@ const IDLE_ANIM := ["astronaut", "dumbo", "king", "patched", "ninja"]
 const GLINT := {"golden": [2400.0, Color("#fff8dc")], "glass": [3000.0, Color("#ffffff")]}
 
 
-## 가만히 있을 때 스킨 움직임: off = 도트 단위 이동, hide = 이 박자엔 몸을 안 그림 (닌자). 상점 미리보기도 쓴다
-static func idle_anim(id: String, ms: float) -> Dictionary:
+## 가만히 있을 때 스킨 움직임: off = 도트 단위 이동, hide = 이 박자엔 몸을 안 그림. 상점 미리보기도 쓴다.
+## 모든 스킨: 숨쉬기 + 멈춘 지 2초 뒤부터 스킨별 연기 (src/game/skin_idle.gd). still = 멈춘 뒤 지난 ms
+## (-2 = 미리보기: ms 를 그대로, 음수 = 연기 없이 숨쉬기만)
+static func idle_anim(id: String, ms: float, still := -2.0) -> Dictionary:
+	return Skins.SkinIdle.body(id, ms, ms if still == -2.0 else still)
+
+
+## 예전 맞춤 애니메이션 (2026-12-02 skin_idle.gd 로 옮김, 참고용으로 남김)
+static func _old_idle_anim(id: String, ms: float) -> Dictionary:
 	var off := Vector2i.ZERO
 	var hide := false
 	var beat := int(ms / FX_STEP)
