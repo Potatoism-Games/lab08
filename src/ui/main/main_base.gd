@@ -26,12 +26,34 @@ const Hints = preload("res://src/game/hints.gd")
 const HintWallet = preload("res://src/ui/hint_wallet.gd")
 const Story = preload("res://src/game/story.gd")
 const Cutscene = preload("res://src/ui/cutscene.gd")
+const CaughtCut = preload("res://src/ui/caught_cut.gd")
 const TalkBox = preload("res://src/ui/talk_box.gd")
 const SkinScreen = preload("res://src/ui/skin_screen.gd")
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
 const LINES := {
 	"aide": ["\"어? 08번이 왜 수조 밖에 있지?\"", "\"바닥이 왜 이렇게 젖어 있어…\"", "\"수조 뚜껑 누가 안 닫았어!\""],
 	"guard": ["삐— 움직임 감지. 경보등이 켜진다.", "\"관제실입니다. 복도에 뭔가 지나갔어요.\""],
+}
+# 2부 어시장 (레벨 theme "market"): 적의 look 별 제목·한마디. look이 없으면 aide=상인, guard=좌판 주인
+const MARKET_CAUGHT := {
+	"merchant": {"title": "상인에게 들켰다", "lines": [
+		"\"이 문어 어디서 나왔어? 한 접시 각이네\"",
+		"\"어이쿠, 문어가 바닥을 기어 다니네!\"",
+		"\"오늘 문어 시세 좋다~ 이리 와라\"",
+		"\"타코야끼 집 사장님 오늘 오시던데…\"",
+	]},
+	"cat": {"title": "고양이에게 들켰다", "lines": [
+		"냐옹! (생선 냄새…)",
+		"냥! 오늘 아침은 문어다냥.",
+		"골골골… 앞발이 08을 꾹 누른다.",
+		"꼬리가 바짝. 눈이 반짝. 끝이다.",
+	]},
+	"stall": {"title": "좌판 주인에게 들켰다", "lines": [
+		"\"거기 문어 도망간다!\"",
+		"\"싱싱 문어 한 마리요~ 떨이!\"",
+		"\"우리 좌판 물건이 왜 걸어 다녀?\"",
+		"\"이건 딱 타코야끼감인데?\"",
+	]},
 }
 const COL_MAX := 520.0
 # 첫 화면 키 아트. 미대 버전 원본(keyart.jpg)은 남겨 두고 문어용 파일이 생기면 여기만 바꾼다
@@ -119,6 +141,9 @@ var _pulse_tw: Tween  # "다음 방" 버튼 숨쉬기
 var _star_t: Array[float] = [0.0, 0.0, 0.0]  # 별마다 찍힌 시각 (쾅 애니메이션)
 var vibrate_on := true
 var cutscene: Cutscene
+var caught_cut: CaughtCut  # 잡혔을 때 실패 화면 앞 짧은 픽셀 컷
+var _no_caught_cut := false  # 개발용 --play 자동 재생 등
+var _caught_cut_seen := {}  # "방 id|모습" → 이번 실행에서 이미 봄 (다시 하기를 늦추지 않게 두 번째부터는 바로 실패 화면)
 var talk_box: TalkBox
 var _no_story := false     # 개발용 실행(--level 등)에서는 인트로·대화창을 띄우지 않는다 (--story/--talk로 보기)
 var _talk_override = null  # 개발용 --talk=줄1|줄2

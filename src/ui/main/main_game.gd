@@ -180,7 +180,7 @@ func _on_board_tap() -> void:
 
 
 func _act(a: int) -> void:
-	if not game_screen.visible or overlay.visible or menu.visible or cutscene.visible:
+	if not game_screen.visible or overlay.visible or menu.visible or cutscene.visible or caught_cut.visible:
 		return
 	if hint_panel and hint_panel.visible:
 		return

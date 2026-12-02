@@ -154,18 +154,63 @@ func _nudge_card(px: float) -> void:
 	tw.tween_property(ov_card, "position:y", y0, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+func _is_market() -> bool:
+	return String(session.def.get("theme", "")) == "market"
+
+
+## 잡은 적의 모습: 어시장이면 레벨 guard 정의의 "look"(merchant·cat·stall), 1부면 "aide"·"guard". 집게·감전은 ""
+func _caught_look() -> String:
+	var s = session.cur
+	if s == null or s.caught_by < 0 or s.caught_by >= s.guards.size():
+		return ""
+	var kind: String = s.guards[s.caught_by].type
+	if not _is_market():
+		return kind
+	var defs: Array = session.def.get("guards", [])
+	var look := ""
+	if s.caught_by < defs.size():
+		look = String(defs[s.caught_by].get("look", ""))
+	if not MARKET_CAUGHT.has(look):
+		look = "stall" if kind == "guard" else "merchant"
+	return look
+
+
+## 잡히면: 처음 보는 (방, 적 모습)이면 짧은 픽셀 컷 → 실패 화면. 같은 방에서 또 잡히면 바로 실패 화면 (다시 하기가 늘어지지 않게)
 func _show_caught() -> void:
 	var s = session.cur
-	if s.status != "caught":
+	if s == null or s.status != "caught":
+		return
+	var look := _caught_look()
+	var key := "%s|%s" % [session.def.get("id", ""), look]
+	if look != "" and caught_cut and not _caught_cut_seen.has(key) and not _no_caught_cut:
+		_caught_cut_seen[key] = true
+		caught_cut.reduce_motion = board.reduce_motion if board else false
+		var g := _overlay_gen
+		caught_cut.play(look, _is_market(), func():
+			if g == _overlay_gen:
+				_caught_overlay())
+		return
+	_caught_overlay()
+
+
+func _caught_overlay() -> void:
+	var s = session.cur
+	if s == null or s.status != "caught":
 		return
 	var g = s.guards[s.caught_by] if s.caught_by >= 0 else null
 	var kind: String = g.type if g else "aide"
 	ov_stamp.text = "들켰다!"
 	ov_stamp.add_theme_color_override("font_color", pal["red"])
 	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
-	ov_title.text = "감시 카메라에 찍혔다" if kind == "guard" else "연구원에게 들켰다"
-	var arr: Array = LINES.get(kind, LINES["aide"])
-	ov_line.text = arr[(s.moves + session.index) % arr.size()]
+	if _is_market() and g:
+		var mc: Dictionary = MARKET_CAUGHT[_caught_look()]
+		ov_title.text = mc["title"]
+		var ml: Array = mc["lines"]
+		ov_line.text = ml[(s.moves + session.index) % ml.size()]
+	else:
+		ov_title.text = "감시 카메라에 찍혔다" if kind == "guard" else "연구원에게 들켰다"
+		var arr: Array = LINES.get(kind, LINES["aide"])
+		ov_line.text = arr[(s.moves + session.index) % arr.size()]
 	if s.caught_by == Rules.CAUGHT_BY_BOSS:
 		ov_stamp.text = "잡혔다!"
 		ov_title.text = "집게에 잡혔다"
@@ -190,6 +235,9 @@ func _show_dried() -> void:
 	ov_stamp.add_theme_color_override("font_shadow_color", pal["shade"])
 	ov_title.text = "바싹 말라 버렸다"
 	ov_line.text = "물에서 나오면 다섯 걸음이 한계. 여섯 걸음째엔 물이나 배수구에 닿아야 해요."
+	if _is_market():
+		ov_title.text = "바닥 물기로는 부족했다"
+		ov_line.text = "물은 호스 물줄기나 얼음 위에서 채워요."
 	ov_art.visible = false
 	ov_stars.visible = false
 	_set_ov_buttons("처음부터", "restart", _restart, "방 목록", _show_rooms)

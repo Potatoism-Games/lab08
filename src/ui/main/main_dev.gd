@@ -5,7 +5,7 @@
 extends "res://src/ui/main/main_story.gd"
 
 
-# --market[=N] (가짜 어시장 N방, M1~M5) --frozen (얼음 입력 확인) --story=market:2|market_end|ch3
+# --fail=caught|caught:0.5|dried --market[=N] (가짜 어시장 N방, M1~M5) --frozen (얼음 입력 확인) --story=market:2|market_end|ch3
 # godot --path . -- --best=3:9,4:6 --level=4 --theme=dark --play=solution --guide=→→· --aim --story=intro:2 --talk=줄1|연구원: 줄2 --rooms --skins --skin=id --menu --tip --pad --shot=out.png
 func _handle_cmdline() -> void:
 	var args := {}
@@ -66,6 +66,22 @@ func _handle_cmdline() -> void:
 		for a in path:
 			_act(a)
 			await get_tree().create_timer(0.05).timeout
+	if args.has("fail") and game_screen.visible:
+		# 개발용: --fail=caught (잡은 적 = 첫 번째 적) | caught:0.5 (잡힘 컷을 그 진행 비율에서 멈춤) | dried
+		var fv: PackedStringArray = String(args["fail"]).split(":")
+		var fs = session.cur
+		if fv[0] == "dried":
+			fs.status = "dried"
+			_show_dried()
+		else:
+			fs.status = "caught"
+			fs.caught_by = 0
+			if fv.size() > 1:
+				caught_cut.font = f_black
+				caught_cut.show_at(_caught_look(), _is_market(), float(fv[1]))
+			else:
+				_no_caught_cut = true
+				_show_caught()
 	if args.has("aim") and game_screen.visible:
 		_set_aim(true)
 	if args.has("hint") and game_screen.visible:
