@@ -244,8 +244,7 @@ func _load(i: int) -> void:
 	store.set_setting("last", i)
 	floor_badge.set_text(String(d["floor"]))
 	room_label.text = d["title"]
-	var area: String = AREA_NAMES[d["floor"]] if AREA_NAMES.has(d["floor"]) else "%s 구역" % d["floor"]
-	room_sub.text = "%s · 방 %d / %d" % [area, i + 1, levels.size()]
+	room_sub.text = "%s · 방 %d / %d" % [_area_name_of(i), i + 1, levels.size()]
 	tip_text.text = d["tip"]
 	_guide = Rules.parse_path(String(_guide_override if _guide_override != null else d.get("guide", "")))
 	_acts.clear()

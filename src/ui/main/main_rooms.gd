@@ -31,10 +31,29 @@ func _build_rooms() -> void:
 	scroll.add_child(rooms_list)
 
 
+## 지도에 보이는 것(방 목록, 다음 방, 별·기록)이 그대로면 다시 만들지 않는다.
+## 카드가 80장을 넘으면 새로 만드는 데 한 번에 수십 ms라, 방을 깨지 않고 지도만 오갈 때 끊기지 않게
+var _rooms_sig := ""
+var _rooms_focus_card: Control = null
+
+
+func _rooms_signature(focus_i: int) -> String:
+	var parts := PackedStringArray([str(levels.size()), str(focus_i), str(pal.get("dark", false))])
+	for d in levels:
+		parts.append("%s:%d:%d" % [d["id"], store.best(d["id"]), store.best_moves(d["id"])])
+	return ",".join(parts)
+
+
 func _fill_rooms() -> void:
+	var focus_i := _next_room()
+	var sig := _rooms_signature(focus_i)
+	if sig == _rooms_sig and rooms_list.get_child_count() > 0:
+		if is_instance_valid(_rooms_focus_card):
+			_scroll_to_room(_rooms_focus_card)
+		return
+	_rooms_sig = sig
 	for c in rooms_list.get_children():
 		c.queue_free()
-	var focus_i := _next_room()
 	var focus_card: Control = null
 	var by_floor := {}
 	var order: Array = []
@@ -44,13 +63,19 @@ func _fill_rooms() -> void:
 			by_floor[fl] = []
 			order.append(fl)
 		by_floor[fl].append(i)
+	var thumb_pal := Palette.make(pal["dark"], "octo")  # 카드마다 만들지 않게 한 번만
 	var chapter := 0
+	var area_k := 0  # 챕터 안에서 몇 번째 구역인지 (구역마다 카드 바탕색이 조금씩 달라짐)
 	for fl in order:
-		var ch := _chapter_of(by_floor[fl][0])
+		var first: int = by_floor[fl][0]
+		var ch := _chapter_of(first)
 		if ch != chapter:
 			chapter = ch
+			area_k = 0
 			rooms_list.add_child(_chapter_head(ch, chapter_index_first(ch) > 0))
-		var market := ch == 2
+		else:
+			area_k += 1
+		var style := _chapter_style(ch, area_k)
 		var fh := HBoxContainer.new()
 		fh.add_theme_constant_override("separation", 10)
 		rooms_list.add_child(fh)
@@ -60,9 +85,9 @@ func _fill_rooms() -> void:
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		fh.add_child(badge)
 		_paint_button(badge)
-		if market:
-			badge.fill = MARKET_EDGE
-		var fl_label := _label(String(AREA_NAMES[fl]) if AREA_NAMES.has(fl) else "%s 구역" % fl, 17, f_black)
+		if style.has("edge"):
+			badge.fill = style["edge"]
+		var fl_label := _label(_area_name_of(first), 17, f_black)
 		fl_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		fh.add_child(fl_label)
 		var grid := GridContainer.new()
@@ -71,19 +96,22 @@ func _fill_rooms() -> void:
 		grid.add_theme_constant_override("v_separation", 14)
 		rooms_list.add_child(grid)
 		for i in by_floor[fl]:
-			var card := _room_card(i, i == focus_i)
+			var card := _room_card(i, i == focus_i, style, thumb_pal)
 			grid.add_child(card)
 			if i == focus_i:
 				focus_card = card
-			# 카드 등장: 차례로 톡톡 튀어나온다
+			# 카드 등장: 다음 방 앞뒤 몇 장만 차례로 톡톡 (방이 80개 넘어도 늦게 뜨는 카드가 없게). 나머지는 바로 보임
+			var near := absi(i - focus_i)
+			if near > CARD_POP_RANGE:
+				continue
 			card.modulate.a = 0.0
 			card.scale = Vector2(0.8, 0.8)
-			var delay: float = 0.05 + i * 0.035
+			var delay: float = 0.05 + (i - maxi(0, focus_i - CARD_POP_RANGE)) * 0.035
 			card.resized.connect(func(): card.pivot_offset = card.size / 2)
-			var tw := create_tween().set_parallel()
+			var tw := card.create_tween().set_parallel()  # 카드에 묶어서 지도를 다시 만들면 같이 사라지게
 			tw.tween_property(card, "modulate:a", 1.0, 0.15).set_delay(delay)
 			tw.tween_property(card, "scale", Vector2.ONE, 0.32).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			if i < 8:
+			if near <= 3:
 				tw.tween_callback(func(): sfx.play("card")).set_delay(delay)
 			if i == focus_i:
 				tw.finished.connect(func():
@@ -94,8 +122,14 @@ func _fill_rooms() -> void:
 					pulse.tween_property(card, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE)
 					pulse.tween_interval(0.5))
 		rooms_list.add_child(_gap(6))
+	_rooms_focus_card = focus_card
 	if focus_card:
 		_scroll_to_room(focus_card)
+
+
+const CARD_POP_RANGE := 6     # 다음 방 앞뒤 이만큼만 등장 연출
+var _thumb_levels := {}  # 방 id → 파싱한 레벨 (미리보기용)
+const TAP_SLOP := 12.0        # 카드를 누른 뒤 이만큼(px) 넘게 움직이면 스크롤이지 탭이 아님
 
 
 ## 다음 방 카드가 화면 가운데쯤 오게 스크롤 (배치가 끝난 뒤)
@@ -110,14 +144,19 @@ func _scroll_to_room(card: Control) -> void:
 	scroll.scroll_vertical = int(maxf(0.0, y - (scroll.size.y - card.size.y) / 2.0))
 
 
-# ---------- 챕터 (명세 15절: 1부 연구소 지하 → 2부 어시장) ----------
-const CHAPTERS := {
-	1: {"kicker": "1부", "title": "연구소 지하", "sub": "배수구까지 들키지 말 것"},
-	2: {"kicker": "2부", "title": "어시장", "sub": "그물에 걸려 온 곳. 물이 움직인다"},
+# ---------- 챕터 (명세 15절: 1부 연구소 지하 → 2부 어시장 → …) ----------
+# 챕터는 레벨의 "theme"으로 나뉜다 (main_base._chapter_of). 모습은 theme별 표 하나로 정한다.
+# 새 구역(M4, M5 …)은 레벨에 "floor"(와 이름을 붙이려면 "area")만 있으면 배지·이름·카드 색이 저절로 붙는다.
+const THEME_STYLE := {
+	"market": {
+		"title": "어시장", "sub": "그물에 걸려 온 곳. 물이 움직인다",
+		"edge": Color("#e8873a"),   # 백열등 주황 (카드 테·구역 배지·"2부" 글자)
+		"fill": Color("#1d5560"),   # 얼음물 빛 (카드 바탕에 섞는 색)
+		"wave": Color("#7fd3e0"),   # 구분선 물결 아래 줄
+	},
 }
-const AREA_NAMES := {"M1": "활어 골목", "M2": "얼음 창고", "M3": "경매장"}
-const MARKET_EDGE := Color("#e8873a")    # 어시장 백열등 주황
-const MARKET_ICE := Color("#7fd3e0")     # 얼음 진열대 하늘색
+const LAB_STYLE := {"title": "연구소 지하", "sub": "배수구까지 들키지 말 것"}
+const AREA_HUE_STEP := 0.03   # 구역이 하나 넘어갈 때마다 카드 바탕 색상환을 이만큼 돌림
 
 
 func chapter_index_first(ch: int) -> int:
@@ -127,10 +166,22 @@ func chapter_index_first(ch: int) -> int:
 	return -1
 
 
+## 챕터 ch의 k번째 구역 모습: {title, sub, edge?, fill?, wave?}. 1부(연구소)는 기본 카드
+func _chapter_style(ch: int, k := 0) -> Dictionary:
+	var first := chapter_index_first(ch)
+	var theme := String(levels[first].get("theme", "")) if first >= 0 else ""
+	var st: Dictionary = THEME_STYLE.get(theme, LAB_STYLE).duplicate()
+	if st.has("fill"):
+		var f: Color = st["fill"]
+		st["fill"] = Color.from_hsv(fposmod(f.h + k * AREA_HUE_STEP, 1.0), f.s, f.v)
+	return st
+
+
 ## 챕터 머리: 1부는 작은 제목, 2부부터는 굵은 구분선 + 큰 제목 (지도를 내려가다 "새 장"임이 보이게)
 func _chapter_head(ch: int, divider: bool) -> Control:
-	var info: Dictionary = CHAPTERS.get(ch, {"kicker": "%d부" % ch, "title": "", "sub": ""})
-	var accent: Color = MARKET_EDGE if ch == 2 else pal["blue"]
+	var info := _chapter_style(ch)
+	var accent: Color = info.get("edge", pal["blue"])
+	var wave: Color = info.get("wave", pal["blue"])
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -139,7 +190,7 @@ func _chapter_head(ch: int, divider: bool) -> Control:
 		var line := Control.new()
 		line.custom_minimum_size = Vector2(0, 14)
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# 픽셀 물결 구분선: 바다를 지나왔다
+		# 픽셀 물결 구분선: 새 장으로 넘어간다
 		line.draw.connect(func():
 			var u := 3.0
 			var x := 0.0
@@ -147,7 +198,7 @@ func _chapter_head(ch: int, divider: bool) -> Control:
 			while x < line.size.x:
 				var y := 4.0 + (u if (k / 3) % 2 == 0 else 0.0)
 				line.draw_rect(Rect2(x, y, u, u), Color(accent, 0.9))
-				line.draw_rect(Rect2(x, y + u * 2, u, u), Color(MARKET_ICE, 0.35))
+				line.draw_rect(Rect2(x, y + u * 2, u, u), Color(wave, 0.35))
 				x += u
 				k += 1)
 		v.add_child(line)
@@ -156,13 +207,13 @@ func _chapter_head(ch: int, divider: bool) -> Control:
 	row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(row)
-	var kick := _label(String(info["kicker"]), 15 if divider else 13, f_black)
+	var kick := _label("%d부" % ch, 15 if divider else 13, f_black)
 	kick.add_theme_color_override("font_color", accent)
 	kick.size_flags_vertical = Control.SIZE_SHRINK_END
 	row.add_child(kick)
-	var title := _label(String(info["title"]), 26 if divider else 18, f_black)
+	var title := _label(String(info.get("title", "")), 26 if divider else 18, f_black)
 	row.add_child(title)
-	if divider and String(info["sub"]) != "":
+	if divider and String(info.get("sub", "")) != "":
 		var sub := _label(String(info["sub"]), 13, f_bold)
 		sub.modulate.a = 0.7
 		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -171,19 +222,21 @@ func _chapter_head(ch: int, divider: bool) -> Control:
 	return v
 
 
-func _room_card(i: int, focus := false) -> Control:
+func _room_card(i: int, focus := false, style := {}, thumb_pal := {}) -> Control:
 	var d: Dictionary = levels[i]
 	var st := store.best(d["id"])
-	var market := _chapter_of(i) == 2
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var box := _card_box(pal["paper"], pal["red"] if focus else pal["blue"], pal["shade"], 14)
-	if market:
-		# 어시장 카드: 얼음물 빛 바탕 + 주황 테 (다음 방이면 빨간 테 그대로)
-		box = PixelFrame.box(pal["paper"].lerp(Color("#1d5560"), 0.45), pal["red"] if focus else MARKET_EDGE, 2, 1, true, 18).duplicate()
+	if style.has("fill"):
+		# 챕터 카드: 테마 색을 섞은 바탕 + 테마 테 (다음 방이면 빨간 테 그대로)
+		box = PixelFrame.box(pal["paper"].lerp(style["fill"], 0.45), pal["red"] if focus else style["edge"], 2, 1, true, 18).duplicate()
 	box.set_content_margin_all(12)
 	card.add_theme_stylebox_override("panel", box)
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	# 누름을 스크롤 컨테이너에도 넘긴다 (카드 위에서 끌어도 지도가 스크롤되게).
+	# 방 열기는 손을 뗄 때, 거의 안 움직였을 때만 (끌어서 스크롤하다 방이 열리지 않게)
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -191,7 +244,9 @@ func _room_card(i: int, focus := false) -> Control:
 	var thumb := LevelThumb.new()
 	thumb.custom_minimum_size = Vector2(0, 84)
 	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	thumb.setup(Rules.parse_level(d), Palette.make(pal["dark"], "octo"))
+	if not _thumb_levels.has(d["id"]):
+		_thumb_levels[d["id"]] = Rules.parse_level(d)  # 지도를 다시 열 때 또 풀지 않게
+	thumb.setup(_thumb_levels[d["id"]], thumb_pal if not thumb_pal.is_empty() else Palette.make(pal["dark"], "octo"))
 	v.add_child(thumb)
 	var t := _label("%d. %s" % [i + 1, d["title"]], 15, f_black)
 	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -218,8 +273,18 @@ func _room_card(i: int, focus := false) -> Control:
 		v.add_child(rec)
 	if focus:
 		t.add_theme_color_override("font_color", pal["red"])  # 다음 방: 빨간 이름 (테두리도 빨강, 등장 뒤 숨쉬기)
+	var press := {"at": Vector2.INF, "scroll": 0}
 	card.gui_input.connect(func(ev):
-		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			sfx.play("tap")
-			_start(i))
+		if not (ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT):
+			return
+		var scroll := rooms_list.get_parent() as ScrollContainer
+		if ev.pressed:
+			press["at"] = ev.global_position
+			press["scroll"] = scroll.scroll_vertical
+		elif press["at"] != Vector2.INF:
+			var moved: float = (ev.global_position - press["at"]).length() + absf(scroll.scroll_vertical - press["scroll"])
+			press["at"] = Vector2.INF
+			if moved <= TAP_SLOP:
+				sfx.play("tap")
+				_start(i))
 	return card
