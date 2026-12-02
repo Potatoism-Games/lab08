@@ -24,6 +24,6 @@ const DEF := {
 	],
 	"tubes": 1,
 	"requires": ["water", "tube", "ink_bait"],
-	"par": 9,
-	"solution": "↑↑↑T←↓←←←←",
+	"par": 8,
+	"solution": "↑↑←·T↑←←←",
 }

@@ -24,7 +24,7 @@ const DEF := {
 	],
 	"requires": ["enemy"],
 	"tutorial": true,
-	"par": 8,
-	"guide": "→··→→→→→",
-	"solution": "→··→→→→→",
+	"par": 7,
+	"guide": "→·→→→→→",
+	"solution": "→·→→→→→",
 }
