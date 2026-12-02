@@ -359,6 +359,21 @@ func _chapter_of(i: int) -> int:
 	return 2 if String(d.get("theme", "")) == "market" or String(d["floor"]).begins_with("M") else 1
 
 
+## 구역 이름: 레벨의 "area" 키가 먼저, 없으면 아는 이름표(AREA_FALLBACK), 그것도 없으면 "M4 구역".
+## 새 구역(M4, M5 …)은 레벨에 "area"만 적으면 지도·방 머리에 바로 나온다
+const AREA_FALLBACK := {"M1": "활어 골목", "M2": "얼음 창고", "M3": "경매장"}
+
+
+func _area_name_of(i: int) -> String:
+	var fl := String(levels[i]["floor"])
+	for k in range(i, levels.size()):  # 같은 구역의 방 중 하나라도 "area"를 적었으면 그 이름
+		if String(levels[k]["floor"]) != fl:
+			break
+		if levels[k].has("area"):
+			return String(levels[k]["area"])
+	return String(AREA_FALLBACK.get(fl, "%s 구역" % fl))
+
+
 ## 이 방이 챕터의 마지막 방인가 (다음 방이 없거나 다음 방부터 다른 챕터)
 func _chapter_end(i: int) -> bool:
 	return i >= levels.size() - 1 or _chapter_of(i + 1) != _chapter_of(i)

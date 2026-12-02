@@ -36,7 +36,7 @@ const MARKET_INTRO := [
 		"scene": "새벽 어시장 활어 수조\n백열등, 호스, 얼음 진열대", "tint": Color("#3a3328")},
 ]
 
-## 46번(경매장) 클리어 뒤: 타코야끼 노점 주인에게 팔려 감 → 3부 예고
+## 어시장 챕터 마지막 방(theme "market"인 마지막 방) 클리어 뒤: 타코야끼 노점 주인에게 팔려 감 → 3부 예고
 const MARKET_ENDING := [
 	{"img": "res://assets/story/market_end_1.png", "text": "땡땡땡! 경매 끝… 날 샀다고?",
 		"scene": "경매장 종, 팔 번쩍 든 아저씨\n봉지 속 08", "tint": Color("#4a3423")},

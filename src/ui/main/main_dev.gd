@@ -5,7 +5,7 @@
 extends "res://src/ui/main/main_story.gd"
 
 
-# --market (어시장 자리 방 복제) --frozen (얼음 입력 확인) --story=market:2|market_end|ch3
+# --market[=N] (가짜 어시장 N방, M1~M5) --frozen (얼음 입력 확인) --story=market:2|market_end|ch3
 # godot --path . -- --best=3:9,4:6 --level=4 --theme=dark --play=solution --guide=→→· --aim --story=intro:2 --talk=줄1|연구원: 줄2 --rooms --skins --skin=id --menu --tip --pad --shot=out.png
 func _handle_cmdline() -> void:
 	var args := {}
@@ -24,16 +24,23 @@ func _handle_cmdline() -> void:
 	_apply_theme()
 	if args.has("guide"):
 		_guide_override = args["guide"]
-	if args.has("market") and _chapter_of(levels.size() - 1) == 1:
-		# 개발용: 어시장 방(37~46)이 들어오기 전에 지도 모양을 보려고 1부 방 10개를 어시장 구역으로 복제
-		var names := ["활어 골목 1", "활어 골목 2", "활어 골목 3", "얼음 진열대", "얼어붙은 턴", "호스 물줄기", "물줄기 지우개", "경매장 입구", "경매장 뒤", "경매장"]
-		var base := levels.size() - 10
-		for k in 10:
-			var md: Dictionary = levels[base + k].duplicate(true)
+	if args.has("market"):
+		# 개발용: --market=N 어시장 챕터를 N방(기본 40)짜리 가짜로 바꿔 지도·스크롤을 본다 (저장 안 됨).
+		# 구역 M1~M5에 고루 나누고, M4·M5는 "area" 키로 이름을 달아 레벨 데이터에서 이름을 읽는지 확인한다
+		var count := int(args["market"]) if int(args["market"]) > 1 else 40
+		var lab: Array = levels.filter(func(d): return String(d.get("theme", "")) != "market")
+		var src: Array = levels.duplicate()
+		levels = lab
+		var areas := {"M4": "냉동 창고", "M5": "위판장"}
+		for k in count:
+			var md: Dictionary = src[k % src.size()].duplicate(true)
+			var fl := "M%d" % (1 + k * 5 / count)
 			md["id"] = "dev_market_%d" % k
-			md["floor"] = "M1" if k < 3 else ("M2" if k < 7 else "M3")
+			md["floor"] = fl
 			md["theme"] = "market"
-			md["title"] = names[k]
+			md["title"] = "어시장 %d" % (k + 1)
+			if areas.has(fl):
+				md["area"] = areas[fl]
 			levels.append(md)
 	if args.has("frozen"):
 		_dev_frozen = true
