@@ -518,7 +518,7 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	if body_tex != null:
 		# 실제로 그려진 크기(도트 격자에 맞춘 크기)와 발 자리(bot)를 넘겨야 소품 도트가 몸 도트와 맞는다
 		var bsz := body_tex.get_size()
-		var dsz := _px_size(bsz, h / bsz.y)
+		var dsz := _px_size(bsz, hb / bsz.y)  # 스킨 그림 높이 기준 (큰 전용 그림도 도트 한 칸이 몸과 같게)
 		Skins.draw_props(self, skin, spec[0], dsz.y, dsz.x, spec[1], ts, 1.0, bot, still)
 	_reset_xf()
 	_skin_spark(foot - Vector2(0, hop), h, ts)

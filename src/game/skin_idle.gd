@@ -100,14 +100,45 @@ class Ctx:
 			var t := float(i) / n
 			dot(roundf(lerpf(x0, x1, t)), roundf(lerpf(y0, y1, t)), col)
 
-	## 몸 색 팔(촉수): 두 도트 굵기, 둘레를 검은 테로 감싼다 (몸 위를 지나가도 보이게). 끝은 밝게
-	func arm(x0: float, y0: float, x1: float, y1: float) -> void:
-		for o in [Vector2(-1, 0), Vector2(2, 0), Vector2(0, -1), Vector2(1, -1), Vector2(0, 1), Vector2(1, 1)]:
-			line(x0 + o.x, y0 + o.y, x1 + o.x, y1 + o.y, INK)
-		line(x0, y0, x1, y1, body_col.lightened(0.12))
-		line(x0 + 1, y0, x1 + 1, y1, body_col.darkened(0.1))
-		dot(x1, y1, body_col.lightened(0.35))
-		dot(x1 + 1, y1, body_col.lightened(0.2))
+	## 몸에서 뻗은 촉수 (2026-12-02: 곧은 막대처럼 보인다는 피드백으로 바꿈).
+	## base(몸 가장자리) → 굽은 길(ctrl, 2차 베지어) → tip, 굵기 2 → 1 로 가늘어지고 끝은 안쪽으로 살짝 말린다.
+	## 몸에 붙은 쪽엔 테두리를 안 그려 몸에서 자라난 것처럼 보이게
+	func tentacle(bx: float, by: float, cx: float, cy: float, tx: float, ty: float, curl := 1.0) -> void:
+		var pts: Array[Vector2] = []
+		var n := 16
+		var a := Vector2(bx, by)
+		var m := Vector2(cx, cy)
+		var b := Vector2(tx, ty)
+		for i in n + 1:
+			var t := float(i) / n
+			pts.append((a * (1.0 - t) * (1.0 - t) + m * 2.0 * (1.0 - t) * t + b * t * t).round())
+		var d := (pts[n] - pts[n - 3]).normalized()
+		var side := Vector2(-d.y, d.x) * curl
+		pts.append((pts[n] + d * 0.8 + side).round())
+		pts.append((pts[n] + side * 1.7).round())
+		var cells := {}
+		for i in pts.size():
+			var t := float(i) / float(pts.size() - 1)
+			var wd := 2 if t < 0.6 else 1
+			for ox in wd:
+				for oy in wd:
+					var q2 := pts[i] + Vector2(ox, oy)
+					if not cells.has(q2) or cells[q2] > t:
+						cells[q2] = t
+		for p in cells:
+			if cells[p] < 0.15:
+				continue
+			for o in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+				if not cells.has(p + o):
+					dot(p.x + o.x, p.y + o.y, INK)
+		for p in cells:
+			var t: float = cells[p]
+			# 몸보다 한 단계 밝게 (몸 위를 지나가도 구분되게), 끝은 더 밝게
+			var col := body_col.lightened(0.38) if t > 0.85 else (body_col.lightened(0.22) if int(p.x + p.y) % 2 == 0 else body_col.lightened(0.14))
+			dot(p.x, p.y, col)
+		# 빨판 두어 개 (밝은 분홍 점)
+		for i in [6, 10]:
+			dot(pts[i].x + 1, pts[i].y + 1, Color("#f8c0b0"))
 
 
 	## 그림의 불투명 도트인지 (스킨 그림 좌표로 바꿔 확인)
@@ -130,6 +161,37 @@ class Ctx:
 		if ix < 0 or iy < 0 or ix >= W or iy >= H:
 			return Color(0, 0, 0, 0)
 		return img.get_pixel(ix, iy)
+
+
+## 촉수 색 = 그림에서 가장 많은 "몸 색" (채도 있는 중간 밝기 색). 옷·안경·모자 색을 피한다
+## (예전엔 한 점을 찍어 연구원 08 은 흰 가운 색 촉수가 가운 위에서 안 보였다). 없으면 머리 꼭대기 색
+static var _body_cache := {}
+
+
+static func _body_color(t: Texture2D, img: Image) -> Color:
+	var key := t.get_rid()
+	if _body_cache.has(key):
+		return _body_cache[key]
+	var count := {}
+	for y in img.get_height():
+		for x in img.get_width():
+			var p := img.get_pixel(x, y)
+			if p.a < 0.9 or p.s < 0.3 or p.v < 0.35 or p.v > 0.97:
+				continue
+			var k := Color(snappedf(p.r, 0.05), snappedf(p.g, 0.05), snappedf(p.b, 0.05))
+			count[k] = int(count.get(k, 0)) + 1
+	var best := Color("#e0453b")
+	var bn := 0
+	for k in count:
+		if count[k] > bn:
+			bn = count[k]
+			best = k
+	if bn == 0:
+		var top := img.get_pixel(img.get_width() / 2, int(img.get_height() * 0.25))
+		if top.a > 0.5:
+			best = Color(top, 1.0)
+	_body_cache[key] = best
+	return best
 
 
 static func _image(t: Texture2D) -> Image:
@@ -159,9 +221,7 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 	c.W = tex.get_width()
 	c.H = tex.get_height()
 	if c.img != null:
-		var bc := c.pix(14, 18)
-		if bc.a > 0.5:
-			c.body_col = Color(bc, 1.0)
+		c.body_col = _body_color(tex, c.img)
 	var tick := int(k * BIT.get(id, BIT["classic"])[1] / STEP)
 	var fr := view == "front"
 	var sd := view == "side"
@@ -202,7 +262,7 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 			c.dot(px + 1, py, Color("#9aa0a6"))
 			c.line(px + 7, py + 1, px + 10, py - 1, INK)
 			c.line(px + 7, py, px + 10, py - 2, Color("#7a4a2a"))
-			c.arm(22, 21, px - 1, py + 1)
+			c.tentacle(22, 19, 25, 22, px - 1, py + 1)
 			var bk := clampf((k - 0.18) / 0.72, 0.0, 1.0)
 			var by := py - 3.0 - roundf(sin(PI * bk) * 11.0)
 			c.block(px + 2, by, 3, 3, INK)
@@ -224,10 +284,16 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 					c.dot(x, y0 + t, Color("#c99a2e") if i % 3 != 2 else Color("#7a5512"))
 			if ln >= 8 and tick % 4 < 2:
 				c.dot(ex + 9, y0, WHITE)
+			if ln >= 4:
+				c.tentacle(21, 19, 27, 18, ex + 4, y0 + 3, -1.0)  # 망원경을 받친 촉수
 		"astronaut":
 			# 헬멧에 김이 서렸다가 촉수로 쓱 닦음
 			var fog := clampf(k / 0.45, 0.0, 1.0)
-			var wipe := -1.0 if k < 0.55 else lerpf(4.0, 24.0, (k - 0.55) / 0.4)
+			# 닦기: 촉수 끝이 헬멧 앞 위를 작은 호로 왼쪽에서 오른쪽으로 쓸고, 지나간 쪽은 맑아진다
+			var wk := clampf((k - 0.5) / 0.42, 0.0, 1.0)
+			var wa := lerpf(PI * 1.1, PI * 1.9, wk)
+			var tip := Vector2(14.0 + cos(wa) * 6.0, 9.0 + sin(wa) * 4.5)
+			var wipe := -1.0 if k < 0.5 else tip.x
 			var r := 2.0 + fog * 6.0
 			for y in range(2, 16):
 				for x in range(5, 24):
@@ -236,8 +302,9 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 					if wipe >= 0.0 and x < wipe:
 						continue
 					c.dot(x, y, Color(1, 1, 1, 0.85))
-			if wipe >= 0.0:
-				c.arm(3, 20, wipe, 9)
+			if k >= 0.42 and k < 0.97:
+				var tp := tip if k >= 0.5 else Vector2(4, 14).lerp(tip, (k - 0.42) / 0.08)
+				c.tentacle(4, 19, -5, 9, tp.x, tp.y)
 		"ninja":
 			# 펑: 연기 뭉치 속으로 사라졌다가 다시
 			for pk in [0.3, 0.7]:
@@ -257,7 +324,8 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 			# 촉수로 왕관을 고쳐 쓰고 "반짝"
 			var reach := clampf(k / 0.35, 0.0, 1.0)
 			if k < 0.75:
-				c.arm(4, 20, lerpf(4.0, 9.0, reach), lerpf(20.0, -1.0, reach) + (1.0 if tick % 4 < 2 and reach >= 1.0 else 0.0))
+				var wig := 1.0 if tick % 4 < 2 and reach >= 1.0 else 0.0
+				c.tentacle(5, 17, 0, 8, lerpf(3.0, 8.0, reach), lerpf(14.0, -1.0, reach) + wig)
 			if k > 0.55 and k < 0.95:
 				_sparkle(c, 20, -5, 3 if tick % 2 == 0 else 2, Color("#fff4c2"))
 				_sparkle(c, 7, -2, 1, Color("#ffd166"))
@@ -265,7 +333,7 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 			# 붓으로 톡톡: 발 앞에 물감 점이 하나씩
 			var bx := 25.0 + (1.0 if tick % 3 == 0 else 0.0)
 			var by2 := 15.0 + (1.0 if tick % 3 == 0 else 0.0)
-			c.arm(21, 20, bx - 1, by2 + 2)
+			c.tentacle(21, 19, 25, 22, bx - 1, by2 + 2, -1.0)
 			c.line(bx, by2 + 1, bx + 3, by2 - 4, INK)
 			c.line(bx + 1, by2 + 1, bx + 4, by2 - 4, Color("#a0683a"))
 			var cols := [Color("#e0453b"), Color("#ffd23f"), Color("#2b55c8")]
@@ -281,7 +349,11 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 			# 촉수를 앞발처럼 핥는다: 눈 감고(^ ^) 분홍 혀가 날름
 			var mx := 13.0 if fr else 22.0
 			var my := 15.0 if fr else 14.0
-			c.arm(5 if fr else 14, 21, mx - 2, my)
+			# 앞발처럼 말아 올린 촉수 끝을 입가에
+			if fr:
+				c.tentacle(4, 20, -4, 12, mx - 2, my, -1.0)
+			else:
+				c.tentacle(16, 20, 25, 20, mx - 1, my + 1)
 			if tick % 3 != 0:
 				c.dot(mx, my + 1, Color("#f4a7b9"))
 				c.dot(mx + 1, my + 1, Color("#f4a7b9"))
@@ -357,7 +429,7 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 			# 안경을 촉수로 치켜올림 + 렌즈 반짝
 			var reach := clampf(k / 0.4, 0.0, 1.0)
 			if k < 0.8:
-				c.arm(24, 21, lerpf(24.0, ex + 1.0, reach), lerpf(21.0, 12.0, reach))
+				c.tentacle(23, 18, 28, 13, lerpf(25.0, ex + 1.0, reach), lerpf(17.0, 11.0, reach), -1.0)
 			if k > 0.42 and (fr or sd):
 				var lenses := [9.0, 19.0] if fr else [20.0]
 				for e in lenses:
@@ -395,6 +467,7 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 			elif k < 0.9:
 				var nk := (k - 0.35) / 0.55
 				var nx := roundf(lerpf(8.0, 20.0, nk))
+				c.tentacle(23, 13, 28, 3, nx + 2, -3, 1.0)  # 바늘을 쥔 촉수
 				c.line(nx, 0, nx + 2, -4, Color("#b9c2c8"))
 				c.dot(nx + 2, -4, WHITE)
 				c.dot(nx + 1, -5, Color("#8fd06a"))
