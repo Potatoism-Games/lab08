@@ -27,6 +27,7 @@ const HintWallet = preload("res://src/ui/hint_wallet.gd")
 const Story = preload("res://src/game/story.gd")
 const Cutscene = preload("res://src/ui/cutscene.gd")
 const CaughtCut = preload("res://src/ui/caught_cut.gd")
+const TouchScroll = preload("res://src/ui/touch_scroll.gd")
 const TalkBox = preload("res://src/ui/talk_box.gd")
 const SkinScreen = preload("res://src/ui/skin_screen.gd")
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
