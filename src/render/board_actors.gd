@@ -89,9 +89,12 @@ func _skin_flourish(head: Vector2, ts_ms: float) -> void:
 func _start_flourish() -> void:
 	if not SKIN_FX.has(skin) or reduce_motion or cur == null or L == null or not L.octo:
 		return
-	var pc := _center(Vector2i(cur.px, cur.py))
 	var cols: Array = _fx("win", [pal["yellow"], Color.WHITE, pal["blue"]])
 	_later(280, func():
+		# 위치는 터질 때 계산한다: 방을 연 직후엔 판 배치(S, 원점)가 아직 0이라 왼쪽 위에서 터졌다
+		if cur == null or S <= 0.0:
+			return
+		var pc := _center(Vector2i(cur.px, cur.py))
 		_ring(pc, cols[0], S * 0.1, S * 1.3, 420)
 		_ring(pc, cols[1], S * 0.1, S * 0.8, 320)
 		_burst(pc - Vector2(0, S * 0.2), cols[0], 14, 260, S * 0.07, 500)
