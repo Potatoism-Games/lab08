@@ -143,40 +143,39 @@ func test_octopus() -> void:
 	check(is_same(s.paint[Vector2i(2, 1)], first), "문어: 수분 2 이동은 기존 자국을 덮지 않음")
 	# 7: 불가능한 행동은 수분도 그대로
 	check(Rules.step(L, Rules.create_state(L), 0, true) == null, "문어: 벽 이동 불가")
-	# 8: 수분 1에서 연구원 칸으로 들어가도 4단계에선 안 잡힌다 (2026-12-02: 부딪힘도 적이 움직인 뒤 판정).
+	# 8: 수분 1에서 연구원 칸으로 들어가도 4단계에선 안 잡힌다 (2026-12-02: 부딪힘도 적이 움직인 뒤 9단계).
 	#    마름(6단계)이 적 행동보다 먼저라 dried
 	L = Rules.parse_level({"rules": "octopus", "startWater": 1, "map": ["#######", "#S...E#", "#######"],
 		"guards": [{"type": "aide", "path": [[2, 1], [3, 1]]}]})
 	s = Rules.step(L, Rules.create_state(L), 1, true)
 	check(s.status == "dried", "문어: 연구원 칸에 들어가도 4단계에선 안 잡히고 마름이 먼저 (got %s)" % s.status)
+	# 연구원 칸으로 들어가도 연구원이 그 턴에 비켜 가며 등을 보이면 안전
+	L = Rules.parse_level({"rules": "octopus", "startWater": 2, "map": ["########", "#S.....#", "#.....E#", "########"],
+		"guards": [{"type": "aide", "path": [[2, 1], [3, 1], [4, 1]]}]})
+	s = Rules.step(L, Rules.create_state(L), 1, true)
+	check(s != null and s.status == "play", "연구원: 연구원 칸으로 들어가도 비켜 가면 안전 (got %s)" % (s.status if s else "null"))
+	# 8-1: 수분 1에서 연구원 시야 칸(같은 칸 아님)으로 들어가면 4단계에선 안 잡히고 마른다
+	L = Rules.parse_level({"rules": "octopus", "startWater": 1, "map": ["#######", "#S...E#", "#######"],
+		"guards": [{"type": "aide", "path": [[4, 1], [4, 1]], "facing": 3}]})
+	s = Rules.step(L, Rules.create_state(L), 1, true)
+	check(s.status == "dried", "문어: 연구원 시야만으로는 4단계에서 안 잡힘 (got %s)" % s.status)
 	# 연구원도 카메라처럼 움직인 뒤에만 본다 (명세 5절, 2026-12-02)
-	# 순찰 연구원의 지금 시야에 들어가도 연구원은 예정된 걸음을 그대로 가고, 새 시야 안일 때만 잡힌다
-	L = Rules.parse_level({"rules": "octopus", "map": ["#######", "#S..E.#", "#.....#", "#######"],
+	# 지금 시야 칸에 들어가도, 연구원이 움직인 뒤 시야 밖이면 안전
+	L = Rules.parse_level({"rules": "octopus", "map": ["########", "#S....E#", "###.####", "########"],
+		"guards": [{"type": "aide", "path": [[3, 1], [3, 2]]}]})
+	s = Rules.create_state(L)
+	check(s.guards[0].facing == 2, "연구원: 처음엔 아래를 봄")
+	L = Rules.parse_level({"rules": "octopus", "startWater": 2, "map": ["#######", "#S..E.#", "#.....#", "#######"],
 		"guards": [{"type": "aide", "path": [[3, 2], [3, 1]], "facing": 0}]})
 	s = Rules.create_state(L)
 	s.guards[0].facing = 3  # 지금은 왼쪽 (2,2),(1,2) 를 본다
-	var cone = Rules.step(L, s, 2, true)  # (1,2): 지금 시야 칸. 물 6이라 젖은 자국이 찍힌다
+	var cone = Rules.step(L, s, 2, true)  # (1,2): 지금 시야 칸
 	check(cone != null and cone.status == "play", "연구원: 지금 시야 칸에 들어가도 움직인 뒤 안 보이면 안전 (got %s)" % (cone.status if cone else "null"))
-	check(cone.guards[0].x == 3 and cone.guards[0].y == 1 and cone.guards[0].mode == "patrol", "연구원: 방금 찍힌 자국에 반응하지 않고 순찰 걸음을 그대로 감")
-	# 새 시야 안이면 잡힌다: 연구원이 (3,2)→(2,2)로 걸어 왼쪽을 보는데 문어가 (1,2)
-	L = Rules.parse_level({"rules": "octopus", "map": ["#######", "#S..E.#", "#.....#", "#######"],
-		"guards": [{"type": "aide", "path": [[4, 2], [3, 2], [2, 2]]}]})
-	s = Rules.step(L, Rules.create_state(L), 2, true)
-	check(s.status == "caught", "연구원: 움직인 뒤 새 시야 안이면 잡힘 (got %s)" % s.status)
-	# 방금 찍힌 자국은 이번 턴엔 무시, 다음 턴에 따라간다
-	L = Rules.parse_level({"rules": "octopus", "map": ["#########", "#S.....E#", "#.......#", "#########"],
-		"guards": [{"type": "aide", "path": [[4, 2], [5, 2]], "facing": 0}]})
-	s = Rules.create_state(L)
-	s.guards[0].facing = 0  # 위를 본다: (4,1)
-	s.px = 3
-	s.py = 1
-	var t1 = Rules.step(L, s, 1, true)  # 문어 (4,1): 연구원 시야 칸에 새 자국
-	check(t1 != null and t1.status == "play" and t1.guards[0].mode == "patrol", "연구원: 이번 턴 자국은 못 봄 (got %s %s)" % [t1.status if t1 else "null", t1.guards[0].mode if t1 else ""])
-	# 연구원 칸으로 걸어 들어가도 연구원이 비켜 가면 안전
-	L = Rules.parse_level({"rules": "octopus", "startWater": 2, "map": ["########", "#S.....#", "#.....E#", "########"],
-		"guards": [{"type": "aide", "path": [[2, 1], [3, 1], [4, 1]]}]})
-	s = Rules.step(L, Rules.create_state(L), 1, true)  # 문어 (2,1), 연구원 (2,1)→(3,1) 오른쪽을 보며 감
-	check(s != null and s.status == "play", "연구원: 연구원 칸으로 들어가도 비켜 가면 안전 (got %s)" % (s.status if s else "null"))
+	# 같은 칸으로 걸어 들어갔는데 연구원이 그대로 서 있으면 9단계에서 같은 칸이라 잡힌다
+	L = Rules.parse_level({"rules": "octopus", "map": ["#######", "#S.E..#", "#######"],
+		"guards": [{"type": "aide", "path": [[2, 1], [2, 1]], "facing": 1}]})
+	s = Rules.step(L, Rules.create_state(L), 1, true)
+	check(s.status == "caught" and s.caught_by == 0, "연구원: 같은 칸으로 들어가면 잡힘")
 	# 엇갈림: 서로 자리를 바꾸면 마주 지나간 것이라 잡힌다
 	L = Rules.parse_level({"rules": "octopus", "map": ["########", "#.S...E#", "########"],
 		"guards": [{"type": "aide", "path": [[3, 1], [2, 1]], "facing": 3}]})
@@ -312,8 +311,7 @@ func test_market() -> void:
 		s.px = 6
 		s.py = 1
 		s.guards[0].mode = "track"
-		s.guards[0].last = -2
-		s.paint[Vector2i(2, 1)] = Rules.Paint.new("~", -1, 3)
+		s.paint[Vector2i(2, 1)] = Rules.Paint.new("~", 0, 3)
 		n = Rules.step(L, s, Rules.WAIT, true)
 		if erase:
 			check(n.guards[0].mode == "lost", "호스: 따라가던 자국이 지워지면 lost (got %s)" % n.guards[0].mode)

@@ -465,10 +465,8 @@ static func cam_look(g: Guard) -> int:
 static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 	if g.mode == "patrol" or g.mode == "lost":
 		# 1) 자기 칸의 젖은 발자국
-		# 문어 규칙: 이번 턴에 찍힌 자국(t == turn)은 적이 아직 모른다 (명세 9절, 2026-12-02)
-		var fresh := s.turn if L.octo else -1000000
 		var own = s.paint.get(Vector2i(g.x, g.y))
-		if own != null and s.turn < own.d and own.t > g.last and own.t != fresh:
+		if own != null and s.turn < own.d and own.t > g.last:
 			g.mode = "track"
 			g.last = own.t
 		elif g.blind <= 0:
@@ -481,7 +479,7 @@ static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 				if blocked(L, s, x, y):
 					break
 				var p = s.paint.get(Vector2i(x, y))
-				if p != null and s.turn < p.d and p.t > g.last and p.t != fresh:
+				if p != null and s.turn < p.d and p.t > g.last:
 					g.mode = "approach"
 					g.tx = x
 					g.ty = y
@@ -557,8 +555,6 @@ static func _best_trail(L: Level, s: State, g: Guard, gi: int) -> Dictionary:
 		var p: Paint = s.paint[k]
 		if p.t <= g.last:
 			continue
-		if L.octo and p.t == s.turn:
-			continue  # 이번 턴에 찍힌 자국은 다음 턴부터 따라간다
 		if not passable_for_guard(L, s, nx, ny, gi):
 			continue
 		if best.is_empty() or p.t > int(best["t"]):
@@ -767,7 +763,7 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 			n.water = L.max_water
 		else:
 			n.water -= 1
-	# 문어 규칙: 4단계에서는 잡지 않는다. 부딪힘·시야 모두 적이 움직인 뒤 9단계에서 본다 (명세 5절)
+	# 문어 규칙: 4단계에서는 잡지 않는다. 부딪힘(같은 칸)·시야 모두 적이 움직인 뒤 9단계에서 본다 (명세 5절)
 	var who := -1 if L.octo else seen_by(L, n, true)
 	if who >= 0:
 		n.status = "caught"

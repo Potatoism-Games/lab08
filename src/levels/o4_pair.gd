@@ -24,6 +24,6 @@ const DEF := {
 		{"facing": 1, "path": [[2, 4]], "type": "aide"},
 	],
 	"requires": ["water", "lure"],
-	"par": 13,
-	"solution": "↓←↑←→↓↑↓·←↓↓↓",
+	"par": 14,
+	"solution": "↓←·↑←→↓↑↓·←↓↓↓",
 }
