@@ -249,7 +249,7 @@ func _action(e: Dictionary, sel: bool, owned: bool) -> Control:
 ## 스킨 한 마리를 정수 도트로 그린다. view = front|side|back, flip = 좌우 뒤집기
 func _draw_skin(ci: CanvasItem, id: String, view: String, flip: bool, foot: Vector2, dot: float) -> void:
 	var name := "octo/octo_" + view
-	var t: Texture2D = Skins.tex(name, id)
+	var t: Texture2D = Skins.SkinIdle.swap_tex(id, view, Skins.tex(name, id), Time.get_ticks_msec())  # 냥문어 귀 쫑긋
 	if t == null:
 		return
 	var sz := t.get_size() * dot

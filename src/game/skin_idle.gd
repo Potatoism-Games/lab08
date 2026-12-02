@@ -11,17 +11,17 @@ extends RefCounted
 
 const PX = preload("res://src/render/px_draw.gd")
 
-const START := 2000.0
+const START := 7000.0  # 2026-12-02 사용자: "너무 빈번하게 하니까 한 7초 쉬면"
 const STEP := 1000.0 / 12.0  # 도트 연출 박자 (12fps)
 const BASE_W := 28
 const BASE_H := 26
-## id -> [되풀이 간격 ms, 연기 길이 ms]
+## id -> [되풀이 간격 ms, 연기 길이 ms]. 간격은 7~8.6초 (회차마다 최대 0.9초 늦게)
 const BIT := {
-	"classic": [4200.0, 1500.0], "blue_ring": [3800.0, 1000.0], "glass": [3600.0, 1000.0], "takoyaki": [4200.0, 1700.0],
-	"lab": [4400.0, 1300.0], "astronaut": [4800.0, 2000.0], "pirate": [4600.0, 1800.0], "golden": [3400.0, 1200.0],
-	"dumbo": [4000.0, 1500.0], "mimic": [4800.0, 1600.0], "glow": [3200.0, 1300.0], "painter": [4400.0, 1600.0],
-	"chef": [4000.0, 1400.0], "cat": [4600.0, 1800.0], "party": [4200.0, 1500.0], "ninja": [4400.0, 1300.0],
-	"king": [4400.0, 1600.0], "patched": [4600.0, 1900.0],
+	"classic": [8000.0, 1500.0], "blue_ring": [7600.0, 1000.0], "glass": [7400.0, 1000.0], "takoyaki": [8000.0, 1700.0],
+	"lab": [8200.0, 1300.0], "astronaut": [8600.0, 2000.0], "pirate": [8400.0, 1800.0], "golden": [7200.0, 1200.0],
+	"dumbo": [7800.0, 1500.0], "mimic": [8600.0, 1600.0], "glow": [7000.0, 1300.0], "painter": [8200.0, 1600.0],
+	"chef": [7800.0, 1400.0], "cat": [8400.0, 600.0], "party": [8000.0, 1500.0], "ninja": [8200.0, 1300.0],
+	"king": [8200.0, 1600.0], "patched": [8400.0, 1900.0],
 }
 const INK := Color("#1b1626")
 const WHITE := Color("#f7f5ef")
@@ -346,24 +346,7 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 					c.block(spots[i].x, spots[i].y, 3, 2, cols[i])
 					c.dot(spots[i].x, spots[i].y, cols[i].lightened(0.4))
 		"cat":
-			# 촉수를 앞발처럼 핥는다: 눈 감고(^ ^) 분홍 혀가 날름
-			var mx := 13.0 if fr else 22.0
-			var my := 15.0 if fr else 14.0
-			# 앞발처럼 말아 올린 촉수 끝을 입가에
-			if fr:
-				c.tentacle(4, 20, -4, 12, mx - 2, my, -1.0)
-			else:
-				c.tentacle(16, 20, 25, 20, mx - 1, my + 1)
-			if tick % 3 != 0:
-				c.dot(mx, my + 1, Color("#f4a7b9"))
-				c.dot(mx + 1, my + 1, Color("#f4a7b9"))
-			if fr or sd:
-				var eyes := [9.0, 19.0] if fr else [20.0]
-				for e in eyes:
-					c.block(e - 1, 10, 3, 3, c.body_col)
-					c.dot(e - 1, 12, INK)
-					c.dot(e, 11, INK)
-					c.dot(e + 1, 12, INK)
+			pass  # 귀 쫑긋은 그림 자체를 바꿔 그린다 (swap_tex). 얼굴 위엔 아무것도 안 그림
 		"glow":
 			# 몸에서 빛 고리가 두 번 퍼진다
 			for pk in [0.0, 0.4]:
@@ -488,6 +471,54 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 					if i % 2 == 0:
 						var a := i * TAU / n
 						c.dot(roundf(14.0 + cos(a) * 15.0), roundf(14.0 + sin(a) * 12.0), Color("#1f8bff"))
+
+
+## 냥문어 귀 쫑긋 (2026-12-02 사용자: 핥기가 이상하다 → "그냥 귀쫑긋"). 스킨 그림의 귀 픽셀을 그대로 옮긴
+## 그림을 잠깐 대신 쓴다: 오른쪽 귀가 바깥 아래로 휙 (두 번), 마지막에 두 귀가 바깥으로 쫑긋.
+## EAR: 보기마다 오른쪽 귀 영역 [x 시작, 위에서 몇 줄]. 옆모습은 뒤쪽 귀 하나만
+const EAR := {"front": [17, 2], "back": [18, 2], "side": [16, 2]}  # 귀 끝 두 줄만 꺾는다 (밑동은 그대로)
+const EAR_POSE := [1, 1, 0, 1, 1, 2, 2]  # 0.6초 = 7박자. 0 그대로, 1 오른쪽 귀 휙, 2 두 귀 바깥으로
+static var _ear_cache := {}
+
+
+static func swap_tex(id: String, view: String, tex: Texture2D, still: float) -> Texture2D:
+	if id != "cat" or tex == null:
+		return tex
+	var k := bit_k(id, still)
+	if k < 0.0:
+		return tex
+	var pose: int = EAR_POSE[mini(EAR_POSE.size() - 1, int(k * EAR_POSE.size()))]
+	if pose == 0:
+		return tex
+	var key := [tex.get_rid(), view, pose]
+	if _ear_cache.has(key):
+		return _ear_cache[key]
+	var src := _image(tex)
+	if src == null:
+		return tex
+	var img: Image = src.duplicate()
+	var e: Array = EAR.get(view, EAR["front"])
+	var w: int = img.get_width()
+	_move_ear(src, img, int(e[0]), w - 1, int(e[1]), 2, 1)  # 오른쪽 귀 끝: 바깥 아래로 휙
+	if pose == 2 and view != "side":
+		_move_ear(src, img, 0, w - 1 - int(e[0]), int(e[1]), -2, 1)  # 왼쪽 귀도
+	var out := ImageTexture.create_from_image(img)
+	_ear_cache[key] = out
+	return out
+
+
+## src 의 귀 영역(x0..x1, 위 rows 줄)을 지우고 (dx, dy) 만큼 옮겨 dst 에 다시 찍는다
+static func _move_ear(src: Image, dst: Image, x0: int, x1: int, rows: int, dx: int, dy: int) -> void:
+	for y in rows:
+		for x in range(x0, x1 + 1):
+			dst.set_pixel(x, y, Color(0, 0, 0, 0))
+	for y in rows:
+		for x in range(x0, x1 + 1):
+			var p := src.get_pixel(x, y)
+			var nx := x + dx
+			var ny := y + dy
+			if p.a > 0.5 and nx >= 0 and nx < dst.get_width() and ny < dst.get_height():
+				dst.set_pixel(nx, ny, p)
 
 
 static func _sparkle(c: Ctx, x: float, y: float, r: int, col: Color) -> void:

@@ -496,7 +496,7 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		return
 	_xf(foot - Vector2(0, hop + piv * sc_v.y) + shake, spin_px, sc_v)
 	var bot := Vector2(0, piv)
-	var body_tex := Skins.tex(spec[0], skin)
+	var body_tex := Skins.SkinIdle.swap_tex(skin, Skins._view(spec[0]), Skins.tex(spec[0], skin), still)  # 냥문어 귀 쫑긋
 	# 스킨 전용 그림(모자·헬멧 때문에 기본 문어보다 클 수 있음)은 도트 크기를 기본 문어와 같게: 높이를 도트 수 비율만큼
 	var hb := h
 	var base_tex := _sprite(spec[0])
