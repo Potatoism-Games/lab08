@@ -35,6 +35,7 @@ func play(result: Dictionary) -> void:
 	var t := _now()
 	_busy_until = t + 1200.0
 	_still_from = t  # 스킨 연기를 바로 끊는다
+	_drop_end()  # 등장 중에 두면 바로 끝난 상태로
 	if _teach != "" and _teach_out < 0.0:
 		_teach_out = t
 	var g_delay := 320.0 if (not n.last_throw.is_empty() and not reduce_motion) else 0.0
@@ -325,7 +326,7 @@ func _busy(ts: float) -> bool:
 		or _kick != Vector2.ZERO or (_win_t >= 0.0 and ts < _win_t + 1500.0) or not _particles.is_empty() or not _pops.is_empty() \
 		or not _rings.is_empty() or not _projectile.is_empty() or not _impact.is_empty() \
 		or not _death.is_empty() or not _bump.is_empty() or not _push.is_empty() or not _shock.is_empty() \
-		or not _zoom.is_empty() or not _flourish.is_empty() or _teach_alpha(ts) > 0.0
+		or not _zoom.is_empty() or not _flourish.is_empty() or _teach_alpha(ts) > 0.0 or _drop_t != -1.0
 
 
 ## 클리어: 화면이 배수구를 중심으로 동그랗게 닫힌다 (아이리스 아웃). 물기둥은 그 구멍 안에서 솟는다

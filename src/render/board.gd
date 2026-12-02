@@ -12,7 +12,7 @@ func set_level(level, state) -> void:
 	clear_fx()
 	_teach_arm()
 	_layout()
-	_start_flourish()
+	_drop_arm()  # 등장: 위에서 떨어져 착지 (board_actors.gd)
 
 
 func set_state(state) -> void:
@@ -21,6 +21,7 @@ func set_state(state) -> void:
 	clear_fx()
 	if state != null and state.moves == 0:
 		_teach_arm()  # 처음부터 다시: 소개를 다시 보여 준다
+		_drop_arm()
 
 
 func _gui_input(event: InputEvent) -> void:

@@ -100,6 +100,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--skin="):
 			skin = a.trim_prefix("--skin=")
+		elif a.begins_with("--drop-at="):
+			_dev_drop_ms = float(a.trim_prefix("--drop-at="))
 		elif a.begins_with("--idle-k="):
 			_dev_idle_k = float(a.trim_prefix("--idle-k="))
 		elif a == "--bench":
@@ -374,6 +376,7 @@ func paint_col(c: String) -> Color:
 	return Palette.paint(pal, c)
 
 
+var _dev_drop_ms := -1.0  # 개발용 --drop-at=200: 등장 연출을 그 시각(떨어지기 시작부터 ms)에 멈춰 둔다
 var _dev_idle_k := -1.0  # 개발용 --idle-k=0.5: 스킨 연기를 그 진행도에 멈춰 둔다 (스크린샷)
 var _still_from := 0.0  # 연출 시계(ms): 문어가 마지막으로 움직인(한 수 둔) 때. 스킨 연기는 여기서 2초 뒤부터
 var _busy_until := 0.0  # 연출 시계(ms): 이때까지는 매 프레임 다시 그린다 (한 수 연출·착지 등)
