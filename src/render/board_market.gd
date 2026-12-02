@@ -196,11 +196,74 @@ func _aide_height(i: int) -> float:
 	return S * 0.8 if _market() and _guard_look(i) == "cat" else S * 1.08
 
 
-## 고양이 가만히 있을 때: 2.5초마다 0.25초 귀 쫑긋 + 꼬리 끝 휙 (_idle 그림). 고양이마다 박자가 다르다
-func _cat_idle(name: String, i: int, hop: float, ts: float) -> String:
-	if reduce_motion or hop != 0.0 or not name.begins_with("octo/market/cat"):
-		return name
-	return name + "_idle" if (_fx_tick(ts) + i * 11) % 30 < 3 else name
+## 고양이 애니메이션 시트 (assets/sprites/octo_px/market_sprites.py 의 cat_<view>_sheet):
+## 줄 = 표정, 칸 = 꼬리 흔들림 4장. 한 장 크기는 시트를 만들 때 정해진다 (모든 장이 같은 상자)
+const CAT_FW := 19
+const CAT_FH := 27
+const CAT_ROW := {"open": 0, "blink": 1, "twitch": 2, "alert": 3, "lick": 4, "yawn": 5}
+const CAT_SWAY := [0, 1, 2, 3, 2, 1]  # 꼬리 왕복
+var _cat_atlas := {}
+
+
+func _is_cat(i: int) -> bool:
+	return _market() and _guard_look(i) == "cat"
+
+
+func _cat_tex(view: String, row: String, col: int) -> Texture2D:
+	var key := "%s|%s|%d" % [view, row, col]
+	if not _cat_atlas.has(key):
+		var at := AtlasTexture.new()
+		at.atlas = _sprite("octo/market/cat_%s_sheet" % view)
+		at.region = Rect2(col * CAT_FW, CAT_ROW[row] * CAT_FH, CAT_FW, CAT_FH)
+		_cat_atlas[key] = at
+	return _cat_atlas[key]
+
+
+## 고양이 한 마리 (발 기준). 시트의 장을 골라 그리고 작은 변환만 건다 (정적 층은 건드리지 않음):
+## - 가만히: 숨쉬기(1도트 오르내림), 꼬리 왕복, 깜빡임, 가끔 귀 쫑긋, 앞모습이면 가끔 발 핥기·하품
+## - 칸을 옮길 때: 꼬리 빨리 + 몸이 늘었다 찌그러지는 총총 (hop 은 board_actors 가 이미 줌)
+## - 돌 때: 처음 잠깐 이전 방향, 뒤로 돌면 중간에 옆모습
+## - 쫓는 중(approach·track): 귀 쫑긋 세우고 꼬리 부풂, 꼬리 빨리
+## 고양이마다 박자(ph)가 달라 여러 마리가 같이 움직이지 않는다. reduce_motion 이면 멈춘 한 장
+func _cat_draw(i: int, g, pg, g_raw: float, body_foot: Vector2, h: float, ts: float) -> void:
+	var tick := _fx_tick(ts)
+	var ph := i * 7 + 3
+	var moving: bool = pg != null and g_raw < 1.0 and (pg.x != g.x or pg.y != g.y)
+	var alert: bool = g.mode == "approach" or g.mode == "track"
+	var facing: int = g.facing
+	if pg != null and pg.facing != g.facing and g_raw < 0.5 and not reduce_motion:
+		if g_raw < 0.2:
+			facing = pg.facing
+		elif absi(pg.facing - g.facing) == 2:
+			facing = 1 if (pg.facing + 1) % 4 == g.facing or g.facing == 1 else 3  # 뒤돌기: 옆모습을 거친다
+	var spec := _facing_sprite("x", facing)
+	var view: String = String(spec[0]).trim_prefix("x_")
+	var row := "alert" if alert else "open"
+	var col := 1
+	var off := Vector2.ZERO
+	var sc := Vector2.ONE
+	if not reduce_motion:
+		col = CAT_SWAY[(tick / (1 if alert or moving else 2) + ph) % CAT_SWAY.size()]
+		if not alert:
+			if (tick + ph * 5) % 41 < 2:
+				row = "blink"
+			elif (tick + ph * 3) % 67 < 3:
+				row = "twitch"
+			elif view == "front" and not moving and g.mode == "patrol":
+				var cyc := (tick + ph * 13) % 150
+				if cyc < 16:
+					row = "lick" if ((tick + ph * 13) / 150) % 2 == 0 else "yawn"
+		if moving:
+			# 총총: 출발 때 위로 늘었다가 착지 때 납작 (1/8 계단)
+			var s := 1.0 + 0.16 * sin(TAU * g_raw)
+			s = roundf(s * 8.0) / 8.0
+			sc = Vector2(1.0 / s, s)
+		elif (tick / 6 + i) % 2 == 0:
+			off.y = -_q()  # 숨쉬기
+	var tex := _cat_tex(view, row, col)
+	_xf(body_foot + off, 0.0, sc)
+	_tex_bottom(tex, Vector2.ZERO, h, Color.WHITE, spec[1])
+	_reset_xf()
 
 
 ## 좌판 주인(look stall): 카메라 자리에 앉아 보는 쪽으로 몸을 돌린다. 그렸으면 true

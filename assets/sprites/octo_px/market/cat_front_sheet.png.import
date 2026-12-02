@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d4d8k32q3i0rj"
-path="res://.godot/imported/cat_back_idle.png-d757e46e76c8704142384fe425db9a64.ctex"
+uid="uid://bw3ynoyv80hg4"
+path="res://.godot/imported/cat_front_sheet.png-52f3c7f248207c75397c1f62b9a7d14d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/octo_px/market/cat_back_idle.png"
-dest_files=["res://.godot/imported/cat_back_idle.png-d757e46e76c8704142384fe425db9a64.ctex"]
+source_file="res://assets/sprites/octo_px/market/cat_front_sheet.png"
+dest_files=["res://.godot/imported/cat_front_sheet.png-52f3c7f248207c75397c1f62b9a7d14d.ctex"]
 
 [params]
 
