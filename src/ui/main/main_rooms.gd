@@ -6,6 +6,8 @@
 
 extends "res://src/ui/main/main_title.gd"
 
+var rooms_touch  # TouchScroll: 지도 목록 끌기·관성
+
 
 func _build_rooms() -> void:
 	rooms_screen = Control.new()
@@ -24,6 +26,7 @@ func _build_rooms() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rooms_touch = TouchScroll.attach(scroll)  # 손가락 끌기·튕기기 스크롤 (카드는 탭일 때만 열림)
 	v.add_child(scroll)
 	rooms_list = VBoxContainer.new()
 	rooms_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -129,7 +132,6 @@ func _fill_rooms() -> void:
 
 const CARD_POP_RANGE := 6     # 다음 방 앞뒤 이만큼만 등장 연출
 var _thumb_levels := {}  # 방 id → 파싱한 레벨 (미리보기용)
-const TAP_SLOP := 12.0        # 카드를 누른 뒤 이만큼(px) 넘게 움직이면 스크롤이지 탭이 아님
 
 
 ## 다음 방 카드가 화면 가운데쯤 오게 스크롤 (배치가 끝난 뒤)
@@ -234,8 +236,6 @@ func _room_card(i: int, focus := false, style := {}, thumb_pal := {}) -> Control
 	box.set_content_margin_all(12)
 	card.add_theme_stylebox_override("panel", box)
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	# 누름을 스크롤 컨테이너에도 넘긴다 (카드 위에서 끌어도 지도가 스크롤되게).
-	# 방 열기는 손을 뗄 때, 거의 안 움직였을 때만 (끌어서 스크롤하다 방이 열리지 않게)
 	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
@@ -273,18 +273,10 @@ func _room_card(i: int, focus := false, style := {}, thumb_pal := {}) -> Control
 		v.add_child(rec)
 	if focus:
 		t.add_theme_color_override("font_color", pal["red"])  # 다음 방: 빨간 이름 (테두리도 빨강, 등장 뒤 숨쉬기)
-	var press := {"at": Vector2.INF, "scroll": 0}
+	# 방 열기: 손을 뗄 때, 그 손짓이 탭이었을 때만 (끌기·튕기기·관성 멈추기 탭은 아님. touch_scroll.gd)
 	card.gui_input.connect(func(ev):
-		if not (ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT):
-			return
-		var scroll := rooms_list.get_parent() as ScrollContainer
-		if ev.pressed:
-			press["at"] = ev.global_position
-			press["scroll"] = scroll.scroll_vertical
-		elif press["at"] != Vector2.INF:
-			var moved: float = (ev.global_position - press["at"]).length() + absf(scroll.scroll_vertical - press["scroll"])
-			press["at"] = Vector2.INF
-			if moved <= TAP_SLOP:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and not ev.pressed:
+			if rooms_touch == null or rooms_touch.tap_ok():
 				sfx.play("tap")
 				_start(i))
 	return card

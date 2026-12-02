@@ -7,12 +7,14 @@ extends Control
 const Skins = preload("res://src/game/skins.gd")
 const Icons = preload("res://src/ui/icons.gd")
 const Board = preload("res://src/render/board.gd")
+const TouchScroll = preload("res://src/ui/touch_scroll.gd")
 const PUDDLE_TEX := preload("res://assets/sprites/octo_px/puddle.png")  # SKIN_FX·idle_anim·웅덩이 무늬 (정적 함수·상수만 읽는다)
 
 var m  # main.gd (글꼴·팔레트·버튼 도우미·저장·지갑을 빌려 쓴다)
 var column: VBoxContainer
 var grid: GridContainer
 var note: Label
+var touch  # TouchScroll: 스킨 목록 끌기·관성
 
 
 func setup(main_) -> void:
@@ -32,6 +34,7 @@ func setup(main_) -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	touch = TouchScroll.attach(scroll)  # 손가락 끌기·튕기기 스크롤
 	column.add_child(scroll)
 	grid = GridContainer.new()
 	grid.columns = 2
@@ -201,7 +204,8 @@ func _card(e: Dictionary) -> Control:
 
 
 func _on_preview_input(ev: InputEvent, e: Dictionary) -> void:
-	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+	# 손을 뗄 때, 탭이었을 때만 (목록을 끌다가 열리지 않게)
+	if ev is InputEventMouseButton and not ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and (touch == null or touch.tap_ok()):
 		m.sfx.play("tap")
 		open_detail(e)
 

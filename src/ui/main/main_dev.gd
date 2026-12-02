@@ -14,7 +14,7 @@ func _handle_cmdline() -> void:
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	if args.is_empty():
 		return
-	if args.has("shot"):
+	if args.has("shot") or args.has("touchtest"):
 		store.readonly = true
 	_no_story = true
 	if args.has("talk"):
@@ -82,7 +82,20 @@ func _handle_cmdline() -> void:
 			else:
 				_no_caught_cut = true
 				_show_caught()
+	if args.has("inktest") and game_screen.visible:
+		store.readonly = true
+		_ink_test()
+	if args.has("inktip") and game_screen.visible:
+		# 개발용: --inktip (먹물 버튼 툴팁) | --inktip=nudge (처음 먹물 안내, 머리 위 말풍선 + 수분 -1)
+		await get_tree().create_timer(0.5).timeout  # 배치가 끝난 뒤
+		if args["inktip"] == "nudge":
+			var pts := _octo_points()
+			ink_tip.top_limit = hud.get_global_rect().end.y
+			ink_tip.nudge(pts[0], pts[1])
+		else:
+			_ink_tooltip(true)
 	if args.has("aim") and game_screen.visible:
+		await get_tree().create_timer(0.4).timeout  # 배치가 끝난 뒤 ("수분 -1" 자리)
 		_set_aim(true)
 	if args.has("hint") and game_screen.visible:
 		# 개발용: --hint=panel 은 힌트 창, --hint=1|2 는 그 힌트를 바로 적용 (토큰을 먼저 채워 줌)
@@ -110,8 +123,12 @@ func _handle_cmdline() -> void:
 		cutscene.show_cut(cuts, idx)
 	if args.has("rooms"):
 		_show_rooms()
+		if args.has("touchtest"):
+			_touch_test()
 	if args.has("skins"):
 		_show_skins()
+		if args.has("touchtest"):
+			_touch_test_skins()
 	if args.has("menu"):
 		_show_menu()
 	if args.has("shot"):
@@ -126,3 +143,147 @@ func _handle_cmdline() -> void:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(String(args["shot"]).get_basename() + "_%d.png" % (fi + 1))
 		get_tree().quit()
+
+
+# ---------- 개발용 --touchtest: 지도 목록에 진짜 터치 이벤트를 넣어 끌기·튕기기·탭을 확인 (touch_scroll.gd) ----------
+# godot --path . --resolution 390x844 -- --rooms --touchtest   → TOUCHTEST 줄을 출력하고 끝낸다
+
+func _tt_touch(pressed: bool, p: Vector2) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = 0
+	e.pressed = pressed
+	e.position = p
+	Input.parse_input_event(e)
+
+
+func _tt_drag(p: Vector2, rel: Vector2) -> void:
+	var e := InputEventScreenDrag.new()
+	e.index = 0
+	e.position = p
+	e.relative = rel
+	Input.parse_input_event(e)
+
+
+func _tt_wait(sec: float) -> void:
+	await get_tree().create_timer(sec).timeout
+
+
+func _tt_report(name: String, ok: bool, info: String) -> void:
+	print("TOUCHTEST %s %s  %s" % ["PASS" if ok else "FAIL", name, info])
+
+
+func _touch_test() -> void:
+	await _tt_wait(1.2)
+	var sc := rooms_list.get_parent() as ScrollContainer
+	sc.scroll_vertical = 0
+	await _tt_wait(0.1)
+	# 1) 천천히 끌기: 200px 위로, 멈췄다 놓기 → 200 만큼 스크롤, 관성 없음, 방 안 열림
+	var s0 := sc.scroll_vertical
+	var p := Vector2(200, 600)
+	_tt_touch(true, p)
+	for k in 20:
+		await _tt_wait(0.03)
+		p.y -= 10
+		_tt_drag(p, Vector2(0, -10))
+	await _tt_wait(0.2)
+	_tt_touch(false, p)
+	await _tt_wait(0.3)
+	_tt_report("slow_drag", sc.scroll_vertical - s0 == 200 and not rooms_touch.is_flinging() and rooms_screen.visible,
+		"scroll %d -> %d, room_open=%s" % [s0, sc.scroll_vertical, not rooms_screen.visible])
+	# 2) 빠르게 튕기기: 80ms 에 160px → 놓은 뒤에도 계속 내려감
+	s0 = sc.scroll_vertical
+	p = Vector2(200, 600)
+	_tt_touch(true, p)
+	for k in 4:
+		await get_tree().process_frame
+		p.y -= 40
+		_tt_drag(p, Vector2(0, -40))
+	_tt_touch(false, p)
+	var s_rel := sc.scroll_vertical
+	await _tt_wait(0.15)
+	var s_after := sc.scroll_vertical
+	_tt_report("flick", s_after > s_rel + 20 and rooms_touch.is_flinging() and rooms_screen.visible,
+		"at release +%d, 150ms later +%d, flinging=%s" % [s_rel - s0, s_after - s0, rooms_touch.is_flinging()])
+	# 3) 미끄러지는 중 탭 → 멈추기만, 방 안 열림
+	var tp := Vector2(120, 420)
+	_tt_touch(true, tp)
+	await get_tree().process_frame
+	_tt_touch(false, tp)
+	var s_stop := sc.scroll_vertical
+	await _tt_wait(0.3)
+	_tt_report("tap_during_fling", not rooms_touch.is_flinging() and absi(sc.scroll_vertical - s_stop) <= 1 and rooms_screen.visible,
+		"flinging=%s moved_after=%d room_open=%s" % [rooms_touch.is_flinging(), sc.scroll_vertical - s_stop, not rooms_screen.visible])
+	# 4) 끌다가 손가락 아래 카드 위에서 놓기 → 방 안 열림 (카드가 손가락을 따라 움직여도)
+	p = Vector2(120, 500)
+	_tt_touch(true, p)
+	for k in 3:
+		await _tt_wait(0.03)
+		p.y -= 8
+		_tt_drag(p, Vector2(0, -8))
+	await _tt_wait(0.2)
+	_tt_touch(false, p)
+	await _tt_wait(0.2)
+	_tt_report("short_drag_no_open", rooms_screen.visible, "moved 24px, room_open=%s" % [not rooms_screen.visible])
+	# 5) 그냥 탭 (조금 떨려도 SLOP 안) → 방 열림
+	tp = Vector2(110, 430)
+	_tt_touch(true, tp)
+	await _tt_wait(0.08)
+	_tt_drag(tp + Vector2(3, 4), Vector2(3, 4))
+	await _tt_wait(0.05)
+	_tt_touch(false, tp + Vector2(3, 4))
+	await _tt_wait(0.4)
+	_tt_report("tap_opens", game_screen.visible or cutscene.visible, "room_open=%s" % [game_screen.visible or cutscene.visible])
+	get_tree().quit()
+
+
+## --skins --touchtest: 스킨 목록의 버튼에서 시작해 끌면 버튼이 안 눌리고, 그냥 탭하면 눌린다
+func _touch_test_skins() -> void:
+	await _tt_wait(1.2)
+	var btn: BaseButton = null
+	for n in skin_screen.grid.find_children("*", "BaseButton", true, false):
+		if n.is_visible_in_tree() and not n.disabled:
+			btn = n
+			break
+	if btn == null:
+		print("TOUCHTEST FAIL skins no button")
+		get_tree().quit()
+		return
+	var hits := [0]
+	btn.pressed.connect(func(): hits[0] += 1)
+	var p := btn.get_global_rect().get_center()
+	var sc := skin_screen.grid.get_parent() as ScrollContainer
+	var s0 := sc.scroll_vertical
+	_tt_touch(true, p)
+	for k in 6:
+		await _tt_wait(0.03)
+		p.y -= 4
+		_tt_drag(p, Vector2(0, -4))
+	await _tt_wait(0.2)
+	_tt_touch(false, p)
+	await _tt_wait(0.2)
+	_tt_report("skins_drag_from_button", hits[0] == 0 and sc.scroll_vertical != s0, "pressed=%d scroll %d -> %d" % [hits[0], s0, sc.scroll_vertical])
+	p = btn.get_global_rect().get_center()
+	_tt_touch(true, p)
+	await _tt_wait(0.08)
+	_tt_touch(false, p)
+	await _tt_wait(0.2)
+	_tt_report("skins_tap_button", hits[0] == 1, "pressed=%d" % hits[0])
+	get_tree().quit()
+
+
+## --level=25 --inktest: 먹물 버튼 길게 누르기 = 툴팁만 (조준 안 켜짐), 짧게 탭 = 조준
+func _ink_test() -> void:
+	await _tt_wait(1.0)
+	var p := throw_btn.get_global_rect().get_center()
+	_tt_touch(true, p)
+	await _tt_wait(0.7)
+	var shown := ink_tip._tip.visible
+	_tt_touch(false, p)
+	await _tt_wait(0.2)
+	_tt_report("ink_long_press", shown and not aiming and not ink_tip._tip.visible, "tooltip=%s aiming=%s" % [shown, aiming])
+	_tt_touch(true, p)
+	await _tt_wait(0.08)
+	_tt_touch(false, p)
+	await _tt_wait(0.6)
+	_tt_report("ink_tap_aims", aiming and not ink_tip._tip.visible and ink_tip._aim.visible, "aiming=%s tooltip=%s aim_hint=%s" % [aiming, ink_tip._tip.visible, ink_tip._aim.visible])
+	get_tree().quit()

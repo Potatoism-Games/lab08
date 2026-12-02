@@ -74,6 +74,7 @@ func _apply_theme() -> void:
 		_paint_button(b)
 	toast.add_theme_stylebox_override("normal", _pill(pal["shade"] if not pal["dark"] else pal["blue"]))
 	toast.add_theme_color_override("font_color", pal["on_fill"])
+	_style_ink_tip()
 	_style_title()
 	_style_tip()
 	_update_hud()

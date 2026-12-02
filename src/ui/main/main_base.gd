@@ -27,6 +27,8 @@ const HintWallet = preload("res://src/ui/hint_wallet.gd")
 const Story = preload("res://src/game/story.gd")
 const Cutscene = preload("res://src/ui/cutscene.gd")
 const CaughtCut = preload("res://src/ui/caught_cut.gd")
+const TouchScroll = preload("res://src/ui/touch_scroll.gd")
+const InkTip = preload("res://src/ui/ink_tip.gd")
 const TalkBox = preload("res://src/ui/talk_box.gd")
 const SkinScreen = preload("res://src/ui/skin_screen.gd")
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
@@ -141,6 +143,7 @@ var _pulse_tw: Tween  # "다음 방" 버튼 숨쉬기
 var _star_t: Array[float] = [0.0, 0.0, 0.0]  # 별마다 찍힌 시각 (쾅 애니메이션)
 var vibrate_on := true
 var cutscene: Cutscene
+var ink_tip: InkTip  # 먹물 = 수분 -1 안내 (툴팁·첫 사용·조준)
 var caught_cut: CaughtCut  # 잡혔을 때 실패 화면 앞 짧은 픽셀 컷
 var _no_caught_cut := false  # 개발용 --play 자동 재생 등
 var _caught_cut_seen := {}  # "방 id|모습" → 이번 실행에서 이미 봄 (다시 하기를 늦추지 않게 두 번째부터는 바로 실패 화면)
