@@ -361,7 +361,7 @@ func _chapter_of(i: int) -> int:
 
 ## 구역 이름: 레벨의 "area" 키가 먼저, 없으면 아는 이름표(AREA_FALLBACK), 그것도 없으면 "M4 구역".
 ## 새 구역(M4, M5 …)은 레벨에 "area"만 적으면 지도·방 머리에 바로 나온다
-const AREA_FALLBACK := {"M1": "활어 골목", "M2": "얼음 창고", "M3": "경매장"}
+const AREA_FALLBACK := {"M1": "활어 골목", "M2": "얼음 창고", "M3": "경매장", "M4": "냉동 창고", "M5": "위판장"}
 
 
 func _area_name_of(i: int) -> String:
