@@ -156,37 +156,70 @@ static func _awning(ci: CanvasItem, S: float, p0: Vector2, h: int, face: int, x:
 		_px2(ci, S, p0, 0, h + face - 2, 32, 2, Color(0, 0, 0, 0.35))
 
 
-## 얼음 진열대: 나무 틀 안 잘게 부순 얼음 + 생선 두 마리. 반짝임은 board_market 이 그린다
+## 얼음 진열대: 한눈에 얼음으로 보이게 (2026-12-02 사용자: "얼음이라는 생각이 한번에 안 들어",
+## 예전엔 나무 틀 속 생선 그림처럼 보였다). 틀 없이 바닥에 쌓인 깨진 얼음 더미:
+## 덩어리마다 흰 윗면·밝은 왼쪽·짙은 아래·오른쪽 면, 덩어리 사이 금, 더미 둘레 짙은 남색 테두리,
+## 꼭대기 반짝임, 옆으로 삐죽 나온 생선 꼬리 하나, 바닥 그림자. 반짝임·냉기는 board_market 이 그린다
+const ICE_OUT := Color("#123a52")
+const ICE_FACE := [Color("#ffffff"), Color("#dff6ff"), Color("#a8e4f6"), Color("#6cc4e2"), Color("#3f94b8")]
+## 덩어리 (왼쪽 위 x, y, 너비, 높이). 뒤에서 앞 순서로 겹친다
+const ICE_CHUNKS := [
+	[11, 5, 9, 7], [5, 10, 8, 8], [17, 9, 9, 8], [11, 12, 8, 8],
+	[3, 17, 9, 9], [10, 18, 10, 9], [19, 16, 10, 10],
+]
+
+
 static func _ice(ci: CanvasItem, S: float, x: int, y: int, p0: Vector2) -> void:
-	# 나무 틀 (검은 테두리 + 밝은 윗턱)
-	_px2(ci, S, p0, 1, 2, 30, 29, Color.BLACK)
-	_px2(ci, S, p0, 2, 3, 28, 27, WOOD[1])
-	_px2(ci, S, p0, 2, 3, 28, 1, WOOD[2])
-	# 잘게 부순 얼음: 파르스름한 바탕에 3×2 덩어리 (밝은 윗면 + 그늘 한 줄)
-	_px2(ci, S, p0, 4, 5, 24, 21, ICE[0])
-	for gy in 7:
-		for gx in 6:
-			var hh := hash3(x * 8 + gx, y * 8 + gy, 41)
-			var bx := 4 + gx * 4 + (gy % 2) * 2 - hh % 2
-			var by := 5 + gy * 3
-			if bx > 25:
-				continue
-			_px2(ci, S, p0, bx, by, 3, 2, ICE[1])
-			_px2(ci, S, p0, bx, by, 1 + hh % 2, 1, ICE[2])
-	# 얼음 위 생선 한 마리 (비스듬히 누움): 등 짙게, 배 은색, 빨간 아가미, 꼬리
-	var fy := 12 + hash3(x, y, 3) % 4
-	_px2(ci, S, p0, 6, fy - 1, 15, 1, Color.BLACK)
-	_px2(ci, S, p0, 5, fy, 17, 4, Color.BLACK)
-	_px2(ci, S, p0, 6, fy + 4, 15, 1, Color.BLACK)
-	_px2(ci, S, p0, 6, fy, 15, 2, FISH[1])
-	_px2(ci, S, p0, 6, fy + 2, 15, 2, FISH[2])
-	_px2(ci, S, p0, 9, fy, 10, 1, FISH[0])
-	_px2(ci, S, p0, 8, fy + 1, 1, 2, Color("#c8404a"))
-	_px2(ci, S, p0, 7, fy + 1, 1, 1, Color.BLACK)
-	_px2(ci, S, p0, 22, fy - 2, 2, 3, Color.BLACK)
-	_px2(ci, S, p0, 22, fy + 3, 2, 3, Color.BLACK)
-	_px2(ci, S, p0, 21, fy - 1, 2, 2, FISH[0])
-	_px2(ci, S, p0, 21, fy + 3, 2, 2, FISH[0])
-	# 앞 턱
-	_px2(ci, S, p0, 2, 26, 28, 4, WOOD[0])
-	_px2(ci, S, p0, 2, 26, 28, 1, WOOD[2])
+	var grid := {}  # Vector2i -> Color
+	var owner := {}  # Vector2i -> 덩어리 번호 (금 그리기)
+	var flip := hash3(x, y, 5) % 2 == 1  # 칸마다 좌우 뒤집어 같은 모양 반복을 피한다
+	for i in ICE_CHUNKS.size():
+		var ch: Array = ICE_CHUNKS[i]
+		var cx: int = ch[0]
+		var cy: int = ch[1]
+		var w: int = ch[2]
+		var h: int = ch[3]
+		for yy in h:
+			for xx in w:
+				# 모서리 한 칸씩 깎아 각진 덩어리로
+				if (yy == 0 or yy == h - 1) and (xx == 0 or xx == w - 1):
+					continue
+				var col: Color = ICE_FACE[2]
+				if yy <= 1:
+					col = ICE_FACE[0] if yy == 0 or xx < w / 2 else ICE_FACE[1]
+				elif xx == 0 or (xx == 1 and yy < h / 2):
+					col = ICE_FACE[1]
+				elif yy == h - 1:
+					col = ICE_FACE[4]
+				elif xx >= w - 2:
+					col = ICE_FACE[3]
+				elif (xx + yy * 2 + i) % 7 == 0:
+					col = ICE_FACE[1]  # 속 반사
+				var px := Vector2i(31 - (cx + xx) if flip else cx + xx, cy + yy)
+				grid[px] = col
+				owner[px] = i
+	# 생선 꼬리: 더미 옆으로 삐죽
+	var tail := [Vector2i(28, 12), Vector2i(29, 11), Vector2i(29, 13), Vector2i(30, 10), Vector2i(30, 14), Vector2i(28, 13), Vector2i(27, 12)]
+	# 바닥 그림자
+	_px2(ci, S, p0, 4, 27, 25, 2, Color(0, 0, 0, 0.35))
+	_px2(ci, S, p0, 7, 29, 19, 1, Color(0, 0, 0, 0.25))
+	# 테두리: 더미 둘레 (네 방향 이웃이 비면)
+	for p in grid:
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = p + d
+			if not grid.has(n) and n.x >= 0 and n.x < 32 and n.y >= 0 and n.y < 32:
+				_px2(ci, S, p0, n.x, n.y, 1, 1, ICE_OUT)
+	for p in grid:
+		var col: Color = grid[p]
+		# 덩어리 사이 금: 위나 왼쪽이 다른 덩어리면 한 단계 짙게
+		var up: Vector2i = p + Vector2i(0, -1)
+		if owner.has(up) and owner[up] != owner[p] and col != ICE_FACE[0]:
+			col = ICE_FACE[4]
+		_px2(ci, S, p0, p.x, p.y, 1, 1, col)
+	for t in tail:
+		var tp: Vector2i = Vector2i(31 - t.x, t.y) if flip else t
+		_px2(ci, S, p0, tp.x, tp.y, 1, 1, FISH[0] if t.x < 30 else FISH[1])
+	# 꼭대기 반짝임 (고정 십자)
+	var gx := 31 - 14 if flip else 14
+	_px2(ci, S, p0, gx, 4, 1, 3, Color.WHITE)
+	_px2(ci, S, p0, gx - 1, 5, 3, 1, Color.WHITE)
