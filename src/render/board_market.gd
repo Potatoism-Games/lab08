@@ -193,7 +193,14 @@ func _aide_sprite(i: int) -> String:
 
 
 func _aide_height(i: int) -> float:
-	return S * 0.62 if _market() and _guard_look(i) == "cat" else S * 1.08
+	return S * 0.8 if _market() and _guard_look(i) == "cat" else S * 1.08
+
+
+## 고양이 가만히 있을 때: 2.5초마다 0.25초 귀 쫑긋 + 꼬리 끝 휙 (_idle 그림). 고양이마다 박자가 다르다
+func _cat_idle(name: String, i: int, hop: float, ts: float) -> String:
+	if reduce_motion or hop != 0.0 or not name.begins_with("octo/market/cat"):
+		return name
+	return name + "_idle" if (_fx_tick(ts) + i * 11) % 30 < 3 else name
 
 
 ## 좌판 주인(look stall): 카메라 자리에 앉아 보는 쪽으로 몸을 돌린다. 그렸으면 true

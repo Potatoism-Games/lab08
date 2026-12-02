@@ -339,7 +339,7 @@ func _riso_actors(prev, e: float, prev_g, e_g: float, g_raw: float, raw: float, 
 					_dizzy(head + Vector2(slide, -S * 0.12), ts)
 					_blind_bubble(head + Vector2(S * 0.38, -S * 0.05), g.blind)
 				else:
-					_tex_bottom(_sprite(spec[0]), body_foot, h, Color.WHITE, spec[1])
+					_tex_bottom(_sprite(_cat_idle(spec[0], it["i"], it["hop"], ts) if octo else spec[0]), body_foot, h, Color.WHITE, spec[1])
 					if octo:
 						_wipe_off(it["i"], body_foot - Vector2(0, h * 0.68), S * 0.16, ts)
 					elif g.blind > 0:
