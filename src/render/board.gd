@@ -119,6 +119,10 @@ func _draw_board() -> void:
 	if octo:
 		_static_layer.sync(L, S, pal)
 		_static_layer.transform = _base
+	_backdrop.visible = market
+	if market:
+		# 판 둘레 화면 배경: 흔들림 없이 판 왼쪽 위 기준 (바뀔 때만 다시 그림)
+		_backdrop.sync(L, S, get_global_transform() * Transform2D(0.0, _origin), get_viewport_rect(), reduce_motion)
 	var ink: Color = pal["ink"]
 	var paper: Color = pal["paper"]
 

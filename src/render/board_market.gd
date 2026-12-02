@@ -7,6 +7,7 @@
 extends "res://src/render/board_markers.gd"
 
 const MarketTiles = preload("res://src/render/market_tiles.gd")
+const MarketBackdrop = preload("res://src/render/market_backdrop.gd")
 const ICE_TINT := Color("#a8e2f6")
 const ICE_EDGE := Color("#e6f8ff")
 const ICE_DARK := Color("#2a6c8c")
@@ -20,10 +21,14 @@ var _thaw_t := -100000.0
 var _thaw_at := Vector2.ZERO
 var _market_demo := ""  # 개발용 --market-demo=spray|frozen|thaw (스크린샷)
 var _rule_has := {}
+var _backdrop: Node2D  # 판 둘레 화면 배경 (market_backdrop.gd)
 
 
 func _ready() -> void:
 	super()
+	_backdrop = MarketBackdrop.new()
+	_backdrop.visible = false
+	add_child(_backdrop)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--market-demo="):
 			_market_demo = a.trim_prefix("--market-demo=")
@@ -109,6 +114,18 @@ func _market_tile(x: int, y: int, t: String, p0: Vector2, ts: float) -> bool:
 			var q := _q()
 			var bc := ((p0 + Vector2(S * (0.3 + 0.4 * float((x * 7 + y) % 3) / 2.0), S * (0.62 - k * 0.045))) / q).floor()
 			_cell(int(bc.x), int(bc.y), Color("#e6f8ff"))
+		return true
+	if t != "I" and (t == Rules.WATER or (cur != null and Rules.is_water(L, cur, x, y))):
+		# 바닥 물웅덩이: 스킨 물색으로 물들이지 않는다 (시장 바닷물. 초록 스킨이면 점액처럼 보였음)
+		_tex_c(_sprite("octo/puddle"), c, S * 0.96, Color.WHITE)
+		if not reduce_motion:
+			# 물빛 반사 두 점이 천천히 미끄러진다
+			var q3 := _q()
+			var o := (p0 / q3).floor()
+			var k2 := (_fx_tick(ts) / 3 + x * 3 + y * 5) % 12
+			_cell(int(o.x) + 9 + k2, int(o.y) + 13, Color("#d8f4ff"))
+			_cell(int(o.x) + 10 + k2, int(o.y) + 13, Color("#d8f4ff"))
+			_cell(int(o.x) + 20 - k2 / 2, int(o.y) + 19, Color("#9fe0f4"))
 		return true
 	if t == "E":
 		_sewer(p0, ts)
