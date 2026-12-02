@@ -46,19 +46,51 @@ const FILES := [
 	preload("res://src/levels/o7e_shock.gd"),
 	preload("res://src/levels/o7b_boss.gd"),
 	# ---- 2부 어시장 (명세 15절). 1부 규칙 그대로 + 호스·얼음. theme "market" ----
-	# M1 활어 골목: 복습 (상인·고양이 = 연구원, 좌판 주인 = 카메라, 상자 = 카트)
+	# M1 활어 골목: 1부 복습 (상인·고양이 = 연구원, 좌판 주인 = 카메라, 상자 = 카트, 먹물)
 	preload("res://src/levels/m1a_alley.gd"),
 	preload("res://src/levels/m1b_cat.gd"),
 	preload("res://src/levels/m1c_stall.gd"),
-	# M2 얼음 창고: 얼음 → 얼음 + 상인 → 호스 → 호스로 자국 지우기
+	preload("res://src/levels/m1d_cat_nap.gd"),
+	preload("res://src/levels/m1e_stall_ink.gd"),
+	preload("res://src/levels/m1f_cat_bait.gd"),
+	preload("res://src/levels/m1g_strong_trail.gd"),
+	preload("res://src/levels/m1h_box_alley.gd"),
+	# M2 얼음 창고: 얼음 보여 주기 → 혼자 → 1부 요소와 섞기
 	preload("res://src/levels/m2a_ice_show.gd"),
+	preload("res://src/levels/m2e_ice_solo.gd"),
 	preload("res://src/levels/m2b_ice_merchant.gd"),
+	preload("res://src/levels/m2f_ice_stall.gd"),
+	preload("res://src/levels/m2h_ice_cat.gd"),
+	preload("res://src/levels/m2i_ice_ink.gd"),
+	preload("res://src/levels/m2g_ice_box.gd"),
+	preload("res://src/levels/m2j_ice_mix.gd"),
+	# M3 경매장: 호스 보여 주기 → 혼자 → 자국 지우기 → 섞기. 끝은 경매장
 	preload("res://src/levels/m2c_hose_show.gd"),
+	preload("res://src/levels/m3d_hose_solo.gd"),
 	preload("res://src/levels/m2d_hose_erase.gd"),
-	# M3 경매장: 바닥 물웅덩이 없음 (물은 호스·얼음뿐)
 	preload("res://src/levels/m3a_auction_gate.gd"),
+	preload("res://src/levels/m3e_hose_stall.gd"),
 	preload("res://src/levels/m3b_auction_back.gd"),
+	preload("res://src/levels/m3f_hose_box.gd"),
 	preload("res://src/levels/m3c_auction.gd"),
+	# M4 냉동 창고: 웅덩이 없음 (물은 호스·얼음뿐). 호스 + 얼음 + 1부 요소
+	preload("res://src/levels/m4a_cold_ink.gd"),
+	preload("res://src/levels/m4b_cold_wait.gd"),
+	preload("res://src/levels/m4c_cold_cat.gd"),
+	preload("res://src/levels/m4d_cold_blind.gd"),
+	preload("res://src/levels/m4f_cold_stalls.gd"),
+	preload("res://src/levels/m4g_cold_box.gd"),
+	preload("res://src/levels/m4e_ice_cave.gd"),
+	preload("res://src/levels/m4h_fish_box.gd"),
+	# M5 위판장: 웅덩이 없음. 다 섞기, 마지막이 챕터 끝 방
+	preload("res://src/levels/m5a_dock_gate.gd"),
+	preload("res://src/levels/m5d_dock_cat.gd"),
+	preload("res://src/levels/m5e_dock_twins.gd"),
+	preload("res://src/levels/m5b_dock_pair.gd"),
+	preload("res://src/levels/m5c_dock_watch.gd"),
+	preload("res://src/levels/m5f_dock_hall.gd"),
+	preload("res://src/levels/m5g_dock_ring.gd"),
+	preload("res://src/levels/m5h_finale.gd"),
 ]
 
 # 풀이가 길고 왔다 갔다가 많아 초반에 너무 어려운 방. 나중 구역의 도전 방 후보로 남겨 둔다.

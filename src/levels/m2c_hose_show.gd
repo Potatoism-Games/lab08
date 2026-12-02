@@ -6,7 +6,7 @@ const DEF := {
 	"id": "m2c-hose-show",
 	"rules": "octopus",
 	"theme": "market",
-	"floor": "M2",
+	"floor": "M3",
 	"title": "물 뿌리는 시간",
 	"tip": "물줄기가 오는 칸에 서 있으면 수분이 차요.",
 	"talk": ["저 호스, 때 되면 물을 뿌리네.", "맞으면 시원하겠다… 한 턴만 기다려 볼까?"],

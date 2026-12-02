@@ -7,7 +7,7 @@ const DEF := {
 	"id": "m2d-hose-erase",
 	"rules": "octopus",
 	"theme": "market",
-	"floor": "M2",
+	"floor": "M3",
 	"title": "물청소",
 	"tip": "물줄기가 지나가면 내 자국도 싹 지워져요.",
 	"talk": ["아저씨가 내 자국 냄새를 맡아!", "물청소할 때 건너면… 흔적이 안 남겠지?"],

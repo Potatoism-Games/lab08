@@ -439,6 +439,8 @@ func test_levels() -> void:
 		var par := int(def["par"])
 		var path := Rules.parse_path(def["solution"])
 		check(path.size() == par, "문어 %d번 방 해답 길이 %d = par %d" % [i + 1, path.size(), par])
+		for line in def.get("talk", []):
+			check(String(line).length() <= 25, "문어 %d번 방 대사 25자 이하: %s" % [i + 1, line])
 		var s = play(L, path)
 		check(s != null and s.status == "win", "문어 %d번 방 문서 해답 재생 → win" % (i + 1))
 		var r: Dictionary = Rules.solve(L, 70, 4000000)
