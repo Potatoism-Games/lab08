@@ -34,6 +34,7 @@ func play(result: Dictionary) -> void:
 		_player_facing = (1 if tv.x > 0 else 3) if tv.x != 0 else (0 if tv.y < 0 else 2)
 	var t := _now()
 	_busy_until = t + 1200.0
+	_still_from = t  # 스킨 연기를 바로 끊는다
 	if _teach != "" and _teach_out < 0.0:
 		_teach_out = t
 	var g_delay := 320.0 if (not n.last_throw.is_empty() and not reduce_motion) else 0.0

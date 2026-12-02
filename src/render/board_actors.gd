@@ -405,16 +405,25 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 	# 빨려 들어갈 땐 몸 가운데를 축으로 돈다 (발을 축으로 돌면 거꾸로 선 문어가 배수구 밖에 그려짐)
 	var piv := h * 0.5 if spin_px != 0.0 or scale_px < 1.0 else 0.0
 	# 맞춤 애니메이션: 가만히 있을 때만 (움직이는 중·클리어 중엔 쉼)
+	# 스킨 연기(skin_idle.gd): 멈춘 지 2초 뒤부터. 한 수 두면 _still_from 이 바뀌어 바로 끊긴다.
+	# reduce_motion·얼음·클리어 중엔 연기 없이 숨쉬기만 (reduce_motion 은 숨쉬기도 없음)
+	var still := ts - _still_from
+	if _dev_idle_k >= 0.0:
+		still = Skins.SkinIdle.START + Skins.SkinIdle.BIT.get(skin, Skins.SkinIdle.BIT["classic"])[1] * _dev_idle_k + 1.0
+	if reduce_motion or hop != 0.0 or _win_t >= 0.0 or _is_frozen(cur) or cur.status != "play":
+		still = -1.0
 	var ia := {"off": Vector2i.ZERO, "hide": false}
-	if not reduce_motion and hop == 0.0 and _win_t < 0.0 and skin in IDLE_ANIM:
-		ia = idle_anim(skin, ts)
+	if not reduce_motion and hop == 0.0 and _win_t < 0.0:
+		ia = idle_anim(skin, ts, still)
 	foot += Vector2(ia["off"]) * _q()
 	if ia["hide"]:
-		# 닌자: 한 박자 사라짐 → 연기 세 점
-		var q0 := _q()
-		var c0 := ((foot - Vector2(0, h * 0.45)) / q0).floor()
-		for d in [Vector2i(-3, 0), Vector2i(2, -2), Vector2i(0, 3)]:
-			_cell(int(c0.x) + d.x, int(c0.y) + d.y, Color("#c9c0d4"))
+		# 몸을 숨긴 박자 (닌자 연기·흉내문어 변신): 연기 그림만
+		var ht := Skins.tex(spec[0], skin)
+		var hb0 := h
+		var bt0 := _sprite(spec[0])
+		if ht != null and bt0 != null and ht != bt0:
+			hb0 = h * ht.get_height() / float(bt0.get_height())
+		Skins.draw_idle(self, skin, spec[0], _px_size(ht.get_size(), hb0 / ht.get_size().y).y if ht != null else hb0, spec[1], foot, still)
 		return
 	_xf(foot - Vector2(0, hop + piv * sc_v.y) + shake, spin_px, sc_v)
 	var bot := Vector2(0, piv)
@@ -437,11 +446,11 @@ func _octo_player(foot: Vector2, hop: float, sq: float, h: float, spec: Array, t
 		_pdisc(bot + Vector2(-h * 0.16, -h * 0.78), S * 0.035, Color(1, 1, 1, a))
 		_pdisc(bot + Vector2(-h * 0.08, -h * 0.86), S * 0.022, Color(1, 1, 1, a * 0.8))
 	# 스킨 소품 (모자·안경·헬멧 등): 같은 변환 안이라 늘어남·찌그러짐·회전을 같이 탄다
-	if skin != "classic" and body_tex != null:
+	if body_tex != null:
 		# 실제로 그려진 크기(도트 격자에 맞춘 크기)와 발 자리(bot)를 넘겨야 소품 도트가 몸 도트와 맞는다
 		var bsz := body_tex.get_size()
 		var dsz := _px_size(bsz, h / bsz.y)
-		Skins.draw_props(self, skin, spec[0], dsz.y, dsz.x, spec[1], ts, 1.0, bot)
+		Skins.draw_props(self, skin, spec[0], dsz.y, dsz.x, spec[1], ts, 1.0, bot, still)
 	_reset_xf()
 	_skin_spark(foot - Vector2(0, hop), h, ts)
 	_flourish_head = foot - Vector2(0, hop + h * 0.95)  # 벽에 가리지 않게 _juice_over 에서 그린다

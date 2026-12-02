@@ -263,6 +263,14 @@ func _draw_skin(ci: CanvasItem, id: String, view: String, flip: bool, foot: Vect
 	Skins.draw_props(ci, id, name, sz.y, sz.x, flip, Time.get_ticks_msec(), 1.0, Vector2(pos.x + sz.x / 2.0, pos.y + sz.y))
 
 
+## 몸을 숨긴 박자(닌자 연기·흉내문어 변신)에 스킨 연기 그림만 (src/game/skin_idle.gd)
+func _draw_idle_only(ci: CanvasItem, id: String, view: String, flip: bool, foot: Vector2, dot: float) -> void:
+	var name := "octo/octo_" + view
+	var t: Texture2D = Skins.tex(name, id)
+	if t != null:
+		Skins.draw_idle(ci, id, name, t.get_size().y * dot, flip, foot.round(), Time.get_ticks_msec())
+
+
 ## 등급색 무대: 계단식 띠 배경 + (에픽·전설) 반짝이는 별 + (전설) 지나가는 빛줄기
 func _draw_stage(ci: CanvasItem, r: Rect2, tier_key: String, u: float) -> void:
 	var tier: Dictionary = TIER[tier_key]
@@ -322,6 +330,8 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool) -> v
 	_preview_puddle(ci, id, Vector2(r.get_center().x, r.end.y - u * 2), 2.0)  # 웅덩이는 한 단계 작은 정수 도트
 	if not ia["hide"]:
 		_draw_skin(ci, id, "front", false, foot, dot)
+	else:
+		_draw_idle_only(ci, id, "front", false, foot, dot)
 	_preview_fx(ci, id, foot, dot, u)
 	# 등급 꼬리표 (왼쪽 위)
 	if tk != "basic":
@@ -460,6 +470,8 @@ func _draw_detail() -> void:
 	_preview_puddle(ci, String(e.get("id", "")), Vector2(r.get_center().x, r.end.y - u * 2), 4.0)
 	if not ia["hide"]:
 		_draw_skin(ci, String(e.get("id", "")), view, flip, foot, dot)
+	else:
+		_draw_idle_only(ci, String(e.get("id", "")), view, flip, foot, dot)
 	_preview_fx(ci, String(e.get("id", "")), foot, dot, u)
 
 
