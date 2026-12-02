@@ -82,7 +82,20 @@ func _handle_cmdline() -> void:
 			else:
 				_no_caught_cut = true
 				_show_caught()
+	if args.has("inktest") and game_screen.visible:
+		store.readonly = true
+		_ink_test()
+	if args.has("inktip") and game_screen.visible:
+		# 개발용: --inktip (먹물 버튼 툴팁) | --inktip=nudge (처음 먹물 안내, 머리 위 말풍선 + 수분 -1)
+		await get_tree().create_timer(0.5).timeout  # 배치가 끝난 뒤
+		if args["inktip"] == "nudge":
+			var pts := _octo_points()
+			ink_tip.top_limit = hud.get_global_rect().end.y
+			ink_tip.nudge(pts[0], pts[1])
+		else:
+			_ink_tooltip(true)
 	if args.has("aim") and game_screen.visible:
+		await get_tree().create_timer(0.4).timeout  # 배치가 끝난 뒤 ("수분 -1" 자리)
 		_set_aim(true)
 	if args.has("hint") and game_screen.visible:
 		# 개발용: --hint=panel 은 힌트 창, --hint=1|2 는 그 힌트를 바로 적용 (토큰을 먼저 채워 줌)
@@ -255,4 +268,22 @@ func _touch_test_skins() -> void:
 	_tt_touch(false, p)
 	await _tt_wait(0.2)
 	_tt_report("skins_tap_button", hits[0] == 1, "pressed=%d" % hits[0])
+	get_tree().quit()
+
+
+## --level=25 --inktest: 먹물 버튼 길게 누르기 = 툴팁만 (조준 안 켜짐), 짧게 탭 = 조준
+func _ink_test() -> void:
+	await _tt_wait(1.0)
+	var p := throw_btn.get_global_rect().get_center()
+	_tt_touch(true, p)
+	await _tt_wait(0.7)
+	var shown := ink_tip._tip.visible
+	_tt_touch(false, p)
+	await _tt_wait(0.2)
+	_tt_report("ink_long_press", shown and not aiming and not ink_tip._tip.visible, "tooltip=%s aiming=%s" % [shown, aiming])
+	_tt_touch(true, p)
+	await _tt_wait(0.08)
+	_tt_touch(false, p)
+	await _tt_wait(0.6)
+	_tt_report("ink_tap_aims", aiming and not ink_tip._tip.visible and ink_tip._aim.visible, "aiming=%s tooltip=%s aim_hint=%s" % [aiming, ink_tip._tip.visible, ink_tip._aim.visible])
 	get_tree().quit()
