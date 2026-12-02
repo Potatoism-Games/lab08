@@ -238,6 +238,8 @@ func _load(i: int) -> void:
 	_overlay_gen += 1
 	_replay_gen += 1
 	overlay.visible = false
+	if caught_cut:
+		caught_cut.cancel()
 	var d: Dictionary = levels[i]
 	session.load_level(i, d)
 	_apply_board_style()

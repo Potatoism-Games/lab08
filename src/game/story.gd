@@ -24,7 +24,7 @@ const NEXT_CHAPTER := {"card": true, "kicker": "2부", "title": "어시장", "su
 
 # ---------- 2부: 어시장 (명세 15절, 2026-12-02) ----------
 # 바다에 나오자마자 어선 그물에 걸려 어시장 활어 수조로. 한 줄 25자 안쪽.
-# 그림이 아직 없어서 cutscene.gd 자리표시(장면 설명 + 색)로 보인다. 그림은 assets/story/market_*.png
+# 그림: assets/story/market_*.png (docs/octopus/art-concepts/story/pixelize_market.py 로 1부와 같은 도트 격자)
 const MARKET_INTRO := [
 	{"img": "res://assets/story/market_1.png", "text": "근데 저 통통배… 왜 이리 와?",
 		"scene": "노을 바다, 헤엄치는 08\n다가오는 통통배 한 척", "tint": Color("#1f6f8c")},

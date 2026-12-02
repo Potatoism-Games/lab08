@@ -16,6 +16,10 @@ func _build_story() -> void:
 	cutscene.sfx = sfx
 	_full(cutscene)
 	add_child(cutscene)  # 모든 화면 위
+	caught_cut = CaughtCut.new()
+	caught_cut.sfx = sfx
+	_full(caught_cut)
+	add_child(caught_cut)
 
 
 func _style_story() -> void:
@@ -24,6 +28,8 @@ func _style_story() -> void:
 			n.pal = pal
 			n.font = f_regular
 			n.font_bold = f_black
+	if caught_cut:
+		caught_cut.font = f_black
 
 
 ## 방에 "talk" 대사가 있고 처음 들어온 방이면 대화창부터 (TIP 카드는 대화가 끝난 뒤)
