@@ -20,6 +20,6 @@ const DEF := {
 		{"type": "aide", "path": [[3, 3], [3, 2], [3, 1]]},
 	],
 	"requires": ["water", "lure", "wet_timing"],
-	"par": 14,
-	"solution": "↑→↓·→↓←↑↑↑↑→→→",
+	"par": 13,
+	"solution": "↑→↓→↓←↑↑↑↑→→→",
 }

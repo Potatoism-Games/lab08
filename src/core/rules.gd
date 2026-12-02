@@ -417,7 +417,8 @@ static func vision_tiles(L: Level, s: State, g: Guard) -> Array[Vector2i]:
 	return out
 
 
-## before_turn: 6절 4단계(적이 움직이기 전) 검사. 문어 규칙 카메라는 이때 보지 않는다 (돌아간 뒤 9단계에서만)
+## before_turn: 6절 4단계(적이 움직이기 전) 검사. 문어 규칙에서는 이때 적과 같은 칸만 잡히고
+## 시야로는 안 잡힌다 (2026-12-02부터 연구원도 카메라처럼 움직인 뒤 9단계에서만 본다)
 static func seen_by(L: Level, s: State, before_turn := false) -> int:
 	return _seen_at(L, s, s.px, s.py, before_turn)
 
@@ -431,8 +432,8 @@ static func _seen_at(L: Level, s: State, px: int, py: int, before_turn: bool) ->
 			return i
 		if g.blind > 0:
 			continue
-		if before_turn and L.octo and g.type == "guard":
-			continue
+		if before_turn and L.octo:
+			continue  # 문어 규칙: 모든 적이 움직인(돈) 뒤에만 본다 (명세 5절). 같은 칸만 바로 잡힘
 		var dx := DX[g.facing]
 		var dy := DY[g.facing]
 		# 플레이어가 시선 직선 위에 없으면 볼 필요 없음
@@ -798,6 +799,14 @@ static func step(L: Level, s: State, a: int, keep_art: bool) -> State:
 		_boss_pick(n)
 	n.turn += 1
 	who = seen_by(L, n)
+	if who < 0 and L.octo:
+		# 엇갈림 (명세 6절 9단계): 연구원과 문어가 이번 턴에 서로 자리를 바꿨으면 마주 지나간 것이라 잡힌다
+		for i in n.guards.size():
+			var ga: Guard = s.guards[i]
+			var gb: Guard = n.guards[i]
+			if gb.type == "aide" and ga.x == n.px and ga.y == n.py and gb.x == s.px and gb.y == s.py:
+				who = i
+				break
 	if who >= 0:
 		n.status = "caught"
 		n.caught_by = who

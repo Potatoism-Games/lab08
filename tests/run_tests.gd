@@ -143,11 +143,40 @@ func test_octopus() -> void:
 	check(is_same(s.paint[Vector2i(2, 1)], first), "문어: 수분 2 이동은 기존 자국을 덮지 않음")
 	# 7: 불가능한 행동은 수분도 그대로
 	check(Rules.step(L, Rules.create_state(L), 0, true) == null, "문어: 벽 이동 불가")
-	# 8: 수분 1에서 (연구원) 시야로 들어가면 caught
+	# 8: 수분 1에서 연구원 칸으로 들어가면 caught (같은 칸은 4단계에서 바로 잡힘, 마름보다 먼저)
 	L = Rules.parse_level({"rules": "octopus", "startWater": 1, "map": ["#######", "#S...E#", "#######"],
-		"guards": [{"type": "aide", "path": [[4, 1]], "facing": 3}]})
+		"guards": [{"type": "aide", "path": [[2, 1], [3, 1]]}]})
 	s = Rules.step(L, Rules.create_state(L), 1, true)
-	check(s.status == "caught", "문어: 들킴이 마름보다 먼저")
+	check(s.status == "caught", "문어: 들킴이 마름보다 먼저 (got %s)" % s.status)
+	# 8-1: 수분 1에서 연구원 시야 칸(같은 칸 아님)으로 들어가면 4단계에선 안 잡히고 마른다
+	L = Rules.parse_level({"rules": "octopus", "startWater": 1, "map": ["#######", "#S...E#", "#######"],
+		"guards": [{"type": "aide", "path": [[4, 1], [4, 1]], "facing": 3}]})
+	s = Rules.step(L, Rules.create_state(L), 1, true)
+	check(s.status == "dried", "문어: 연구원 시야만으로는 4단계에서 안 잡힘 (got %s)" % s.status)
+	# 연구원도 카메라처럼 움직인 뒤에만 본다 (명세 5절, 2026-12-02)
+	# 지금 시야 칸에 들어가도, 연구원이 움직인 뒤 시야 밖이면 안전
+	L = Rules.parse_level({"rules": "octopus", "map": ["########", "#S....E#", "###.####", "########"],
+		"guards": [{"type": "aide", "path": [[3, 1], [3, 2]]}]})
+	s = Rules.create_state(L)
+	check(s.guards[0].facing == 2, "연구원: 처음엔 아래를 봄")
+	L = Rules.parse_level({"rules": "octopus", "startWater": 2, "map": ["#######", "#S..E.#", "#.....#", "#######"],
+		"guards": [{"type": "aide", "path": [[3, 2], [3, 1]], "facing": 0}]})
+	s = Rules.create_state(L)
+	s.guards[0].facing = 3  # 지금은 왼쪽 (2,2),(1,2) 를 본다
+	var cone = Rules.step(L, s, 2, true)  # (1,2): 지금 시야 칸
+	check(cone != null and cone.status == "play", "연구원: 지금 시야 칸에 들어가도 움직인 뒤 안 보이면 안전 (got %s)" % (cone.status if cone else "null"))
+	# 같은 칸으로 걸어 들어가면 바로 잡힌다
+	L = Rules.parse_level({"rules": "octopus", "map": ["#######", "#S.E..#", "#######"],
+		"guards": [{"type": "aide", "path": [[2, 1], [2, 1]], "facing": 1}]})
+	s = Rules.step(L, Rules.create_state(L), 1, true)
+	check(s.status == "caught" and s.caught_by == 0, "연구원: 같은 칸으로 들어가면 잡힘")
+	# 엇갈림: 서로 자리를 바꾸면 마주 지나간 것이라 잡힌다
+	L = Rules.parse_level({"rules": "octopus", "map": ["########", "#.S...E#", "########"],
+		"guards": [{"type": "aide", "path": [[3, 1], [2, 1]], "facing": 3}]})
+	s = Rules.create_state(L)
+	s.guards[0].blind = 0
+	var sw = Rules.step(L, s, 1, true)
+	check(sw != null and sw.status == "caught", "연구원: 엇갈려 자리를 바꾸면 잡힘 (got %s)" % (sw.status if sw else "null"))
 	# 8-1: 카메라는 돌아갈 쪽만 잡는다 (명세 5절). 지금 보는 칸은 괜찮고, 돌아서 볼 칸에서 멈추면 들킴
 	L = Rules.parse_level({"rules": "octopus", "map": ["#######", "#S...E#", "#######"],
 		"guards": [{"type": "guard", "x": 4, "y": 1, "facing": 3}]})
