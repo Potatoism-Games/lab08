@@ -4,19 +4,11 @@ extends "res://src/render/board_skin_fx.gd"
 
 
 var _tint_cache := {}
-var _mask_cache := {}
 
 
+## 그림의 픽셀 (스킨 이펙트용). 텍스처에 붙여 둔다
 func _tex_image(t: Texture2D) -> Image:
-	var key := t.get_rid()
-	if _mask_cache.has(key):
-		return _mask_cache[key]
-	var img := t.get_image()
-	if img.is_compressed():
-		img.decompress()
-	img.convert(Image.FORMAT_RGBA8)
-	_mask_cache[key] = img
-	return img
+	return Skins.SkinIdle._image(t)
 
 
 ## 물웅덩이 무늬 (스킨 표의 puddle). 물웅덩이 그림의 물 도트 위에만, 12fps 계단으로 깜빡인다.
@@ -49,7 +41,7 @@ func _tinted(name: String) -> Texture2D:
 	var key := name + "|" + skin
 	if _tint_cache.has(key):
 		return _tint_cache[key]
-	var out := tint_texture(base, col)
+	var out := skin_water(skin, name.get_file(), base)
 	_tint_cache[key] = out
 	return out
 

@@ -1,5 +1,6 @@
 # 스킨 고르기 화면 (제목 화면 → "스킨"). 격자 카드: 미리보기 · 이름 · 상태 · 버튼.
-# 스킨 목록과 그림은 src/game/skins.gd (Skins.LIST, tex, draw_props, draw_preview), 이펙트 색은 board.gd SKIN_FX.
+# 스킨 값은 src/game/skin_table.gd, 그림은 src/game/skins.gd (tex, draw_props, draw_preview).
+# 스킨이 100개여도 화면 근처 카드만 만든다 (_update_cards): 칸(slot)은 전부 두되 속은 보일 때 채우고 멀어지면 비운다.
 # 상태: 사용 중 / 보유(사용하기) / 잠김(다이아 N개 · 광고 보기 · 방 클리어 시)
 # 과금은 아직 가짜: 다이아 구매는 "준비 중", 광고는 힌트 광고 stub 과 같은 방식 (hint_wallet.gd)
 extends Control
@@ -95,54 +96,111 @@ const TIER := {
 	"epic": {"name": "에픽", "col": Color("#b06cff"), "bg": Color("#2c1f48")},
 	"legend": {"name": "전설", "col": Color("#ffd166"), "bg": Color("#40311a")},
 }
-# 상세 창의 한 줄 소개
-const DESC := {
-	"classic": "수조를 나온 그 문어. 언제 봐도 귀엽다.",
-	"blue_ring": "작지만 위험한 파란 고리. 연구원이 제일 무서워한다.",
-	"glass": "속이 다 비치는 유리문어. 숨길 게 없다.",
-	"takoyaki": "고소한 냄새가 나는 기분이다.",
-	"lab": "연구원 가운으로 위장. 아무도 의심하지 않는다.",
-	"astronaut": "다음 목표는 우주 정거장 탈출.",
-	"pirate": "수조 일곱 개를 털어 온 전설의 해적.",
-	"golden": "단 한 마리. 지나간 자리도 반짝인다.",
-	"dumbo": "심해에서 귀를 팔랑이며 날아다니는 덤보문어.",
-	"mimic": "줄무늬로 뭐든 흉내 내는 흉내문어.",
-	"glow": "깊은 바다의 빛. 어두운 복도에서 더 예쁘다.",
-	"painter": "미대 건물에서 몰래 넘어온 화가.",
-	"chef": "오늘의 요리는 문어가 아니다. 아마도.",
-	"cat": "냥. 아니 문어. 아니 냥.",
-	"party": "탈출 기념 파티는 미리 해 둔다.",
-	"ninja": "물자국도 안 남길 것 같은 닌자.",
-	"king": "실험실은 이제 내 왕국이다.",
-	"patched": "보스를 이기고 돌아온 실패작. 꿰맨 자국이 훈장.",
-}
-
-var _previews: Array = []  # 움직이는 미리보기 Control 들
+const CARD_H := 265.0     # 아직 안 채운 칸의 높이. 진짜 카드(약 271)보다 작아야 카드가 늘어나지 않는다
+const PER_FRAME := 1      # 한 프레임에 새로 만드는 카드 수 (한꺼번에 만들면 멈칫한다)
+const MARGIN := 1.0       # 화면 위아래로 이만큼(화면 높이의 배수) 더 만들어 둔다
+var _cards := {}          # 칸 번호 -> {"pv": 미리보기 Control, "card": Control, "sig": 상태}
 var _detail: Control
 var _detail_pv: Control
 var _detail_e := {}
 
 
-func _ready() -> void:
-	set_process(true)
-
-
 var _last_beat := -1
 
 
+func _ready() -> void:
+	set_process(true)
+	visibility_changed.connect(_on_visibility)
+
+
+## 화면을 닫으면 카드와 그림을 놓아준다 (지금 고른 스킨만 남김)
+func _on_visibility() -> void:
+	if visible or m == null:
+		return
+	for i in _cards.keys():
+		_drop_card(i)
+	_puddle_cache.clear()
+	Skins.keep_only(current(m.store))
+
+
 ## 미리보기 애니메이션은 모두 12fps 계단이라 박자가 바뀔 때만, 화면에 보이는 카드만 다시 그린다
-## (예전엔 18장 전부를 매 프레임 그렸다: 무대 띠·스프라이트·웅덩이 무늬 픽셀 검사까지)
 func _process(_dt: float) -> void:
 	if not visible:
 		return
+	_update_cards()
 	var beat := int(Time.get_ticks_msec() / 83)
 	if beat == _last_beat:
 		return
 	_last_beat = beat
 	var view := get_viewport_rect()
-	for pv in _previews:
-		if is_instance_valid(pv) and pv.is_visible_in_tree() and view.intersects(pv.get_global_rect()):
+	for i in _cards:
+		var pv: Control = _cards[i]["pv"]
+		if view.intersects(pv.get_global_rect()):
 			pv.queue_redraw()
+	if _detail and _detail.visible:
+		_detail_pv.queue_redraw()
+
+
+## 화면 근처 칸은 채우고(프레임당 PER_FRAME 장, 보이는 칸 먼저), 멀어진 칸은 비운다
+func _update_cards() -> void:
+	var sc: ScrollContainer = grid.get_parent()
+	var top := float(sc.scroll_vertical)
+	var h := sc.size.y
+	var near: Array = []
+	var budget := PER_FRAME
+	for i in range(_first_at(top - h * MARGIN), grid.get_child_count()):
+		var slot: Control = grid.get_child(i)
+		var y := slot.position.y
+		if y > top + h * (1.0 + MARGIN):
+			break
+		near.append(i)
+		if not _cards.has(i) and budget > 0 and y < top + h and y + slot.size.y > top:
+			_fill_card(i)
+			budget -= 1
+	for i in near:
+		if budget > 0 and not _cards.has(i):
+			_fill_card(i)
+			budget -= 1
+	for i in _cards.keys():
+		if not near.has(i):
+			_drop_card(i)
+
+
+## 아래 끝이 y 보다 아래인 첫 칸 (이분 탐색: 칸이 많아도 값이 같다)
+func _first_at(y: float) -> int:
+	var lo := 0
+	var hi := grid.get_child_count()
+	while lo < hi:
+		var mid := (lo + hi) / 2
+		var slot: Control = grid.get_child(mid - mid % grid.columns)
+		if slot.position.y + slot.size.y < y:
+			lo = mid + 1
+		else:
+			hi = mid
+	return lo - lo % grid.columns
+
+
+func _fill_card(i: int) -> void:
+	var e: Dictionary = entries()[i]
+	var d := _card(e)
+	d["sig"] = _signature(e)
+	_cards[i] = d
+	grid.get_child(i).add_child(d["card"])
+
+
+func _drop_card(i: int) -> void:
+	var slot: Control = grid.get_child(i)
+	slot.custom_minimum_size.y = maxf(CARD_H, slot.size.y)  # 비워도 높이 그대로 (스크롤이 튀지 않게)
+	_cards[i]["card"].queue_free()
+	_cards.erase(i)
+
+
+## 카드 모양을 정하는 상태. 같으면 다시 만들지 않는다
+func _signature(e: Dictionary) -> Array:
+	var sel: bool = current(m.store) == String(e.get("id", ""))
+	var owned := is_owned(e)
+	var ad = m.wallet.ad_status() if not owned and String(e.get("unlock", "")) == "ad" else null
+	return [sel, owned, str(ad), m.pal["paper"]]
 
 
 func tier_of(e: Dictionary) -> String:
@@ -154,12 +212,23 @@ func tier_of(e: Dictionary) -> String:
 
 
 func refresh() -> void:
-	for c in grid.get_children():
-		c.queue_free()
-	_previews.clear()
 	note.text = "카드를 누르면 크게 돌려 볼 수 있어요"
-	for e in entries():
-		grid.add_child(_card(e))
+	var n := entries().size()
+	if grid.get_child_count() != n:
+		for i in _cards.keys():
+			_drop_card(i)
+		for c in grid.get_children():
+			grid.remove_child(c)
+			c.queue_free()
+		for i in n:
+			var slot := MarginContainer.new()
+			slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			slot.custom_minimum_size.y = CARD_H
+			grid.add_child(slot)
+	for i in _cards.keys():
+		if _cards[i]["sig"] != _signature(entries()[i]):
+			_drop_card(i)
+			_fill_card(i)  # 바로 바꿔 끼운다 (깜빡이지 않게)
 	# 개발용: --skin_detail=id 로 상세 창 바로 열기 (스크린샷)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--skin_detail="):
@@ -169,7 +238,7 @@ func refresh() -> void:
 					open_detail(e)
 
 
-func _card(e: Dictionary) -> Control:
+func _card(e: Dictionary) -> Dictionary:
 	var id := String(e.get("id", ""))
 	var sel := current(m.store) == id
 	var owned := is_owned(e)
@@ -190,7 +259,6 @@ func _card(e: Dictionary) -> Control:
 	pv.draw.connect(func(): _draw_card_preview(pv, e, owned, sel))
 	pv.gui_input.connect(func(ev): _on_preview_input(ev, e))
 	v.add_child(pv)
-	_previews.append(pv)
 	var name_l: Label = m._label(String(e.get("name", id)), 15, m.f_black)
 	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_l.add_theme_color_override("font_color", TIER[tk]["col"] if tk != "basic" else m.pal["ink"])
@@ -200,7 +268,7 @@ func _card(e: Dictionary) -> Control:
 	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(st)
 	v.add_child(_action(e, sel, owned))
-	return card
+	return {"card": card, "pv": pv}
 
 
 func _on_preview_input(ev: InputEvent, e: Dictionary) -> void:
@@ -352,7 +420,7 @@ func _draw_card_preview(ci: Control, e: Dictionary, owned: bool, sel: bool) -> v
 		Icons.draw_bitmap(ci, Icons.BITMAPS["lock"], corner, u, Color("#ffd166"))
 
 
-var _puddle_cache := {}  # 스킨 id → [물 색으로 물들인 웅덩이 텍스처, 그 Image]
+var _puddle_cache := {}  # 스킨 id → 물 색 웅덩이 텍스처
 
 
 ## 스킨 물 색 웅덩이 (판의 물 칸과 같은 그림·무늬). 문어가 그 위에 서 있게 발밑에 깐다
@@ -361,19 +429,14 @@ func _preview_puddle(ci: CanvasItem, id: String, bottom: Vector2, dot: float) ->
 	if not fx.has("water"):
 		return  # 웅덩이 무늬가 있는 스킨만
 	if not _puddle_cache.has(id):
-		var tt: Texture2D = Board.tint_texture(PUDDLE_TEX, fx["water"])
-		var im := tt.get_image()
-		if im.is_compressed():
-			im.decompress()
-		im.convert(Image.FORMAT_RGBA8)
-		_puddle_cache[id] = [tt, im]
-	var t: Texture2D = _puddle_cache[id][0]
+		_puddle_cache[id] = Board.skin_water(id, "puddle", PUDDLE_TEX)
+	var t: Texture2D = _puddle_cache[id]
 	var sz := t.get_size() * dot
 	var pos := (bottom - Vector2(sz.x / 2.0, sz.y)).round()  # 바닥 줄에 붙여 문어 다리 뒤로
 	ci.draw_texture_rect(t, Rect2(pos, sz), false)
 	if fx.has("puddle") and fx.has("water"):
 		var beat := int(Time.get_ticks_msec() / 83)
-		Board.draw_puddle_fx(ci, _puddle_cache[id][1], pos, Vector2(dot, dot), String(fx["puddle"]), fx["water"], beat, 3)
+		Board.draw_puddle_fx(ci, Skins.SkinIdle._image(t), pos, Vector2(dot, dot), String(fx["puddle"]), fx["water"], beat, 3)
 
 
 ## 비싼 스킨의 이펙트 맛보기: 몸 둘레 반짝 등 (판 위와 같은 박자)
@@ -428,7 +491,6 @@ func open_detail(e: Dictionary) -> void:
 	_detail_pv.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_detail_pv.draw.connect(_draw_detail)
 	v.add_child(_detail_pv)
-	_previews.append(_detail_pv)
 	var tk := tier_of(e)
 	var t: Label = m._label(String(e.get("name", "")), 24, m.f_black)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -438,7 +500,7 @@ func open_detail(e: Dictionary) -> void:
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.modulate.a = 0.7
 	v.add_child(sub)
-	var d: Label = m._label(String(DESC.get(String(e.get("id", "")), "")), 15, m.f_regular)
+	var d: Label = m._label(String(e.get("desc", "")), 15, m.f_regular)
 	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(d)
