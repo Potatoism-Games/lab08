@@ -9,24 +9,20 @@
 # 모자 달린 스킨 그림(더 크다)도 발 가운데를 맞춰 같은 자리에 그린다.
 extends RefCounted
 
-const PX = preload("res://src/render/px_draw.gd")
+const Table = preload("res://src/game/skin_table.gd")
+const Bake = preload("res://src/game/skin_bake.gd")
+const Baked = preload("res://src/game/skin_baked.gd")
 
+const PIXELS := "res://assets/sprites/octo_px/skins_baked/%s_px.res"
 const START := 7000.0  # 2026-12-02 사용자: "너무 빈번하게 하니까 한 7초 쉬면"
 const STEP := 1000.0 / 12.0  # 도트 연출 박자 (12fps)
 const BASE_W := 28
 const BASE_H := 26
 ## id -> [되풀이 간격 ms, 연기 길이 ms]. 간격은 7~8.6초 (회차마다 최대 0.9초 늦게)
-const BIT := {
-	"classic": [8000.0, 1500.0], "blue_ring": [7600.0, 1000.0], "glass": [7400.0, 1000.0], "takoyaki": [8000.0, 1700.0],
-	"lab": [8200.0, 1300.0], "astronaut": [8600.0, 2000.0], "pirate": [8400.0, 1800.0], "golden": [7200.0, 1200.0],
-	"dumbo": [7800.0, 1500.0], "mimic": [8600.0, 1600.0], "glow": [7000.0, 1300.0], "painter": [8200.0, 1600.0],
-	"chef": [7800.0, 1400.0], "cat": [8400.0, 600.0], "party": [8000.0, 1500.0], "ninja": [8200.0, 1300.0],
-	"king": [8200.0, 1600.0], "patched": [8400.0, 1900.0],
-}
+static var BIT: Dictionary = Table.column("idle")
+static var READS_PIXELS: Dictionary = Table.column("pixels")
 const INK := Color("#1b1626")
 const WHITE := Color("#f7f5ef")
-
-static var _img_cache := {}
 
 
 ## 지금 연기 중이면 0..1 진행도, 아니면 -1
@@ -163,47 +159,22 @@ class Ctx:
 		return img.get_pixel(ix, iy)
 
 
-## 촉수 색 = 그림에서 가장 많은 "몸 색" (채도 있는 중간 밝기 색). 옷·안경·모자 색을 피한다
-## (예전엔 한 점을 찍어 연구원 08 은 흰 가운 색 촉수가 가운 위에서 안 보였다). 없으면 머리 꼭대기 색
-static var _body_cache := {}
-
-
-static func _body_color(t: Texture2D, img: Image) -> Color:
-	var key := t.get_rid()
-	if _body_cache.has(key):
-		return _body_cache[key]
-	var count := {}
-	for y in img.get_height():
-		for x in img.get_width():
-			var p := img.get_pixel(x, y)
-			if p.a < 0.9 or p.s < 0.3 or p.v < 0.35 or p.v > 0.97:
-				continue
-			var k := Color(snappedf(p.r, 0.05), snappedf(p.g, 0.05), snappedf(p.b, 0.05))
-			count[k] = int(count.get(k, 0)) + 1
-	var best := Color("#e0453b")
-	var bn := 0
-	for k in count:
-		if count[k] > bn:
-			bn = count[k]
-			best = k
-	if bn == 0:
-		var top := img.get_pixel(img.get_width() / 2, int(img.get_height() * 0.25))
-		if top.a > 0.5:
-			best = Color(top, 1.0)
-	_body_cache[key] = best
-	return best
-
-
+## 픽셀이 필요한 연기(유리 빛줄기·파란고리·냥문어 귀)만 쓴다. 텍스처에 붙여 두므로 텍스처가 사라지면 같이 사라진다
 static func _image(t: Texture2D) -> Image:
-	if t == null:
-		return null
-	var key := t.get_rid()
-	if not _img_cache.has(key):
-		var im := t.get_image()
-		if im != null and im.is_compressed():
-			im.decompress()
-		_img_cache[key] = im
-	return _img_cache[key]
+	if not t.has_meta("img"):
+		# 구워 둔 픽셀(tools/bake_skins.gd)이 있으면 그걸. 텍스처에서 되읽으면 그래픽 카드를 기다리느라 멈칫한다
+		var px := PIXELS % t.resource_path.get_file().get_basename()
+		t.set_meta("img", load(px) if ResourceLoader.exists(px) else Bake.image_of(t))
+	return t.get_meta("img")
+
+
+static func _body_color(id: String, view: String, t: Texture2D) -> Color:
+	var key := id + "_" + view
+	if Baked.BODY.has(key):
+		return Baked.BODY[key]
+	if not t.has_meta("body"):
+		t.set_meta("body", Bake.body_color(_image(t)))  # 아직 안 구운 새 스킨
+	return t.get_meta("body")
 
 
 ## 연기 그림. tex = 지금 그린 문어 그림, h = 그린 높이 (도트 크기 = h / 그림 높이), origin = 발 가운데
@@ -217,11 +188,11 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 	c.origin = origin
 	c.flip = flip
 	c.view = view
-	c.img = _image(tex)
+	if READS_PIXELS.has(id):
+		c.img = _image(tex)
 	c.W = tex.get_width()
 	c.H = tex.get_height()
-	if c.img != null:
-		c.body_col = _body_color(tex, c.img)
+	c.body_col = _body_color(id, view, tex)
 	var tick := int(k * BIT.get(id, BIT["classic"])[1] / STEP)
 	var fr := view == "front"
 	var sd := view == "side"
@@ -478,7 +449,6 @@ static func draw(ci: CanvasItem, id: String, view: String, tex: Texture2D, h: fl
 ## EAR: 보기마다 오른쪽 귀 영역 [x 시작, 위에서 몇 줄]. 옆모습은 뒤쪽 귀 하나만
 const EAR := {"front": [17, 2], "back": [18, 2], "side": [16, 2]}  # 귀 끝 두 줄만 꺾는다 (밑동은 그대로)
 const EAR_POSE := [1, 1, 0, 1, 1, 2, 2]  # 0.6초 = 7박자. 0 그대로, 1 오른쪽 귀 휙, 2 두 귀 바깥으로
-static var _ear_cache := {}
 
 
 static func swap_tex(id: String, view: String, tex: Texture2D, still: float) -> Texture2D:
@@ -490,9 +460,9 @@ static func swap_tex(id: String, view: String, tex: Texture2D, still: float) -> 
 	var pose: int = EAR_POSE[mini(EAR_POSE.size() - 1, int(k * EAR_POSE.size()))]
 	if pose == 0:
 		return tex
-	var key := [tex.get_rid(), view, pose]
-	if _ear_cache.has(key):
-		return _ear_cache[key]
+	var key := "ear_%s_%d" % [view, pose]
+	if tex.has_meta(key):
+		return tex.get_meta(key)
 	var src := _image(tex)
 	if src == null:
 		return tex
@@ -503,7 +473,7 @@ static func swap_tex(id: String, view: String, tex: Texture2D, still: float) -> 
 	if pose == 2 and view != "side":
 		_move_ear(src, img, 0, w - 1 - int(e[0]), int(e[1]), -2, 1)  # 왼쪽 귀도
 	var out := ImageTexture.create_from_image(img)
-	_ear_cache[key] = out
+	tex.set_meta(key, out)
 	return out
 
 

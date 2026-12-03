@@ -24,7 +24,11 @@ var sfx: Node
 var font: Font
 var pal: Dictionary = Palette.make(false)
 var style := "sketch"
-var skin := "classic"  # 문어 스킨 id (src/game/skins.gd). UI가 정해 준다
+var skin := "classic":  # 문어 스킨 id (src/game/skins.gd). UI가 정해 준다
+	set(v):
+		if v != skin:
+			skin = v
+			_skin_changed()
 var reduce_motion := false
 var aiming := false
 var L
@@ -88,6 +92,10 @@ var _static_layer: Node2D  # 문어 판의 바닥·벽 (바뀔 때만 다시 그
 ## 개발용 측정 (--bench): 프레임 간격과 _draw 시간(µs)을 모아 끝날 때 평균·최악을 출력한다
 var _bench := {}
 var _drag_from = null
+
+
+func _skin_changed() -> void:
+	pass  # board_actors.gd
 
 
 func _ready() -> void:

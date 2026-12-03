@@ -15,8 +15,8 @@ func _sprite_cell(t: Texture2D, bot: Vector2, hb: float, flip: bool, x: int, y: 
 
 ## 빛줄기(golden·glass) / 발광점 번갈아(glow): 스프라이트의 몸 도트 위에만
 func _skin_glint(t: Texture2D, bot: Vector2, hb: float, flip: bool, ts_ms: float) -> void:
-	if t == null or reduce_motion:
-		return
+	if t == null or reduce_motion or not (GLINT.has(skin) or skin == "glow"):
+		return  # 픽셀을 읽는 건 이 스킨들만
 	var img := _tex_image(t)
 	var w := img.get_width()
 	var h := img.get_height()
@@ -40,21 +40,17 @@ func _skin_glint(t: Texture2D, bot: Vector2, hb: float, flip: bool, ts_ms: float
 				_sprite_cell(t, bot, hb, flip, int(p.x), int(p.y), Color("#e8ffff"))
 
 
-var _glow_cache := {}
-
-
 ## glow 스킨의 발광점 (밝은 하늘색 도트) 자리
 func _glow_cells(img: Image) -> PackedVector2Array:
-	var key := img.get_instance_id()
-	if not _glow_cache.has(key):
+	if not img.has_meta("glow"):
 		var pts := PackedVector2Array()
 		for y in img.get_height():
 			for x in img.get_width():
 				var c := img.get_pixel(x, y)
 				if c.a > 0.5 and c.b > 0.75 and c.g > 0.7 and c.r < 0.6:
 					pts.append(Vector2(x, y))
-		_glow_cache[key] = pts
-	return _glow_cache[key]
+		img.set_meta("glow", pts)
+	return img.get_meta("glow")
 
 
 var _flourish := {}  # 움직일 때 잠깐 나오는 소품 연출 (chef 타코야끼)
@@ -555,28 +551,22 @@ func _skin_spark(foot: Vector2, h: float, ts: float) -> void:
 var _dry_cache := {}
 
 
+## 스킨을 바꾸면 전 스킨 것은 버린다 (판이 드는 비용은 지금 스킨 하나만큼)
+func _skin_changed() -> void:
+	_dry_cache.clear()
+	_tint_cache.clear()
+
+
 ## 문어 그림의 마른 버전: 밝은 색은 탁한 살구빛 회색으로, 외곽선(어두운 픽셀)은 그대로
 func _dry_sprite(name: String) -> Texture2D:
 	var key := name + "|" + skin
 	if _dry_cache.has(key):
 		return _dry_cache[key]
-	var tex := Skins.tex(name, skin)
-	if tex == null:
-		return null
-	var img := tex.get_image()
-	if img.is_compressed():
-		img.decompress()
-	img.convert(Image.FORMAT_RGBA8)
-	var dusty := Color(0.86, 0.76, 0.7)
-	for y in img.get_height():
-		for x in img.get_width():
-			var c := img.get_pixel(x, y)
-			if c.a < 0.05 or c.get_luminance() < 0.18:
-				continue
-			var g := c.get_luminance()
-			var d := Color(g, g, g).lerp(dusty, 0.6)
-			img.set_pixel(x, y, Color(c.lerp(d, 0.7), c.a))
-	var out := ImageTexture.create_from_image(img)
+	var out := Skins.baked(skin, Skins._view(name) + "_dry")
+	if out == null:  # 아직 안 구운 새 스킨
+		var img := Skins.SkinIdle.Bake.image_of(Skins.tex(name, skin))
+		Skins.SkinIdle.Bake.dry(img)
+		out = ImageTexture.create_from_image(img)
 	_dry_cache[key] = out
 	return out
 
