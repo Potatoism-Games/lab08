@@ -47,6 +47,7 @@ func _init() -> void:
 	test_events()
 	test_levels()
 	test_old_saves()
+	test_progress()
 	print("")
 	print("%d개 검사, %d개 실패" % [_count, _fails])
 	quit(1 if _fails else 0)
@@ -483,8 +484,8 @@ func test_old_saves() -> void:
 	for id in OldOrder.IDS:
 		check(ids.has(id), "예전 방 '%s' 가 남아 있음 (별·스킨·이어하기가 id 로 묶임)" % id)
 	for skin in preload("res://src/game/skins.gd").LIST:
-		if typeof(skin.get("room")) == TYPE_STRING:
-			check(ids.has(skin["room"]), "스킨 '%s' 를 여는 방이 있음" % skin["id"])
+		if skin.get("need", [""])[0] == "room":
+			check(ids.has(skin["need"][1]), "스킨 '%s' 를 여는 방이 있음" % skin["id"])
 	var none := func(_id): return 0
 	var all3 := func(_id): return 3
 	check(OldOrder.resume_id(0, none) == "o0a-first", "예전 저장: 처음이면 첫 방 (got %s)" % OldOrder.resume_id(0, none))
@@ -492,6 +493,49 @@ func test_old_saves() -> void:
 	check(OldOrder.resume_id(14, all3) == "o2d-lure-corner", "예전 저장: 깼으면 예전 순서의 다음 방")
 	check(OldOrder.resume_id(4, all3) == "o1a-cam-show", "예전 저장: 뒤로 옮긴 08번 수조를 깼어도 카메라 방을 건너뛰지 않음")
 	check(OldOrder.resume_id(999, none) == "", "예전 저장: 없는 번호")
+
+
+## 모으기: 깬 방·별로 스킨과 도전 방이 열린다 (progress.gd)
+func test_progress() -> void:
+	var Progress := preload("res://src/game/progress.gd")
+	var st = preload("res://src/ui/save_store.gd").new()
+	st.readonly = true  # 진짜 저장은 건드리지 않는다
+	st.cfg = ConfigFile.new()
+	var rooms := Levels.all()
+	var open := func(): return Progress.snapshot(st)["skins"].map(func(e): return e["id"])
+	check(open.call() == ["classic"], "새 저장: 기본 08만 열림 (got %s)" % [open.call()])
+	check(Progress.snapshot(st)["hard"].is_empty(), "새 저장: 도전 방은 모두 잠김")
+	check(Progress.nearest(st) == "덤보문어까지 5방", "새 저장: 다음 해금 (got %s)" % Progress.nearest(st))
+	for k in 4:
+		st.set_best(rooms[k]["id"], 1)
+	st.set_setting("skin", "dumbo")
+	check(Progress.equipped(st) == "classic", "고른 스킨이 잠겨 있으면 기본")
+	var before := Progress.snapshot(st)
+	st.set_best(rooms[4]["id"], 1)
+	var news := Progress.news(st, before)
+	check(news["skins"].map(func(e): return e["id"]) == ["dumbo"] and news["hard"].is_empty(), "5번째 방을 깨면 덤보문어만 새로 열림")
+	check(Progress.equipped(st) == "dumbo", "열리면 입을 수 있음")
+	st.set_best(rooms[4]["id"], 3)
+	check(Progress.totals(st) == {"rooms": 5, "stars": 7}, "같은 방을 다시 깨면 방 수는 그대로, 별은 늘어난 만큼")
+	# 예전 저장: 지갑에 있던 스킨은 그대로
+	st.cfg.set_value("wallet", "skins", ["takoyaki"])
+	check("takoyaki" in open.call() and not "chef" in open.call(), "예전에 받은 스킨은 그대로 보유")
+	# 도전 방: 별 수를 채우면 열리고, 거기서 얻은 별도 센다
+	var need := Progress.hard_need(0)
+	for d in rooms:
+		if Progress.totals(st)["stars"] < need:
+			check(not Progress.hard_open(st, 0), "별이 모자라면 도전 방 잠김")
+			st.set_best(d["id"], 3)
+	check(Progress.hard_open(st, 0), "별 %d개면 첫 도전 방 열림" % need)
+	var stars: int = Progress.totals(st)["stars"]
+	st.set_best(Levels.hard()[0]["id"], 2)
+	check(Progress.totals(st)["stars"] == stars + 2, "도전 방 별도 합계에 들어감")
+	# 다 깨면 다이아 스킨 말고는 다 열린다 (조건이 방·별 수보다 크지 않음)
+	for d in rooms + Levels.hard():
+		st.set_best(d["id"], 3)
+	var shut := preload("res://src/game/skin_table.gd").LIST.filter(func(e): return not Progress.owns(st, e))
+	check(shut.map(func(e): return e["id"]) == ["golden"], "다 깨면 황금 문어만 남음 (got %s)" % [shut.map(func(e): return e["id"])])
+	check(Progress.snapshot(st)["hard"].size() == Levels.hard().size(), "별을 다 모으면 도전 방이 모두 열림")
 
 
 func test_levels() -> void:

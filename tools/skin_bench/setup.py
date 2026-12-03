@@ -49,7 +49,7 @@ for i in range(max(0, count - len(real))):
             t = open(a + '.import', encoding='utf-8').read()
             t = re.sub(r'\[remap\].*?\n\[params\]', '[remap]\n\n' + re.search(r'importer="[^"]+"', t).group(0) + '\n\n[params]', t, flags=re.S)
             open(b + '.import', 'w', encoding='utf-8', newline='\n').write(t)
-    extra += '\n\t{"id": "fake%d", "name": "가짜 %d", "price": %d, "unlock": "gems"},' % (i, i, 100 + i * 5)
+    extra += '\n\t{"id": "fake%d", "name": "가짜 %d", "tier": "rare", "need": ["rooms", %d]},' % (i, i, 100 + i * 5)
 s = s[:m.end(1)] + extra + s[m.end(1):]
 open(p, 'w', encoding='utf-8', newline='\n').write(s)
 

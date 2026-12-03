@@ -42,7 +42,7 @@ func _build_title() -> void:
 	title_logo.add_theme_constant_override("shadow_offset_x", 5)
 	title_logo.add_theme_constant_override("shadow_outline_size", 0)
 	v.add_child(title_logo)
-	# 제목을 7번 연달아 톡 = 개발자 모드 켜기/끄기 (스킨 전부 열림)
+	# 제목을 7번 연달아 톡 = 개발자 모드 켜기/끄기 (스킨·도전 방 전부 열림)
 	title_logo.mouse_filter = Control.MOUSE_FILTER_STOP
 	title_logo.gui_input.connect(_on_title_tap)
 
@@ -108,8 +108,9 @@ func _on_title_tap(ev: InputEvent) -> void:
 	_title_tap_t = now
 	if _title_taps >= 7:
 		_title_taps = 0
-		var on := not bool(store.get_setting("dev_all", DEV_ALL_DEFAULT))
+		var on := not Progress.dev_all(store)
 		store.set_setting("dev_all", on)
+		_apply_skin()
 		_toast("개발자 모드 켬: 스킨 전부 열림" if on else "개발자 모드 끔")
 
 

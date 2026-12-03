@@ -1,11 +1,11 @@
 # 스킨 고르기 화면 (제목 화면 → "스킨"). 격자 카드: 미리보기 · 이름 · 상태 · 버튼.
 # 스킨 값은 src/game/skin_table.gd, 그림은 src/game/skins.gd (tex, draw_props, draw_preview).
 # 스킨이 100개여도 화면 근처 카드만 만든다 (_update_cards): 칸(slot)은 전부 두되 속은 보일 때 채우고 멀어지면 비운다.
-# 상태: 사용 중 / 보유(사용하기) / 잠김(다이아 N개 · 광고 보기 · 방 클리어 시)
-# 과금은 아직 가짜: 다이아 구매는 "준비 중", 광고는 힌트 광고 stub 과 같은 방식 (hint_wallet.gd)
+# 상태: 사용 중 / 보유(사용하기) / 잠김(버튼에 여는 조건과 진행). 조건은 skin_table.gd, 계산은 progress.gd
 extends Control
 
 const Skins = preload("res://src/game/skins.gd")
+const Progress = preload("res://src/game/progress.gd")
 const Icons = preload("res://src/ui/icons.gd")
 const Board = preload("res://src/render/board.gd")
 const TouchScroll = preload("res://src/ui/touch_scroll.gd")
@@ -15,6 +15,8 @@ var m  # main.gd (글꼴·팔레트·버튼 도우미·저장·지갑을 빌려 
 var column: VBoxContainer
 var grid: GridContainer
 var note: Label
+var stars_l: Label
+var gems_l: Label
 var touch  # TouchScroll: 스킨 목록 끌기·관성
 
 
@@ -27,7 +29,11 @@ func setup(main_) -> void:
 	head.add_theme_constant_override("separation", 12)
 	column.add_child(head)
 	head.add_child(m._round("left", "", "paper", func(): m._show_title(), 20.0))
-	head.add_child(m._label("스킨", 28, m.f_black))
+	var title: Label = m._label("스킨", 28, m.f_black)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	stars_l = _counter(head, "star", Color("#ffd166"))
+	gems_l = _counter(head, "gem", Color("#5ad6f2"))
 	note = m._label("", 13, m.f_bold)
 	note.modulate.a = 0.6
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -45,6 +51,18 @@ func setup(main_) -> void:
 	scroll.add_child(grid)
 
 
+## 머리 줄의 "★ 12": 별 합계, 다이아
+func _counter(head: HBoxContainer, icon: String, col: Color) -> Label:
+	var pic := Control.new()
+	pic.custom_minimum_size = Vector2(20, 20)
+	pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pic.draw.connect(func(): Icons.draw(pic, icon, pic.size / 2.0, 22.0, col))
+	head.add_child(pic)
+	var l: Label = m._label("0", 18, m.f_black)
+	head.add_child(l)
+	return l
+
+
 func layout(pos: Vector2, sz: Vector2) -> void:
 	column.position = pos
 	column.size = sz
@@ -54,41 +72,16 @@ func entries() -> Array:
 	return Skins.LIST
 
 
-## 고른 스킨 id. 고른 적 없으면 목록 첫 스킨(Skins.LIST[0], 무료 기본)
+## 지금 입고 있는 스킨 id (고른 스킨이 잠겨 있으면 기본)
 static func current(store) -> String:
-	return String(store.get_setting("skin", Skins.LIST[0]["id"]))
+	return Progress.equipped(store)
 
 
-## 쓸 수 있는 스킨인가: 무료 / 지갑에 있음 / 정해진 방을 깼음
 func is_owned(e: Dictionary) -> bool:
-	var id := String(e.get("id", ""))
-	if m.dev_all():  # 개발자 모드: 전부 써 보기
-		return true
-	match String(e.get("unlock", "free")):
-		"free":
-			return true
-		"clear":
-			return _room_cleared(e) or m.wallet.owns_skin(id)
-	return m.wallet.owns_skin(id)
-
-
-func _room_index(e: Dictionary) -> int:
-	var r = e.get("room", "")
-	if typeof(r) == TYPE_INT:
-		return r
-	for i in m.levels.size():
-		if m.levels[i]["id"] == String(r):
-			return i
-	return -1
-
-
-func _room_cleared(e: Dictionary) -> bool:
-	var i := _room_index(e)
-	return i >= 0 and m.store.best(m.levels[i]["id"]) > 0
+	return Progress.owns(m.store, e)
 
 
 # ---------- 카드 꾸미기: 등급 · 움직이는 미리보기 · 가격표 (2026-12-01 "사고 싶게") ----------
-# 등급: 기본(무료·광고·방 클리어) / 레어(다이아 250 미만) / 에픽(250 이상) / 전설(rare 표시)
 # 잠긴 스킨도 어둡게 가리지 않고 제 색 그대로 보여 준다 (갖고 싶어야 하니까). 자물쇠는 귀퉁이에 작게.
 const TIER := {
 	"basic": {"name": "기본", "col": Color("#5fa7a2"), "bg": Color("#22383a")},
@@ -199,19 +192,16 @@ func _drop_card(i: int) -> void:
 func _signature(e: Dictionary) -> Array:
 	var sel: bool = current(m.store) == String(e.get("id", ""))
 	var owned := is_owned(e)
-	var ad = m.wallet.ad_status() if not owned and String(e.get("unlock", "")) == "ad" else null
-	return [sel, owned, str(ad), m.pal["paper"]]
+	return [sel, owned, Progress.condition(m.store, e), m.pal["paper"]]
 
 
 func tier_of(e: Dictionary) -> String:
-	if e.get("rare", false):
-		return "legend"
-	if String(e.get("unlock", "")) == "gems":
-		return "epic" if int(e.get("price", 0)) >= 250 else "rare"
-	return "basic"
+	return e["tier"]
 
 
 func refresh() -> void:
+	stars_l.text = str(Progress.totals(m.store)["stars"])
+	gems_l.text = str(m.wallet.gems())
 	note.text = "카드를 누르면 크게 돌려 볼 수 있어요"
 	var n := entries().size()
 	if grid.get_child_count() != n:
@@ -283,15 +273,7 @@ func _status_text(e: Dictionary, sel: bool, owned: bool) -> String:
 		return "사용 중"
 	if owned:
 		return "보유"
-	match String(e.get("unlock", "free")):
-		"gems":
-			return "%s 스킨" % TIER[tier_of(e)]["name"]
-		"ad":
-			return "광고 보면 받아요"
-		"clear":
-			var i := _room_index(e)
-			return "%d번 방 깨면 열려요" % (i + 1) if i >= 0 else "방 깨면 열려요"
-	return "잠김"
+	return "%s 스킨" % TIER[tier_of(e)]["name"]
 
 
 func _action(e: Dictionary, sel: bool, owned: bool) -> Control:
@@ -303,16 +285,18 @@ func _action(e: Dictionary, sel: bool, owned: bool) -> Control:
 	elif owned:
 		b = m._ink("사용하기", "", "primary", func(): _select(id), 14)
 	else:
-		match String(e.get("unlock", "free")):
-			"gems":
-				b = m._ink(str(int(e.get("price", 0))), "gem", "blue", func(): _buy(e), 15, 16.0)
-			"ad":
-				var ad: Dictionary = m.wallet.ad_status()
-				b = m._ink("광고 보고 받기" if ad["ok"] else ad["why"], "tv", "blue", func(): _watch_ad(e), 14, 16.0)
-				b.disabled = not ad["ok"]
-			_:
-				b = m._ink("잠김", "lock", "paper", func(): pass, 14, 14.0)
-				b.disabled = true
+		# 잠금 버튼: 여는 조건과 진행을 두 줄로
+		var cond := Progress.condition(m.store, e)
+		b = m._ink("", "", "paper", func(): pass, 14)
+		b.disabled = true
+		var l: Label = m._label("\n".join(cond).strip_edges(), 13, m.f_bold)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.add_theme_constant_override("line_spacing", -2)
+		l.set_anchors_preset(Control.PRESET_FULL_RECT)
+		l.offset_bottom = -4
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(l)
 	b.custom_minimum_size = Vector2(0, 40)
 	m._paint_button(b)
 	return b
@@ -544,29 +528,8 @@ func _draw_detail() -> void:
 func _select(id: String) -> void:
 	if _detail:
 		_detail.visible = false
+	m.store.forced_skin = ""
 	m.store.set_setting("skin", id)
 	m._apply_skin()
 	refresh()
 	m._toast("스킨을 바꿨어요")
-
-
-func _buy(e: Dictionary) -> void:
-	# TODO(BM): 다이아 결제가 생기면 purchase_skin_with_gems 가 true 를 돌려준다
-	if m.wallet.purchase_skin_with_gems(String(e.get("id", "")), int(e.get("price", 0))):
-		refresh()
-		return
-	m._toast("다이아 상점은 준비 중이에요")
-
-
-func _watch_ad(e: Dictionary) -> void:
-	var id := String(e.get("id", ""))
-	m._toast("광고 보는 중…")
-	# 보상(스킨 지급)은 시청 완료 콜백에서만
-	var reward := func(): m.wallet.grant_skin(id, "ad")
-	var done := func(ok):
-		if ok:
-			m._toast("스킨을 받았어요")
-		else:
-			m._toast("광고를 끝까지 봐야 받을 수 있어요")
-		refresh()
-	m.wallet.show_rewarded(self, done, reward)

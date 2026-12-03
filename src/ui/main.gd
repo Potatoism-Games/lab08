@@ -212,10 +212,12 @@ func _show_skins() -> void:
 	_show_only(skin_screen)
 
 
-func _show_rooms() -> void:
+func _show_rooms(to_hard := false) -> void:
 	_overlay_gen += 1
 	_fill_rooms()
 	_show_only(rooms_screen)
+	if to_hard:
+		_scroll_to_room(_hard_card)
 
 
 func _start(i: int) -> void:
@@ -228,7 +230,7 @@ func _start(i: int) -> void:
 	if _maybe_chapter_intro(i):
 		return
 	_show_only(game_screen)
-	_load(clampi(i, 0, levels.size() - 1))
+	_load(clampi(i, 0, levels.size() + Progress.hard_rooms().size() - 1))
 
 
 func _load(i: int) -> void:
@@ -246,13 +248,15 @@ func _load(i: int) -> void:
 	overlay.visible = false
 	if caught_cut:
 		caught_cut.cancel()
-	var d: Dictionary = levels[i]
+	var d := _room_def(i)
 	session.load_level(i, d)
 	_apply_board_style()
-	store.set_setting("last_id", d["id"])
-	floor_badge.set_text(String(d["floor"]))
+	if not _is_hard(i):  # 도전 방은 이어하기에 남기지 않는다
+		store.set_setting("last_id", d["id"])
+	floor_badge.set_text("★" if _is_hard(i) else String(d["floor"]))
 	room_label.text = d["title"]
-	room_sub.text = "%s · 방 %d / %d" % [_area_name_of(i), i + 1, levels.size()]
+	room_sub.text = "도전 방 %d / %d" % [i - levels.size() + 1, Progress.hard_rooms().size()] if _is_hard(i) \
+		else "%s · 방 %d / %d" % [_area_name_of(i), i + 1, levels.size()]
 	tip_text.text = d["tip"]
 	_guide = Rules.parse_path(String(_guide_override if _guide_override != null else d.get("guide", "")))
 	_acts.clear()
