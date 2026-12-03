@@ -4,7 +4,7 @@ extends RefCounted
 const DEF := {
 	"id": "o6g-ink-show",
 	"rules": "octopus",
-	"floor": "B4",
+	"floor": "B5",
 	"title": "먹물 발사",
 	"tip": "먹물 맞으면 두 턴 동안 앞이 캄캄.",
 	"talk": ["화학 실험실… 코가 맵다.", "나한텐 먹물이 있지. 퉤!", "맞으면 한동안 못 볼걸?"],

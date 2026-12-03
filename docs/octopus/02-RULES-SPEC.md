@@ -265,7 +265,7 @@ trail[도착 칸] = { t: turn, d: turn + trailDuration(W) }
 
 - 문어 위치, **수분**, 남은 먹물
 - 카트 위치(정렬)
-- 적마다: 위치, facing, mode, idx, stepDir, `last - turn`, approach 목표, blind
+- 적마다: 위치, facing, mode, idx, stepDir, `last - turn` (8턴보다 오래됐으면 "따라간 적 없음"과 같은 값. 젖은 자국은 8턴 안에 찍힌 것뿐이라 움직임이 같다. 안 합치면 기다리기만 해도 상태가 끝없이 늘어 탐색이 안 끝난다), approach 목표, blind
 - 젖은 자국마다: 칸, `t - turn`, `d - turn` (마른 자국은 제외)
 
 `status`가 `'dried'`나 `'caught'`인 상태는 더 펼치지 않는다. `art`와 `moves`는 키에 넣지 않는다.
@@ -348,52 +348,63 @@ cartFixed?: bool        // 카트를 밀 수 없음
 | 15 | B2 | `o2g_pool_beat.gd` | 물속 한 박자 | 6 | 새 연습 방 | `water`, `wait`, `enemy` |
 | 16 | B2 | `o2c_wait_pool.gd` | 숨죽이기 | 7 |  | `water`, `wait` |
 | 17 | B2 | `o3b_two.gd` | 2인 1조 | 8 |  | `water`, `enemy` |
-| 18 | B2 | `o2_observe.gd` | 관찰실 | 10 | **trail_lure** (보여 주기) | `water`, `lure` |
-| 19 | B2 | `o2h_one_step.gd` | 한 발만 | 6 | 새 연습 방 | `lure` |
-| 20 | B2 | `o2i_this_way.gd` | 저쪽이야 | 7 | 새 연습 방 | `water`, `lure` |
-| 21 | B2 | `o2d_lure_corner.gd` | 모퉁이 미끼 | 9 |  | `water`, `lure` |
-| 22 | B2 | `o3e_fresh_foot.gd` | 갓 적신 발 | 8 | **trail_strength** (스스로 풀기) 새 연습 방 | `water`, `lure`, `wet_timing` |
-| 23 | B2 | `o3f_wet_start.gd` | 촉촉한 발 | 9 | 새 연습 방 | `water`, `lure`, `wet_timing` |
-| 24 | B2 | `o3c_lure2.gd` | 물기 많은 날 | 12 |  | `water`, `lure`, `wet_timing` |
-| 25 | B2 | `o3d_lure_long.gd` | 진한 발자국 | 13 |  | `water`, `lure`, `wet_timing` |
-| 26 | B3 | `o4a_push_show.gd` | 실험 카트 | 4 | **cart_push** (보여 주기) |  |
-| 27 | B3 | `o4e_shove.gd` | 밀고 가기 | 6 | 새 연습 방 | `push` |
-| 28 | B3 | `o4f_side_lane.gd` | 옆길 열기 | 6 | 새 연습 방 | `push`, `enemy` |
-| 29 | B3 | `o4b_push.gd` | 비좁은 통로 | 7 |  | `water` |
-| 30 | B3 | `o4c_block_show.gd` | 가림막 | 6 | **cart_block** (보여 주기) | `statue` |
-| 31 | B3 | `o4g_cart_shield.gd` | 카트 방패 | 6 | 새 연습 방 | `statue`, `enemy` |
-| 32 | B3 | `o4d_cart_shelf.gd` | 선반 사이 | 8 | 카트를 순찰 줄로 밀어 넣기 (2026-12-02 교체) | `water`, `statue` |
-| 33 | B3 | `o2b_cart_intro.gd` | 카트 한 대면 충분 | 11 |  | `water`, `statue` |
-| 34 | B3 | `o4h_cart_lane.gd` | 길막이 | 12 | 새 연습 방 | `water`, `statue` |
-| 35 | B3 | `o3_cart.gd` | 장비 보관실 | 15 |  | `water`, `statue` |
-| 36 | B4 | `o6g_ink_show.gd` | 먹물 발사 | 7 | **ink_blind** (보여 주기) | `water`, `tube`, `ink_blind` |
-| 37 | B4 | `o6d_ink_cam.gd` | 렌즈에 먹물 | 9 |  | `water`, `tube`, `ink_blind` |
-| 38 | B4 | `o6h_ink_two_cams.gd` | 두 대, 한 발 | 10 |  | `water`, `tube`, `ink_blind` |
-| 39 | B4 | `o6i_bait_show.gd` | 먹물 미끼 | 7 | **ink_bait** (보여 주기) | `water`, `tube`, `ink_bait` |
-| 40 | B4 | `o6c_ink.gd` | 길목 지킴이 | 7 |  | `water`, `tube`, `ink_bait` |
-| 41 | B4 | `o6e_ink_patrol.gd` | 먹물 냄새 | 7 |  | `water`, `tube`, `ink_bait` |
-| 42 | B4 | `o6f_ink_review.gd` | 시약 선반 | 9 |  | `water`, `tube`, `ink_bait` |
-| 43 | B5 | `o7a_claw.gd` | 천장의 집게 | 8 | **claw** (보여 주기) | `lure` |
-| 44 | B5 | `o7f_claw_come.gd` | 집게 꾀기 | 6 | 새 연습 방 | `lure` |
-| 45 | B5 | `o7g_claw_lead.gd` | 집게 산책 | 9 | 새 연습 방 | `lure` |
-| 46 | B5 | `o7c_claw_two.gd` | 수조 두 개 | 10 |  | `lure` |
-| 47 | B5 | `o7h_zap_show.gd` | 찌릿한 물 | 8 | **shock** (보여 주기) 새 연습 방 | `lure`, `shock` |
-| 48 | B5 | `o7i_dry_spot.gd` | 마른 바닥 | 9 | 새 연습 방 | `lure`, `shock` |
-| 49 | B5 | `o7d_shock_show.gd` | 젖은 바닥 | 13 |  | `lure`, `shock` |
-| 50 | B5 | `o7e_shock.gd` | 감전 주의 | 14 |  | `lure`, `shock` |
-| 51 | B5 | `o7b_boss.gd` | 포획 로봇팔 | 18 |  | `lure` |
-| 52~91 | M1~M5 | `m*.gd` | 2부 어시장 40방 (15-5절 표) |  | `ice` `hose` `hose_erase` |  |
-| 도전 | B2 | `o4_pair.gd` | 야간 당직실 | 14 | | `water`, `lure` |
-| 도전 | B3 | `o5_center.gd` | 중앙 수조실 | 16 | | `water`, `lure`, `statue` |
+| 18 | B2 | `o3g_night_shift.gd` | 야근 교대 | 11 | 새 방 (2026-12-04) | `water`, `wait`, `enemy` |
+| 19 | B3 | `o2_observe.gd` | 관찰실 | 10 | **trail_lure** (보여 주기) | `water`, `lure` |
+| 20 | B3 | `o2h_one_step.gd` | 한 발만 | 6 | 새 연습 방 | `lure` |
+| 21 | B3 | `o2i_this_way.gd` | 저쪽이야 | 7 | 새 연습 방 | `water`, `lure` |
+| 22 | B3 | `o2d_lure_corner.gd` | 모퉁이 미끼 | 9 |  | `water`, `lure` |
+| 23 | B3 | `o3e_fresh_foot.gd` | 갓 적신 발 | 8 | **trail_strength** (스스로 풀기) 새 연습 방 | `water`, `lure`, `wet_timing` |
+| 24 | B3 | `o3f_wet_start.gd` | 촉촉한 발 | 9 | 새 연습 방 | `water`, `lure`, `wet_timing` |
+| 25 | B3 | `o3c_lure2.gd` | 물기 많은 날 | 12 |  | `water`, `lure`, `wet_timing` |
+| 26 | B3 | `o3d_lure_long.gd` | 진한 발자국 | 13 |  | `water`, `lure`, `wet_timing` |
+| 27 | B4 | `o4a_push_show.gd` | 실험 카트 | 4 | **cart_push** (보여 주기) |  |
+| 28 | B4 | `o4e_shove.gd` | 밀고 가기 | 6 | 새 연습 방 | `push` |
+| 29 | B4 | `o4f_side_lane.gd` | 옆길 열기 | 6 | 새 연습 방 | `push`, `enemy` |
+| 30 | B4 | `o4b_push.gd` | 비좁은 통로 | 7 |  | `water` |
+| 31 | B4 | `o4c_block_show.gd` | 가림막 | 6 | **cart_block** (보여 주기) | `statue` |
+| 32 | B4 | `o4g_cart_shield.gd` | 카트 방패 | 6 | 새 연습 방 | `statue`, `enemy` |
+| 33 | B4 | `o4d_cart_shelf.gd` | 선반 사이 | 8 | 카트를 순찰 줄로 밀어 넣기 (2026-12-02 교체) | `water`, `statue` |
+| 34 | B4 | `o2b_cart_intro.gd` | 카트 한 대면 충분 | 11 |  | `water`, `statue` |
+| 35 | B4 | `o4h_cart_lane.gd` | 길막이 | 12 | 새 연습 방 | `water`, `statue` |
+| 36 | B4 | `o3_cart.gd` | 장비 보관실 | 15 |  | `water`, `statue` |
+| 37 | B5 | `o6g_ink_show.gd` | 먹물 발사 | 7 | **ink_blind** (보여 주기) | `water`, `tube`, `ink_blind` |
+| 38 | B5 | `o6j_blind_easy.gd` | 눈 가리기 | 5 | 새 방 (2026-12-04) | `tube`, `ink_blind` |
+| 39 | B5 | `o6d_ink_cam.gd` | 렌즈에 먹물 | 9 |  | `water`, `tube`, `ink_blind` |
+| 40 | B5 | `o6h_ink_two_cams.gd` | 두 대, 한 발 | 10 |  | `water`, `tube`, `ink_blind` |
+| 41 | B5 | `o6i_bait_show.gd` | 먹물 미끼 | 7 | **ink_bait** (보여 주기) | `water`, `tube`, `ink_bait` |
+| 42 | B5 | `o6k_bait_easy.gd` | 먹물 심부름 | 5 | 새 방 (2026-12-04) | `tube`, `ink_bait` |
+| 43 | B5 | `o6c_ink.gd` | 길목 지킴이 | 7 |  | `water`, `tube`, `ink_bait` |
+| 44 | B5 | `o6e_ink_patrol.gd` | 먹물 냄새 | 7 |  | `water`, `tube`, `ink_bait` |
+| 45 | B5 | `o6f_ink_review.gd` | 시약 선반 | 9 |  | `water`, `tube`, `ink_bait` |
+| 46 | B5 | `o6l_ink_both.gd` | 한 발 두 몫 | 10 | 새 방 (2026-12-04) | `water`, `tube`, `ink_blind`, `ink_bait` |
+| 47 | B5 | `o6m_ink_final.gd` | 실험실 출구 | 13 | 새 방 (2026-12-04) | `water`, `tube`, `lure` |
+| 48 | B6 | `o7a_claw.gd` | 천장의 집게 | 8 | **claw** (보여 주기) | `lure` |
+| 49 | B6 | `o7f_claw_come.gd` | 집게 꾀기 | 6 | 새 연습 방 | `lure` |
+| 50 | B6 | `o7g_claw_lead.gd` | 집게 산책 | 9 | 새 연습 방 | `lure` |
+| 51 | B6 | `o7c_claw_two.gd` | 수조 두 개 | 10 |  | `lure` |
+| 52 | B6 | `o7h_zap_show.gd` | 찌릿한 물 | 8 | **shock** (보여 주기) 새 연습 방 | `lure`, `shock` |
+| 53 | B6 | `o7i_dry_spot.gd` | 마른 바닥 | 9 | 새 연습 방 | `lure`, `shock` |
+| 54 | B6 | `o7d_shock_show.gd` | 젖은 바닥 | 13 |  | `lure`, `shock` |
+| 55 | B6 | `o7e_shock.gd` | 감전 주의 | 14 |  | `lure`, `shock` |
+| 56 | B6 | `o7b_boss.gd` | 포획 로봇팔 | 18 |  | `lure` |
+| 57~96 | M1~M5 | `m*.gd` | 2부 어시장 40방 (15-5절 표) |  | `ice` `hose` `hose_erase` |  |
+| 도전 | B3 | `o4_pair.gd` | 야간 당직실 | 14 | | `water`, `lure` |
+| 도전 | B4 | `o5_center.gd` | 중앙 수조실 | 16 | | `water`, `lure`, `statue` |
 
 카메라 규칙을 바꾸면서(2026-12-01, 5절: 돈 뒤에만 봄) 7·8·25·26·27번 방은 카메라 없이 또는 먹물 없이도 풀리게 돼서 생성기로 다시 뽑았다. 8번은 par 7 → 9. 26·27번은 너무 쉬워져서(솔버 상태 62, 16개) par 8 이상·상태 수 많은 후보로 한 번 더 뽑았다: 26번 par 9 (상태 2284), 27번 par 10 (상태 3873).
+
+**2026-12-04 레벨 검토 반영 (1부 51 → 56방).** 새 요소·규칙 없음.
+- **구역을 나눴다:** 16방이던 B2를 연구원·기다리기(B2, 9방)와 물자국(B3, 8방)으로 나누고, 카트 B4, 먹물 B5, 집게 B6으로 하나씩 밀었다. 도전 방 구역도 맞췄다 (`o4_pair` B3, `o5_center` B4)
+- **B2 끝 방** `o3g`(11수): 연구원 둘. 자국 유인을 배우기 전이라, 유인 없이도 같은 수로 풀리는 방만 골랐다 (생성기 `nolure=1`)
+- **먹물 구역:** 소개 방 뒤에 5수짜리 연습 방을 하나씩(`o6j` 눈가림, `o6k` 미끼) 넣고, 한 발이 눈가림과 미끼를 모두 해야 하는 방(`o6l`)과 끝 방(`o6m` 13수, 먹물 + 자국 유인)을 더했다
+- 아래 2026-12-03 메모의 "B1~B5"는 나누기 전 구역이다
 
 **2026-12-03 플레이 테스트: 1부가 요소를 너무 빨리 넘긴다.** 요소 하나에 익숙해질 만하면 다음 요소가 나와서 어렵다는 의견. 새 요소·규칙 없이 연습 방 15개를 넣어 36 → 51방이 됐다.
 - 순서는 보여 주기 → 아주 쉬운 혼자 풀기 → 조금 어려운 혼자 풀기 → 섞기. 연습이 얇던 연구원, 물에서 기다리기, 자국 유인·세기, 카트, 집게, 감전에 넣었다
 - 자국 세기와 감전은 처음 만나는 방이 12·13수로 어려웠다. 8수짜리 새 방(`o3e`, `o7h`)이 처음 소개하고, 예전 첫 방(`o3c`, `o7d`)은 뒤의 연습 방이 됐다 (`teach`·대사도 옮김)
 - 16수짜리 08번 수조(`o1_tank`)는 B1 끝으로, 카트 11수 방(`o2b`)은 선반 사이 뒤로 옮기고, 15수 장비 보관실 앞에 12수 방을 넣었다
 - 레벨 id는 그대로다. "마지막에 연 방"은 번호 대신 id(`last_id`)로 저장하고, 번호만 있는 예전 저장은 `src/ui/old_order.gd`가 예전 순서로 풀어 준다
-- **이 줄 아래와 15절의 날짜가 적힌 메모에 나오는 방 번호는 2026-12-03 이전 번호다** (2부는 지금 번호 = 예전 번호 + 15)
+- **이 줄 아래와 15절의 날짜가 적힌 메모에 나오는 방 번호는 2026-12-03 이전 번호다** (2부는 지금 번호 = 예전 번호 + 20)
 
 **2026-12-02 플레이 테스트 반영:**
 - 8번 방부터 대기가 필요한데 12번에서야 대기를 알려 줬다. 6번 카메라 보여 주기 방에서 "카메라가 다음에 볼 칸 앞에서 한 턴 가만히" 하도록 바꿨다 (카메라는 돈 다음에만 보므로 다음에 볼 칸에 서 있을 때만 잡힌다). 8번이 처음 혼자 기다리는 방, 12번은 연구원 + 물 위에서 기다리기
@@ -502,71 +513,71 @@ hoses?: [{ x, y, dir, period, phase }]
 5. `I`로 이동 → `frozen`, `water = MAX`, 자국 없음. 다음 이동 시도 → 불가능 (턴·수분 그대로). 대기 → `frozen = false`
 6. 연구원이 따라오던 자국이 물줄기에 지워짐 → 다음 행동에서 `lost`
 
-### 15-5. 방 구성 (40개, 52~91번)
+### 15-5. 방 구성 (40개, 57~96번)
 
-2026-12-02 사용자 결정: 2부는 1부(당시 36방, 지금 51방)보다 많게. 처음 10방(옛 37~46번)은 플레이해 보고 좋다고 해서 그대로 두고, 생성기로 30방을 더해 40방으로 늘렸다. 먹물은 1부에서 배웠으므로 M1부터 바로 쓴다 (다시 가르치지 않음).
+2026-12-02 사용자 결정: 2부는 1부(당시 36방, 지금 56방)보다 많게. 처음 10방(옛 37~46번)은 플레이해 보고 좋다고 해서 그대로 두고, 생성기로 30방을 더해 40방으로 늘렸다. 먹물은 1부에서 배웠으므로 M1부터 바로 쓴다 (다시 가르치지 않음).
 
 **구역 (UI 지도에 표시하는 id와 이름):**
 
 | id | 이름 | 방 | 물 | 내용 |
 | --- | --- | --- | --- | --- |
-| `M1` | 활어 골목 | 52~59 | 웅덩이 | 1부 복습: 상인·고양이(연구원), 좌판 주인(카메라), 상자(카트), 먹물 눈가림·미끼, 자국 유인·세기, 기다리기 |
-| `M2` | 얼음 창고 | 60~67 | 웅덩이 조금 + 얼음 | 얼음 보여 주기 → 혼자 → 상인·좌판 주인·고양이·먹물·상자와 섞기 |
-| `M3` | 경매장 | 68~75 | 웅덩이 조금 + 호스 | 호스 보여 주기 → 혼자 → 자국 지우기 → 섞기. 끝은 옛 46번 "경매장"(중간 클라이맥스) |
-| `M4` | 냉동 창고 | 76~83 | **웅덩이 없음** (호스·얼음만) | 호스 + 얼음 + 1부 요소 (먹물 미끼·눈가림, 고양이, 좌판 주인 둘, 상자, 기다리기) |
-| `M5` | 위판장 | 84~91 | **웅덩이 없음** | 다 섞기 (적 2~4). 마지막 91번 "마지막 하수구"가 챕터 끝 방 |
+| `M1` | 활어 골목 | 57~64 | 웅덩이 | 1부 복습: 상인·고양이(연구원), 좌판 주인(카메라), 상자(카트), 먹물 눈가림·미끼, 자국 유인·세기, 기다리기 |
+| `M2` | 얼음 창고 | 65~72 | 웅덩이 조금 + 얼음 | 얼음 보여 주기 → 혼자 → 상인·좌판 주인·고양이·먹물·상자와 섞기 |
+| `M3` | 경매장 | 73~80 | 웅덩이 조금 + 호스 | 호스 보여 주기 → 혼자 → 자국 지우기 → 섞기. 끝은 옛 46번 "경매장"(중간 클라이맥스) |
+| `M4` | 냉동 창고 | 81~88 | **웅덩이 없음** (호스·얼음만) | 호스 + 얼음 + 1부 요소 (먹물 미끼·눈가림, 고양이, 좌판 주인 둘, 상자, 기다리기) |
+| `M5` | 위판장 | 89~96 | **웅덩이 없음** | 방마다 다른 걸 묻는다: 미끼 → 순찰 → 눈가림 → 자국 지우기 → 기다리기 → 상자 → 유인 (2026-12-04 개편). 마지막 96번 "마지막 하수구"가 챕터 끝 방 |
 
 | # | 구역 | 파일 | 이름 | 물 | par | `teach` | `requires` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 52 | M1 활어 골목 | `m1a_alley.gd` | 활어 골목 | 웅덩이 | 9 |  | `water`, `enemy` |
-| 53 | M1 | `m1b_cat.gd` | 고양이 골목 | 웅덩이 | 8 |  | `water`, `lure` |
-| 54 | M1 | `m1c_stall.gd` | 좌판 사이 | 웅덩이 | 8 |  | `water`, `push`, `enemy` |
-| 55 | M1 | `m1d_cat_nap.gd` | 웅덩이 낮잠 | 웅덩이 | 9 |  | `water`, `wait`, `enemy` |
-| 56 | M1 | `m1e_stall_ink.gd` | 먹물 한 방울 | 웅덩이 | 8 |  | `water`, `tube`, `ink_blind` |
-| 57 | M1 | `m1f_cat_bait.gd` | 먹물 생선 | 웅덩이 | 8 |  | `water`, `tube`, `ink_bait` |
-| 58 | M1 | `m1g_strong_trail.gd` | 진한 발자국 | 웅덩이 | 10 |  | `water`, `lure`, `wet_timing` |
-| 59 | M1 | `m1h_box_alley.gd` | 상자 더미 | 웅덩이 | 10 |  | `water`, `statue`, `enemy` |
-| 60 | M2 얼음 창고 | `m2a_ice_show.gd` | 얼음 진열대 | 웅덩이·얼음 | 9 | **ice** (보여 주기) | `ice` |
-| 61 | M2 | `m2e_ice_solo.gd` | 얼음 한 칸 | 얼음 | 8 |  | `ice` |
-| 62 | M2 | `m2b_ice_merchant.gd` | 꽁꽁 생선 | 얼음 | 10 |  | `ice`, `enemy` |
-| 63 | M2 | `m2f_ice_stall.gd` | 얼음과 두리번 | 웅덩이·얼음 | 9 |  | `ice`, `enemy` |
-| 64 | M2 | `m2h_ice_cat.gd` | 고양이와 얼음 | 웅덩이·얼음 | 9 |  | `ice`, `enemy` |
-| 65 | M2 | `m2i_ice_ink.gd` | 얼음과 먹물 | 얼음 | 10 |  | `ice`, `tube` |
-| 66 | M2 | `m2g_ice_box.gd` | 얼음 상자 | 얼음 | 10 |  | `ice`, `statue` |
-| 67 | M2 | `m2j_ice_mix.gd` | 냉기 통로 | 얼음 | 10 |  | `ice`, `enemy` |
-| 68 | M3 경매장 | `m2c_hose_show.gd` | 물 뿌리는 시간 | 웅덩이·호스 | 10 | **hose** (보여 주기) | `hose` |
-| 69 | M3 | `m3d_hose_solo.gd` | 물줄기 기다리기 | 호스 | 9 |  | `hose` |
-| 70 | M3 | `m2d_hose_erase.gd` | 물청소 | 호스 | 10 | **hose_erase** (스스로 풀기) | `hose`, `hose_erase`, `enemy` |
-| 71 | M3 | `m3a_auction_gate.gd` | 경매장 입구 | 얼음·호스 | 9 |  | `hose`, `ice` |
-| 72 | M3 | `m3e_hose_stall.gd` | 경매 대기줄 | 웅덩이·호스 | 10 |  | `hose`, `enemy` |
-| 73 | M3 | `m3b_auction_back.gd` | 경매장 뒷길 | 호스 | 11 |  | `hose`, `tube` |
-| 74 | M3 | `m3f_hose_box.gd` | 상자 물막이 | 웅덩이·호스 | 13 |  | `hose`, `statue` |
-| 75 | M3 | `m3c_auction.gd` | 경매장 | 얼음·호스 | 12 |  | `hose`, `ice`, `enemy` |
-| 76 | M4 냉동 창고 | `m4a_cold_ink.gd` | 냉동 창고 입구 | 호스 | 11 |  | `hose`, `tube`, `ink_bait` |
-| 77 | M4 | `m4b_cold_wait.gd` | 냉동 선반 | 얼음·호스 | 10 |  | `hose`, `ice`, `wait` |
-| 78 | M4 | `m4c_cold_cat.gd` | 냉동 고양이 | 얼음·호스 | 11 |  | `hose`, `ice`, `enemy` |
-| 79 | M4 | `m4e_ice_cave.gd` | 얼음 굴 | 얼음·호스 | 11 |  | `hose`, `ice`, `wait` |
-| 80 | M4 | `m4d_cold_blind.gd` | 얼음 너머 | 얼음·호스 | 12 |  | `hose`, `tube`, `ink_blind` |
-| 81 | M4 | `m4h_fish_box.gd` | 생선 상자 | 얼음 | 12 |  | `ice`, `statue` |
-| 82 | M4 | `m4f_cold_stalls.gd` | 두 좌판 | 얼음·호스 | 13 |  | `hose`, `ice`, `enemy` |
-| 83 | M4 | `m4g_cold_box.gd` | 얼린 상자 | 얼음·호스 | 13 |  | `ice`, `statue` |
-| 84 | M5 위판장 | `m5a_dock_gate.gd` | 위판장 입구 | 얼음·호스 | 12 |  | `hose`, `tube`, `ink_bait` |
-| 85 | M5 | `m5d_dock_cat.gd` | 생선 지키는 고양이 | 얼음·호스 | 12 |  | `hose`, `ice`, `enemy` |
-| 86 | M5 | `m5e_dock_twins.gd` | 갈림 통로 | 얼음·호스 | 14 |  | `hose`, `ice`, `enemy` |
-| 87 | M5 | `m5b_dock_pair.gd` | 두 상인 | 얼음·호스 | 14 |  | `hose`, `ice`, `wait`, `lure` |
-| 88 | M5 | `m5c_dock_watch.gd` | 감시하는 눈 | 얼음·호스 | 14 |  | `hose`, `ice`, `enemy` |
-| 89 | M5 | `m5f_dock_hall.gd` | 생선 저울 | 얼음·호스 | 14 |  | `hose`, `ice`, `enemy` |
-| 90 | M5 | `m5g_dock_ring.gd` | 좌판 넷 | 얼음·호스 | 14 |  | `hose`, `ice`, `enemy` |
-| 91 | M5 | `m5h_finale.gd` | 마지막 하수구 | 얼음·호스 | 16 |  | `hose`, `ice`, `enemy` |
+| 57 | M1 활어 골목 | `m1a_alley.gd` | 활어 골목 | 웅덩이 | 9 |  | `water`, `enemy` |
+| 58 | M1 | `m1b_cat.gd` | 고양이 골목 | 웅덩이 | 8 |  | `water`, `lure` |
+| 59 | M1 | `m1c_stall.gd` | 좌판 사이 | 웅덩이 | 8 |  | `water`, `push`, `enemy` |
+| 60 | M1 | `m1d_cat_nap.gd` | 웅덩이 낮잠 | 웅덩이 | 9 |  | `water`, `wait`, `enemy` |
+| 61 | M1 | `m1e_stall_ink.gd` | 먹물 한 방울 | 웅덩이 | 8 |  | `water`, `tube`, `ink_blind` |
+| 62 | M1 | `m1f_cat_bait.gd` | 먹물 생선 | 웅덩이 | 8 |  | `water`, `tube`, `ink_bait` |
+| 63 | M1 | `m1g_strong_trail.gd` | 진한 발자국 | 웅덩이 | 10 |  | `water`, `lure`, `wet_timing` |
+| 64 | M1 | `m1h_box_alley.gd` | 상자 더미 | 웅덩이 | 10 |  | `water`, `statue`, `enemy` |
+| 65 | M2 얼음 창고 | `m2a_ice_show.gd` | 얼음 진열대 | 웅덩이·얼음 | 9 | **ice** (보여 주기) | `ice` |
+| 66 | M2 | `m2e_ice_solo.gd` | 얼음 한 칸 | 얼음 | 8 |  | `ice` |
+| 67 | M2 | `m2b_ice_merchant.gd` | 꽁꽁 생선 | 얼음 | 10 |  | `ice`, `enemy` |
+| 68 | M2 | `m2f_ice_stall.gd` | 얼음과 두리번 | 웅덩이·얼음 | 9 |  | `ice`, `enemy` |
+| 69 | M2 | `m2h_ice_cat.gd` | 고양이와 얼음 | 웅덩이·얼음 | 9 |  | `ice`, `enemy` |
+| 70 | M2 | `m2i_ice_ink.gd` | 얼음과 먹물 | 얼음 | 10 |  | `ice`, `tube` |
+| 71 | M2 | `m2g_ice_box.gd` | 얼음 상자 | 얼음 | 10 |  | `ice`, `statue` |
+| 72 | M2 | `m2j_ice_mix.gd` | 냉기 통로 | 얼음 | 10 |  | `ice`, `enemy` |
+| 73 | M3 경매장 | `m2c_hose_show.gd` | 물 뿌리는 시간 | 웅덩이·호스 | 10 | **hose** (보여 주기) | `hose` |
+| 74 | M3 | `m3d_hose_solo.gd` | 물줄기 기다리기 | 호스 | 9 |  | `hose` |
+| 75 | M3 | `m2d_hose_erase.gd` | 물청소 | 호스 | 10 | **hose_erase** (스스로 풀기) | `hose`, `hose_erase`, `enemy` |
+| 76 | M3 | `m3a_auction_gate.gd` | 경매장 입구 | 얼음·호스 | 9 |  | `hose`, `ice` |
+| 77 | M3 | `m3e_hose_stall.gd` | 경매 대기줄 | 웅덩이·호스 | 10 |  | `hose`, `enemy` |
+| 78 | M3 | `m3b_auction_back.gd` | 경매장 뒷길 | 호스 | 11 |  | `hose`, `tube` |
+| 79 | M3 | `m3f_hose_box.gd` | 상자 물막이 | 웅덩이·호스 | 13 |  | `hose`, `statue` |
+| 80 | M3 | `m3c_auction.gd` | 경매장 | 얼음·호스 | 12 |  | `hose`, `ice`, `enemy` |
+| 81 | M4 냉동 창고 | `m4a_cold_ink.gd` | 냉동 창고 입구 | 호스 | 11 |  | `hose`, `tube`, `ink_bait` |
+| 82 | M4 | `m4b_cold_wait.gd` | 냉동 선반 | 얼음·호스 | 10 |  | `hose`, `ice`, `wait` |
+| 83 | M4 | `m4c_cold_cat.gd` | 냉동 고양이 | 얼음·호스 | 11 |  | `hose`, `ice`, `enemy` |
+| 84 | M4 | `m4e_ice_cave.gd` | 얼음 굴 | 얼음·호스 | 11 |  | `hose`, `ice`, `wait` |
+| 85 | M4 | `m4d_cold_blind.gd` | 얼음 너머 | 얼음·호스 | 12 |  | `hose`, `tube`, `ink_blind` |
+| 86 | M4 | `m4h_fish_box.gd` | 생선 상자 | 얼음 | 12 |  | `ice`, `statue` |
+| 87 | M4 | `m4f_cold_stalls.gd` | 두 좌판 | 얼음·호스 | 13 |  | `hose`, `ice`, `enemy` |
+| 88 | M4 | `m4g_cold_box.gd` | 얼린 상자 | 얼음·호스 | 13 |  | `ice`, `statue` |
+| 89 | M5 위판장 | `m5a_dock_gate.gd` | 위판장 입구 | 얼음·호스 | 12 |  | `hose`, `tube`, `ink_bait` |
+| 90 | M5 | `m5d_dock_cat.gd` | 생선 지키는 고양이 | 얼음·호스 | 12 |  | `hose`, `ice`, `enemy` |
+| 91 | M5 | `m5i_dock_lens.gd` | 두 쌍의 눈 | 얼음·호스 | 13 |  | `ice`, `tube`, `ink_blind` |
+| 92 | M5 | `m5j_dock_sweep.gd` | 쓸린 자국 | 얼음·호스 | 13 |  | `hose`, `ice`, `hose_erase` |
+| 93 | M5 | `m5b_dock_pair.gd` | 두 상인 | 얼음·호스 | 14 |  | `hose`, `ice`, `wait`, `lure` |
+| 94 | M5 | `m5k_dock_crate.gd` | 나무 상자 | 얼음·호스 | 14 |  | `hose`, `ice`, `statue` |
+| 95 | M5 | `m5l_dock_stroll.gd` | 고양이 산책 | 얼음·호스 | 14 |  | `hose`, `lure` |
+| 96 | M5 | `m5h_finale.gd` | 마지막 하수구 | 얼음·호스 | 16 |  | `hose`, `ice`, `enemy` |
 
-- 후반(M4·M5, 76~91번)은 **바닥 물웅덩이가 없다.** 물은 호스와 얼음뿐이라 "물이 움직인다"가 이 챕터의 얼굴이다. 호스 기다리기만 반복되지 않게 생성기 `maxwait`(대기 2~3개 이하, 얼음에서 풀려나는 대기 포함)로 거른다
+- 후반(M4·M5, 81~96번)은 **바닥 물웅덩이가 없다.** 물은 호스와 얼음뿐이라 "물이 움직인다"가 이 챕터의 얼굴이다. 호스 기다리기만 반복되지 않게 생성기 `maxwait`(대기 2~3개 이하, 얼음에서 풀려나는 대기 포함)로 거른다
 - 경매장 방은 새 규칙 없이 좌판 주인(카메라 회전) 배치로 만든다. 경매 종 연출은 렌더 전용
-- `talk`은 한 줄 25자 이하 (`tests/run_tests.gd`가 확인). 구역 첫 방(52·60·68·76·84)과 끝 방(91)엔 꼭 있다
-- 가르치는 순서는 1부와 같다: 보여 주기(`guide`) → 혼자 → 섞기. 새 요소는 얼음(60 보여 주기, 61 혼자), 호스(68 보여 주기, 69 혼자), 자국 지우기(70)뿐이다
+- `talk`은 한 줄 25자 이하 (`tests/run_tests.gd`가 확인). 구역 첫 방(57·65·73·81·89)과 끝 방(96)엔 꼭 있다
+- 가르치는 순서는 1부와 같다: 보여 주기(`guide`) → 혼자 → 섞기. 새 요소는 얼음(65 보여 주기, 66 혼자), 호스(73 보여 주기, 74 혼자), 자국 지우기(75)뿐이다
 - par는 구역마다 조금씩 오른다: M1 8~10, M2 8~10, M3 9~12, M4 11~13, M5 12~16
 - 도전 방은 이번엔 넣지 않았다. 생성기 후보 중 par가 크고 되돌아가기·대기가 적은 방이 따로 나오지 않았다 (par 16 이상은 대기·되돌아가기가 많았다)
 
-> 아래 메모의 방 번호는 2026-12-03 이전 번호다 (지금 번호 = 예전 번호 + 15).
+> 아래 메모의 방 번호는 2026-12-03 이전 번호다 (지금 번호 = 예전 번호 + 20).
 
 - **2026-12-02 플레이 테스트: 부딪힘도 적이 움직인 뒤 판정 (5·6절).** 4단계의 같은 칸 잡힘을 없앴다. 78방을 다시 검사했더니 모든 방의 par와 필수 요소가 그대로였다 (바뀐 방 없음). 같은 날 함께 시도했던 "이번 턴 자국 무시"는 사용자 요청으로 되돌렸다.
 
@@ -581,7 +592,8 @@ hoses?: [{ x, y, dir, period, phase }]
 - 호스와 자국 유인(`lure`)을 함께 필수로 하는 방은 생성기에서 거의 나오지 않았다 (물줄기가 미끼 자국도 지우기 때문). 고양이 방은 M2·M4·M5에서는 "고양이 순찰 피하기"로 쓴다
 - 37~44번 몇 방은 `levels_check`가 "par ≤ 출구 최단거리 + 2" 경고를 낸다. 챕터 첫 복습 구역이라 일부러 쉽게 뒀다
 - 옛 42·43번(호스 보여 주기, 물청소)은 파일 이름(`m2c_`, `m2d_`)은 그대로 두고 `floor`만 M3으로 옮겼다
-- 2026-12-03: 91번(옛 76번)은 상인 하나의 순찰로가 좌판 주인 칸에 막혀 안 움직였다. 순찰로를 바꿔 고쳤다 (par 16 그대로). `levels_check`와 생성기가 이제 막힌 순찰로도 거른다 (`stuck_patrols`)
+- 2026-12-03: "마지막 하수구"(옛 76번)는 상인 하나의 순찰로가 좌판 주인 칸에 막혀 안 움직였다. 순찰로를 바꿔 고쳤다 (par 16 그대로). `levels_check`와 생성기가 이제 막힌 순찰로도 거른다 (`stuck_patrols`)
+- 2026-12-04: M5의 여섯 방이 모두 "호스 + 얼음 + 적 피하기"라 비슷하다는 검토. 갈림 통로·감시하는 눈·생선 저울·좌판 넷을 빼고 눈가림(`m5i`)·자국 지우기(`m5j`)·상자(`m5k`)·자국 유인(`m5l`) 방을 넣었다. 뺀 방이 마지막으로 연 방이던 저장은 `src/ui/old_order.gd`의 `REPLACED`가 새 방으로 이어 준다
 
 ## 미정 사항
 

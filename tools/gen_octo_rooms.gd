@@ -19,6 +19,7 @@ extends SceneTree
 #   market=1: theme market, 연구원 look merchant(또는 look=cat), 카메라 look stall 을 붙여 출력
 #   쉬운 연습 방용: cells=10-15 (길 칸 수), dist=4 (시작~출구 최소 거리), maxstates=N (솔버가 펼친 상태가 적은 방만)
 #   tanks=N: 집게 방 (유리 수조 N개, 보스 체력 N. 명세 9-B)
+#   nolure=1: 최단 풀이가 자국 유인에 기대지 않는 방만 (유인을 배우기 전 구역용)
 #   noback=1 이면 풀이에 바로 되돌아가기(→← 등)가 있는 방은 버린다
 # 출력된 방은 사람이 보고 다듬은 뒤 levels_check 로 다시 검증한다.
 # 속도: 싼 검사부터 한다. 출구까지 걸어서 못 가는 방은 솔버 전에 버리고,
@@ -341,6 +342,10 @@ func _init() -> void:
 			continue
 		if args.has("maxwait") and r["path"].count(Rules.WAIT) > int(args["maxwait"]):
 			stats["par"] += 1
+			continue
+		# nolure=1: 자국 유인을 배우기 전의 방. 물자국이 안 남아도 같은 수로 풀려야 한다
+		if args.get("nolure", "0") == "1" and not solve(variant(def, "lure"), par)["ok"]:
+			stats["need"] += 1
 			continue
 		var relaxed_bad := false
 		for mech in needs:

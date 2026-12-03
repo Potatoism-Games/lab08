@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o3e-fresh-foot",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B3",
 	"title": "갓 적신 발",
 	"tip": "막 물에서 나온 발자국은 오래 가요.",
 	"talk": ["물에서 막 나오니까 자국이 진하네.", "진할수록 오래 남는구나…"],

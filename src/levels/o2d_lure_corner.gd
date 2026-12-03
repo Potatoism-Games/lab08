@@ -4,7 +4,7 @@ extends RefCounted
 const DEF := {
 	"id": "o2d-lure-corner",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B3",
 	"title": "모퉁이 미끼",
 	"tip": "발자국으로 저쪽까지 꾀어내기.",
 	"map": [

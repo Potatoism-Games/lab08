@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o2i-this-way",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B3",
 	"title": "저쪽이야",
 	"tip": "발자국은 저쪽, 나는 이쪽.",
 	"map": [

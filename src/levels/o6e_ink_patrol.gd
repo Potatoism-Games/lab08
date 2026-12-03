@@ -1,11 +1,11 @@
 extends RefCounted
 
-# 문어 버전 2구역(B2 화학 실험실): 순찰 연구원 앞에 먹물.
+# 문어 버전 B5 화학 실험실: 순찰 연구원 앞에 먹물.
 # 생성기(tools/gen_octo_rooms.gd)로 뽑고 풀이가 깔끔한 것을 골랐다.
 const DEF := {
 	"id": "o6e-ink-patrol",
 	"rules": "octopus",
-	"floor": "B4",
+	"floor": "B5",
 	"title": "먹물 냄새",
 	"tip": "먹물 튄 쪽으로 연구원이 가요.",
 	"map": [

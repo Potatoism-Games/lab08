@@ -4,7 +4,7 @@ extends RefCounted
 const DEF := {
 	"id": "o7d-shock-show",
 	"rules": "octopus",
-	"floor": "B5",
+	"floor": "B6",
 	"title": "젖은 바닥",
 	"tip": "물이 어디까지 이어졌는지 보고 들어가요.",
 	"map": [

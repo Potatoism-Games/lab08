@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o7i-dry-spot",
 	"rules": "octopus",
-	"floor": "B5",
+	"floor": "B6",
 	"title": "마른 바닥",
 	"tip": "집게가 칠 때는 마른 바닥에.",
 	"map": [

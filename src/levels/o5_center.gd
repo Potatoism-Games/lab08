@@ -7,7 +7,7 @@ extends RefCounted
 const DEF := {
 	"id": "o5-center",
 	"rules": "octopus",
-	"floor": "B3",
+	"floor": "B4",
 	"title": "중앙 수조실",
 	"tip": "배운 걸 다 써요.",
 	"map": [

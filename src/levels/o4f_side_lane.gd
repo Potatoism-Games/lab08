@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o4f-side-lane",
 	"rules": "octopus",
-	"floor": "B3",
+	"floor": "B4",
 	"title": "옆길 열기",
 	"tip": "카트를 밀면 새 길이 생겨요.",
 	"map": [

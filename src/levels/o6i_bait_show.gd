@@ -4,7 +4,7 @@ extends RefCounted
 const DEF := {
 	"id": "o6i-bait-show",
 	"rules": "octopus",
-	"floor": "B4",
+	"floor": "B5",
 	"title": "먹물 미끼",
 	"tip": "먹물 자국도 연구원이 따라와요.",
 	"talk": ["먹물 냄새로도 낚이려나?"],

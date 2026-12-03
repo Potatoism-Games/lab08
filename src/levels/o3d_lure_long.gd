@@ -4,7 +4,7 @@ extends RefCounted
 const DEF := {
 	"id": "o3d-lure-long",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B3",
 	"title": "진한 발자국",
 	"tip": "웅덩이 들렀다가 일부러 흘리고 가요.",
 	"map": [

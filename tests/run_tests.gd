@@ -481,7 +481,9 @@ func test_old_saves() -> void:
 		check(not ids.has(d["id"]), "방 id '%s' 는 하나뿐" % d["id"])
 		ids[d["id"]] = true
 	for id in OldOrder.IDS:
-		check(ids.has(id), "예전 방 '%s' 가 남아 있음 (별·스킨·이어하기가 id 로 묶임)" % id)
+		check(ids.has(OldOrder.current(id)), "예전 방 '%s' 가 남아 있거나 이어받은 방이 있음" % id)
+	for id in OldOrder.REPLACED:
+		check(not ids.has(id), "바뀐 방 '%s' 의 예전 id 는 다시 쓰지 않음" % id)
 	for skin in preload("res://src/game/skins.gd").LIST:
 		if typeof(skin.get("room")) == TYPE_STRING:
 			check(ids.has(skin["room"]), "스킨 '%s' 를 여는 방이 있음" % skin["id"])
@@ -552,3 +554,15 @@ func test_levels() -> void:
 	var a = play(L2, p2)
 	var b = play(L2, p2)
 	check(Rules.state_key(a) == Rules.state_key(b), "결정적")
+	# 오래된 last 는 따라간 적 없음과 같은 키 (안 그러면 기다리기만 해도 상태가 끝없이 늘어 탐색이 안 끝남)
+	var Lk = Rules.parse_level({"rules": "octopus", "map": ["#######", "#S~...#", "####.E#", "#######"],
+		"guards": [{"type": "aide", "path": [[4, 1], [5, 1]]}]})
+	var k1 = Rules.create_state(Lk)
+	var k2 = Rules.create_state(Lk)
+	k1.turn = 40
+	k2.turn = 60
+	k1.guards[0].last = 20
+	k2.guards[0].last = 20
+	check(Rules.state_key(k1) == Rules.state_key(k2), "상태 키: 오래 전에 따라간 자국은 같은 상태")
+	k2.guards[0].last = 59
+	check(Rules.state_key(k1) != Rules.state_key(k2), "상태 키: 방금 따라간 자국은 다른 상태")

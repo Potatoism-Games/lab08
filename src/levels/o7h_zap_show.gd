@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o7h-zap-show",
 	"rules": "octopus",
-	"floor": "B5",
+	"floor": "B6",
 	"title": "찌릿한 물",
 	"tip": "집게가 물을 치면, 이어진 물이 전부 찌릿.",
 	"talk": ["바닥이 다 물이야… 왠지 불안해.", "집게가 물을 치면… 찌릿하겠지?"],

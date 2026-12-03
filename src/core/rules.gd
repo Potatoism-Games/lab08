@@ -845,6 +845,14 @@ static func step_alive(L: Level, s: State, a: int) -> State:
 const _COLOR_ID := {"": 0, "Y": 1, "R": 2, "B": 3}
 const _MODE_ID := {"patrol": 0, "approach": 1, "track": 2, "lost": 3}
 const _NO_LAST := -1000000
+const _LAST_AGE := 8  # 젖은 자국은 아무리 오래돼도 8턴 안에 찍힌 것이다 (먹물·빨강)
+
+
+## 마지막으로 따라간 자국이 얼마나 됐나 (상태 키용). 지금 젖어 있을 수 있는 어떤 자국보다도 오래됐으면
+## "따라간 적 없음"과 똑같이 움직이므로 같은 값으로 합친다. 안 합치면 기다리기만 해도 값이 끝없이 커져
+## 탐색이 끝나지 않는다 (풀이 없는 방을 "판정 불가"로 만들던 원인)
+static func _last_age(last: int, turn: int) -> int:
+	return last - turn if last >= 0 and turn - last <= _LAST_AGE else _NO_LAST
 
 
 ## 솔버용 상태 키 (02-RULES-SPEC 10절). state_key_text 와 같은 정보를 정수 배열로 담는다.
@@ -867,12 +875,12 @@ static func state_key(s: State) -> PackedInt32Array:
 		if g.type == "aide":
 			var appr: bool = g.mode == "approach"
 			k.append((_MODE_ID[g.mode] << 16) | (g.idx << 2) | (g.step_dir + 1))
-			k.append(g.last - s.turn if g.last >= 0 else _NO_LAST)
+			k.append(_last_age(g.last, s.turn))
 			k.append(((g.tx << 8) | g.ty) if appr else -1)
 		else:
 			k.append(-2)
 	if s.has_boss:
-		k.append_array([7, s.bx, s.by, s.btx, s.bty, s.bhp, s.blast - s.turn if s.blast >= 0 else _NO_LAST])
+		k.append_array([7, s.bx, s.by, s.btx, s.bty, s.bhp, _last_age(s.blast, s.turn)])
 		var bk := PackedInt32Array()
 		for b in s.broken:
 			bk.append((b.x << 8) | b.y)

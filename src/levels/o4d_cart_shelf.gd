@@ -6,7 +6,7 @@ extends RefCounted
 const DEF := {
 	"id": "o4d-cart-shelf",
 	"rules": "octopus",
-	"floor": "B3",
+	"floor": "B4",
 	"title": "선반 사이",
 	"tip": "카트를 밀어 넣어 눈을 가려요.",
 	"map": [

@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o3f-wet-start",
 	"rules": "octopus",
-	"floor": "B2",
+	"floor": "B3",
 	"title": "촉촉한 발",
 	"tip": "지금이 제일 촉촉해요. 바로 찍기!",
 	"map": [

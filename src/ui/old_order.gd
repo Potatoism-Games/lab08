@@ -23,6 +23,21 @@ const IDS := [
 ]
 
 
+## 판이 크게 바뀌어 새 id 를 받은 방: 예전 id → 지금 그 자리쯤의 방 (2026-12-04).
+## 마지막으로 연 방이 없어졌을 때 첫 방으로 돌아가지 않게 한다
+const REPLACED := {
+	"m5e-dock-twins": "m5i-dock-lens",
+	"m5c-dock-watch": "m5j-dock-sweep",
+	"m5f-dock-hall": "m5k-dock-crate",
+	"m5g-dock-ring": "m5l-dock-stroll",
+}
+
+
+## 지금 있는 방 id (바뀌지 않은 방은 그대로)
+static func current(id: String) -> String:
+	return REPLACED.get(id, id)
+
+
 ## 번호만 있는 저장에서 이어할 방 id. 예전 "이어하기"가 가리키던 방과 같다
 ## (마지막 방을 이미 깼으면 예전 순서의 다음 방). best 는 방 id → 별 수
 static func resume_id(last: int, best: Callable) -> String:

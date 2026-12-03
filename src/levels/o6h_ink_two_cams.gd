@@ -4,7 +4,7 @@ extends RefCounted
 const DEF := {
 	"id": "o6h-ink-two-cams",
 	"rules": "octopus",
-	"floor": "B4",
+	"floor": "B5",
 	"title": "두 대, 한 발",
 	"tip": "먼저 돌아볼 카메라부터.",
 	"map": [

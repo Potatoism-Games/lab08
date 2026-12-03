@@ -380,6 +380,7 @@ func _last_room() -> int:
 	var id := String(store.get_setting("last_id", ""))
 	if id == "":
 		id = OldOrder.resume_id(int(store.get_setting("last", 0)), store.best)
+	id = OldOrder.current(id)
 	for i in levels.size():
 		if levels[i]["id"] == id:
 			return i
@@ -387,7 +388,7 @@ func _last_room() -> int:
 
 
 ## 다음에 할 방: 마지막에 연 방을 이미 깼으면 그다음 방
-## 챕터: 1 = 연구소 지하(B1~B5), 2 = 어시장(M1~M3, 레벨 theme "market"). 명세 15절
+## 챕터: 1 = 연구소 지하(B1~B6), 2 = 어시장(M1~M5, 레벨 theme "market"). 명세 15절
 func _chapter_of(i: int) -> int:
 	if i < 0 or i >= levels.size():
 		return 0

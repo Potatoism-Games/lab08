@@ -5,7 +5,7 @@ extends RefCounted
 const DEF := {
 	"id": "o7f-claw-come",
 	"rules": "octopus",
-	"floor": "B5",
+	"floor": "B6",
 	"title": "집게 꾀기",
 	"tip": "집게가 수조 옆에 오면, 쾅!",
 	"map": [

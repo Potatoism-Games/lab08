@@ -14,7 +14,7 @@ const FILES := [
 	preload("res://src/levels/o1b_cam_wait.gd"),
 	preload("res://src/levels/o6b_cameras.gd"),
 	preload("res://src/levels/o1_tank.gd"),
-	# B2: 연구원 → 물에서 기다리기 → 자국 유인 → 자국 세기 (요소마다 쉬운 연습 방 하나 이상, 2026-12-03)
+	# B2: 연구원 → 물에서 기다리기 (요소마다 쉬운 연습 방 하나 이상, 2026-12-03)
 	preload("res://src/levels/o2a_res_show.gd"),
 	preload("res://src/levels/o2e_detour.gd"),
 	preload("res://src/levels/o2f_footsteps.gd"),
@@ -23,6 +23,8 @@ const FILES := [
 	preload("res://src/levels/o2g_pool_beat.gd"),
 	preload("res://src/levels/o2c_wait_pool.gd"),
 	preload("res://src/levels/o3b_two.gd"),
+	preload("res://src/levels/o3g_night_shift.gd"),
+	# B3: 자국 유인 → 자국 세기 (2026-12-04: 16방이던 B2 를 둘로 나눔)
 	preload("res://src/levels/o2_observe.gd"),
 	preload("res://src/levels/o2h_one_step.gd"),
 	preload("res://src/levels/o2i_this_way.gd"),
@@ -31,7 +33,7 @@ const FILES := [
 	preload("res://src/levels/o3f_wet_start.gd"),
 	preload("res://src/levels/o3c_lure2.gd"),
 	preload("res://src/levels/o3d_lure_long.gd"),
-	# B3: 카트 밀기 → 카트로 시야 막기
+	# B4: 카트 밀기 → 카트로 시야 막기
 	preload("res://src/levels/o4a_push_show.gd"),
 	preload("res://src/levels/o4e_shove.gd"),
 	preload("res://src/levels/o4f_side_lane.gd"),
@@ -42,15 +44,19 @@ const FILES := [
 	preload("res://src/levels/o2b_cart_intro.gd"),
 	preload("res://src/levels/o4h_cart_lane.gd"),
 	preload("res://src/levels/o3_cart.gd"),
-	# B4: 먹물 눈가림 → 먹물 미끼
+	# B5: 먹물 눈가림 → 먹물 미끼 → 둘 다 → 자국 유인과 함께
 	preload("res://src/levels/o6g_ink_show.gd"),
+	preload("res://src/levels/o6j_blind_easy.gd"),
 	preload("res://src/levels/o6d_ink_cam.gd"),
 	preload("res://src/levels/o6h_ink_two_cams.gd"),
 	preload("res://src/levels/o6i_bait_show.gd"),
+	preload("res://src/levels/o6k_bait_easy.gd"),
 	preload("res://src/levels/o6c_ink.gd"),
 	preload("res://src/levels/o6e_ink_patrol.gd"),
 	preload("res://src/levels/o6f_ink_review.gd"),
-	# B5 보스: 집게 → 감전 → 포획 로봇팔 (명세 9-B)
+	preload("res://src/levels/o6l_ink_both.gd"),
+	preload("res://src/levels/o6m_ink_final.gd"),
+	# B6 보스: 집게 → 감전 → 포획 로봇팔 (명세 9-B)
 	preload("res://src/levels/o7a_claw.gd"),
 	preload("res://src/levels/o7f_claw_come.gd"),
 	preload("res://src/levels/o7g_claw_lead.gd"),
@@ -100,11 +106,11 @@ const FILES := [
 	# M5 위판장: 웅덩이 없음. 다 섞기, 마지막이 챕터 끝 방
 	preload("res://src/levels/m5a_dock_gate.gd"),
 	preload("res://src/levels/m5d_dock_cat.gd"),
-	preload("res://src/levels/m5e_dock_twins.gd"),
+	preload("res://src/levels/m5i_dock_lens.gd"),
+	preload("res://src/levels/m5j_dock_sweep.gd"),
 	preload("res://src/levels/m5b_dock_pair.gd"),
-	preload("res://src/levels/m5c_dock_watch.gd"),
-	preload("res://src/levels/m5f_dock_hall.gd"),
-	preload("res://src/levels/m5g_dock_ring.gd"),
+	preload("res://src/levels/m5k_dock_crate.gd"),
+	preload("res://src/levels/m5l_dock_stroll.gd"),
 	preload("res://src/levels/m5h_finale.gd"),
 ]
 

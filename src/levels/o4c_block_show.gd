@@ -5,7 +5,7 @@ const DEF := {
 	"id": "o4c-block-show",
 	"rules": "octopus",
 	"allowStill": true,  # 서 있는 연구원이 이 방의 핵심이라 일부러 세워 둔다 (levels_check 한 칸 경로 검사 예외)
-	"floor": "B3",
+	"floor": "B4",
 	"title": "가림막",
 	"tip": "카트 뒤는 안 보여요.",
 	"talk": ["카트 뒤에 숨으면 안 보이려나?"],
