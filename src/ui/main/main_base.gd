@@ -15,6 +15,7 @@ const Board = preload("res://src/render/board.gd")
 const ArtView = preload("res://src/render/art_view.gd")
 const Sfx = preload("res://src/audio/sfx.gd")
 const SaveStore = preload("res://src/ui/save_store.gd")
+const OldOrder = preload("res://src/ui/old_order.gd")
 const InkButton = preload("res://src/ui/ink_button.gd")
 const HudBar = preload("res://src/ui/hud_bar.gd")
 const LevelThumb = preload("res://src/ui/level_thumb.gd")
@@ -372,10 +373,16 @@ func dev_all() -> bool:
 	return OS.is_debug_build() or bool(store.get_setting("dev_all", DEV_ALL_DEFAULT))
 
 
-## 저장된 마지막 방 번호. 방 목록이 줄었을 때(예: 미대 방 제거) 범위 밖이면 0
+## 저장된 마지막 방의 번호. 방 id 로 저장해서 방을 끼워 넣거나 순서를 바꿔도 같은 방을 가리킨다.
+## 번호로 저장하던 예전 저장은 예전 순서로 풀어 준다 (old_order.gd). 없어진 방이면 0
 func _last_room() -> int:
-	var i := int(store.get_setting("last", 0))
-	return i if i >= 0 and i < levels.size() else 0
+	var id := String(store.get_setting("last_id", ""))
+	if id == "":
+		id = OldOrder.resume_id(int(store.get_setting("last", 0)), store.best)
+	for i in levels.size():
+		if levels[i]["id"] == id:
+			return i
+	return 0
 
 
 ## 다음에 할 방: 마지막에 연 방을 이미 깼으면 그다음 방
@@ -414,9 +421,13 @@ func _chapter_start(i: int) -> bool:
 
 func _next_room() -> int:
 	var i := _last_room()
-	if store.best(levels[i]["id"]) > 0 and i < levels.size() - 1:
-		i += 1
-	return i
+	if store.best(levels[i]["id"]) == 0:
+		return i
+	# 마지막 방을 깼으면 그 뒤에서 아직 못 깬 첫 방 (순서가 바뀌어 이미 깬 방이 뒤에 와도 되돌려 보내지 않게)
+	for k in range(i + 1, levels.size()):
+		if store.best(levels[k]["id"]) == 0:
+			return k
+	return mini(i + 1, levels.size() - 1)
 
 
 # ---------- 실수 대기 막기 (2026-12-02 플레이테스트: 팁을 닫으려다 스페이스·탭이 대기로 새서 카메라가 돎) ----------

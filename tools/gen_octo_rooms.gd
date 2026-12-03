@@ -17,6 +17,8 @@ extends SceneTree
 #   hosenear=1: 호스 물줄기가 연구원 순찰 칸 2칸 안을 지나게 (hose_erase 방 찾기용)
 #   maxwait=N: 풀이의 대기 수가 N 보다 많으면 버린다 (호스 기다리기만 하는 방 거르기)
 #   market=1: theme market, 연구원 look merchant(또는 look=cat), 카메라 look stall 을 붙여 출력
+#   쉬운 연습 방용: cells=10-15 (길 칸 수), dist=4 (시작~출구 최소 거리), maxstates=N (솔버가 펼친 상태가 적은 방만)
+#   tanks=N: 집게 방 (유리 수조 N개, 보스 체력 N. 명세 9-B)
 #   noback=1 이면 풀이에 바로 되돌아가기(→← 등)가 있는 방은 버린다
 # 출력된 방은 사람이 보고 다듬은 뒤 levels_check 로 다시 검증한다.
 # 속도: 싼 검사부터 한다. 출구까지 걸어서 못 가는 방은 솔버 전에 버리고,
@@ -34,6 +36,10 @@ var POOL_MIN := 1
 var POOL_MAX := 3
 var N_ICE := 0
 var N_HOSES := 0
+var N_TANKS := 0
+var CELLS_MIN := 16
+var CELLS_MAX := 26
+var MIN_DIST := 6
 var HOSE_NEAR := false
 
 
@@ -47,7 +53,7 @@ func carve() -> Array:
 		g.append(row)
 	var p := Vector2i(1 + rng.randi() % (W - 2), 1 + rng.randi() % (H - 2))
 	var cells := 0
-	var target := rng.randi_range(16, 26)
+	var target := rng.randi_range(CELLS_MIN, CELLS_MAX)
 	var d := rng.randi() % 4
 	var guard := 0
 	while cells < target and guard < 2000:
@@ -85,11 +91,11 @@ func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 	var g := carve()
 	var fl := floors(g)
 	shuffle(fl)
-	if fl.size() < 12 + n_guards * 2 + n_carts + n_cams + N_ICE:
+	if fl.size() < mini(12, CELLS_MIN) + n_guards * 2 + n_carts + n_cams + N_ICE + N_TANKS - (4 if CELLS_MIN < 16 else 0):
 		return {}
 	var s: Vector2i = fl[0]
 	var e: Vector2i = fl[1]
-	if absi(s.x - e.x) + absi(s.y - e.y) < 6:
+	if absi(s.x - e.x) + absi(s.y - e.y) < MIN_DIST:
 		return {}
 	g[s.y][s.x] = "S"
 	g[e.y][e.x] = "E"
@@ -107,6 +113,13 @@ func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 		var cp: Vector2i = fl[k]
 		k += 1
 		g[cp.y][cp.x] = "O"
+	for i in N_TANKS:
+		var tp: Vector2i = fl[k]
+		k += 1
+		g[tp.y][tp.x] = "T"
+	var boss_at: Vector2i = fl[k] if N_TANKS > 0 else Vector2i.ZERO
+	if N_TANKS > 0:
+		k += 1
 	var guards: Array = []
 	for gi in n_guards:
 		# 연구원: 바닥 칸에서 직선 순찰 경로 (길이 2~4). 한 칸 경로는 서 있기만 해서
@@ -145,6 +158,8 @@ func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 	for row in g:
 		m.append("".join(row))
 	var def := {"rules": "octopus", "map": m, "guards": guards}
+	if N_TANKS > 0:
+		def["boss"] = {"x": boss_at.x, "y": boss_at.y, "hp": N_TANKS}
 	if N_HOSES > 0:
 		var near := {}
 		if HOSE_NEAR:
@@ -165,6 +180,9 @@ func make(n_guards: int, n_carts: int, n_cams := 0, n_ink := 0) -> Dictionary:
 	# 시작하자마자 시야 안이면 불공평하니 버린다
 	var L = Rules.parse_level(def)
 	if Rules.seen_by(L, Rules.create_state(L)) >= 0:
+		return {}
+	# 순찰로가 다른 적·카트에 막힌 방도 버린다 (서 있기만 하는 연구원)
+	if not Check.stuck_patrols(L).is_empty():
 		return {}
 	return def
 
@@ -263,6 +281,12 @@ func _init() -> void:
 		POOL_MAX = int(pr[pr.size() - 1])
 	N_ICE = int(args.get("ice", "0"))
 	N_HOSES = int(args.get("hoses", "0"))
+	N_TANKS = int(args.get("tanks", "0"))
+	MIN_DIST = int(args.get("dist", "6"))
+	if args.has("cells"):
+		var cr: PackedStringArray = String(args["cells"]).split("-")
+		CELLS_MIN = int(cr[0])
+		CELLS_MAX = int(cr[cr.size() - 1])
 	HOSE_NEAR = args.get("hosenear", "0") == "1"
 	var n_guards := int(args["guards"])
 	var n_carts := int(args["carts"])
@@ -285,7 +309,7 @@ func _init() -> void:
 		var v0 := def.duplicate(true)
 		v0["guards"] = []
 		v0["trailOverride"] = 0  # 적이 없으면 물자국은 아무 영향이 없다
-		if not solve(v0, PAR_MAX)["ok"]:
+		if N_TANKS == 0 and not solve(v0, PAR_MAX)["ok"]:  # 집게 방은 물자국이 있어야 풀리니 이 검사를 건너뜀
 			stats["free"] += 1
 			continue
 		# need 변형: 하나라도 풀리면(또는 판정 불가면) 그 메카닉이 필수가 아니다
@@ -310,6 +334,9 @@ func _init() -> void:
 			stats["par"] += 1
 			continue
 		if args.get("noback", "0") == "1" and has_backtrack(r["path"]):
+			stats["par"] += 1
+			continue
+		if args.has("maxstates") and int(r["states"]) > int(args["maxstates"]):
 			stats["par"] += 1
 			continue
 		if args.has("maxwait") and r["path"].count(Rules.WAIT) > int(args["maxwait"]):

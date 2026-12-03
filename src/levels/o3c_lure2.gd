@@ -7,9 +7,7 @@ const DEF := {
 	"rules": "octopus",
 	"floor": "B2",
 	"title": "물기 많은 날",
-	"tip": "막 물에서 나온 발자국은 오래 가요.",
-	"talk": ["물에서 막 나오니까 자국이 진하네.", "진할수록 오래 남는구나…"],
-	"teach": "trail_strength",
+	"tip": "진한 자국으로 오래 붙잡아 둬요.",
 	"map": [
 		"#######",
 		"##..S.#",
@@ -23,7 +21,6 @@ const DEF := {
 		{"path": [[3, 4], [2, 4], [1, 4]], "type": "aide"},
 	],
 	"requires": ["water", "lure", "wet_timing"],
-	"tutorial": true,
 	"par": 12,
 	"solution": "→↓↓·↓↑←←←↓↓←",
 }

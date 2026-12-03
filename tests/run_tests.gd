@@ -6,6 +6,7 @@ const Rules = preload("res://src/core/rules.gd")
 const Levels = preload("res://src/levels/index.gd")
 const Events = preload("res://src/game/events.gd")
 const Hints = preload("res://src/game/hints.gd")
+const OldOrder = preload("res://src/ui/old_order.gd")
 const PARS := [22, 11, 5, 22, 13, 16]
 
 var _fails := 0
@@ -30,6 +31,13 @@ func play(L, actions: Array):
 	return s
 
 
+func level_by_id(id: String) -> Dictionary:
+	for d in Levels.all():
+		if d["id"] == id:
+			return d
+	return {}
+
+
 func _init() -> void:
 	test_rules()
 	test_octopus()
@@ -38,6 +46,7 @@ func _init() -> void:
 	test_hints()
 	test_events()
 	test_levels()
+	test_old_saves()
 	print("")
 	print("%d개 검사, %d개 실패" % [_count, _fails])
 	quit(1 if _fails else 0)
@@ -438,14 +447,15 @@ func test_hints() -> void:
 		cur = Rules.step(L, cur, a, false)
 	check(not Hints.plan(L, cur)["ok"], "힌트: 막힌 자리면 풀이 없음")
 	# 나눠 풀기: 조금씩 돌려도 한 번에 푼 것과 같은 길이, 기억한 결과는 바로 나옴
-	var Lb = Rules.parse_level(Levels.all()[30])
+	var big: Dictionary = level_by_id("o6f-ink-review")  # 상태가 많아 여러 번에 나뉘는 방
+	var Lb = Rules.parse_level(big)
 	var sb = Rules.create_state(Lb)
 	Hints.clear_cache()
 	var job := Hints.start(Lb, sb)
 	var rounds := 0
 	while not Hints.run_states(job, 50):
 		rounds += 1
-	check(rounds > 1 and job["result"]["ok"] and job["result"]["path"].size() == int(Levels.all()[30]["par"]),
+	check(rounds > 1 and job["result"]["ok"] and job["result"]["path"].size() == int(big["par"]),
 		"힌트: 여러 번에 나눠 풀어도 최단 (%d번)" % rounds)
 	check(Hints.start(Lb, sb)["done"], "힌트: 같은 상태는 기억해 둔 결과로 바로")
 	var mid = Rules.step(Lb, sb, job["result"]["path"][0], false)
@@ -462,6 +472,26 @@ func test_events() -> void:
 	check(Events.has(ev, "move") and Events.has(ev, "pool"), "웅덩이 이벤트")
 	var m = Rules.step(L, n, 1, true)
 	check(Events.has(Events.diff(L, n, m), "stamp"), "발자국 이벤트")
+
+
+# 방 번호로 저장하던 예전 저장이 새 순서에서도 같은 방에서 이어지는지
+func test_old_saves() -> void:
+	var ids := {}
+	for d in Levels.all() + Levels.hard():
+		check(not ids.has(d["id"]), "방 id '%s' 는 하나뿐" % d["id"])
+		ids[d["id"]] = true
+	for id in OldOrder.IDS:
+		check(ids.has(id), "예전 방 '%s' 가 남아 있음 (별·스킨·이어하기가 id 로 묶임)" % id)
+	for skin in preload("res://src/game/skins.gd").LIST:
+		if typeof(skin.get("room")) == TYPE_STRING:
+			check(ids.has(skin["room"]), "스킨 '%s' 를 여는 방이 있음" % skin["id"])
+	var none := func(_id): return 0
+	var all3 := func(_id): return 3
+	check(OldOrder.resume_id(0, none) == "o0a-first", "예전 저장: 처음이면 첫 방 (got %s)" % OldOrder.resume_id(0, none))
+	check(OldOrder.resume_id(14, none) == "o2-observe", "예전 저장: 15번을 못 깼으면 그 방 (got %s)" % OldOrder.resume_id(14, none))
+	check(OldOrder.resume_id(14, all3) == "o2d-lure-corner", "예전 저장: 깼으면 예전 순서의 다음 방")
+	check(OldOrder.resume_id(4, all3) == "o1a-cam-show", "예전 저장: 뒤로 옮긴 08번 수조를 깼어도 카메라 방을 건너뛰지 않음")
+	check(OldOrder.resume_id(999, none) == "", "예전 저장: 없는 번호")
 
 
 func test_levels() -> void:

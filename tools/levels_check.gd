@@ -62,6 +62,12 @@ func _init() -> void:
 					line += "
      FAIL 한 칸 경로 연구원 (%s): 움직이지 않음" % str(gd["path"][0])
 					ok = false
+		# 순찰로가 다른 적·카트에 막혀 제자리에 멈춘 연구원도 같은 문제다 (76번 상인이 좌판 주인 칸에 막혀 있었음)
+		if L.octo and not def.get("allowStill", false):
+			for gi in stuck_patrols(L):
+				line += "
+     FAIL 순찰로가 막혀 다 돌지 못하는 연구원: %s" % str(L.paths[gi])
+				ok = false
 		if def.has("teach") and not TEACH_IDS.has(def["teach"]):
 			line += "\n     FAIL 모르는 teach id '%s'" % def["teach"]
 			ok = false
@@ -110,6 +116,26 @@ func _init() -> void:
 		print("결과: %d개 모두 통과" % all.size())
 	print("(%.1f초)" % ((Time.get_ticks_msec() - t_all) / 1000.0))
 	quit(1 if failed else 0)
+
+
+## 문어 없이 적만 움직여 봤을 때 순찰로의 칸을 다 밟지 못하는 연구원 번호들
+static func stuck_patrols(L) -> Array:
+	var s = Rules.create_state(L)
+	var seen: Array = []
+	for g in s.guards:
+		seen.append({})
+	for t in 16:
+		for k in s.guards.size():
+			var g = s.guards[k]
+			seen[k][Vector2i(g.x, g.y)] = true
+			if g.type == "aide":
+				Rules._aide_act(L, s, g, k)
+		s.turn += 1
+	var out: Array = []
+	for k in s.guards.size():
+		if s.guards[k].type == "aide" and seen[k].size() < L.paths[k].size():
+			out.append(k)
+	return out
 
 
 static func variant(def: Dictionary, mech: String) -> Dictionary:

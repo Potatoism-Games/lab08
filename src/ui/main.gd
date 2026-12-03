@@ -244,7 +244,7 @@ func _load(i: int) -> void:
 	var d: Dictionary = levels[i]
 	session.load_level(i, d)
 	_apply_board_style()
-	store.set_setting("last", i)
+	store.set_setting("last_id", d["id"])
 	floor_badge.set_text(String(d["floor"]))
 	room_label.text = d["title"]
 	room_sub.text = "%s · 방 %d / %d" % [_area_name_of(i), i + 1, levels.size()]

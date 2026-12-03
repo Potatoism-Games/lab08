@@ -52,7 +52,7 @@ func _handle_cmdline() -> void:
 			var bmv := int(bv[1])
 			store.set_best(bd["id"], Session.stars_for(bmv, int(bd.get("par", 0))))
 			store.set_best_moves(bd["id"], bmv)
-			store.set_setting("last", int(bv[0]) - 1)
+			store.set_setting("last_id", bd["id"])
 	if args.has("skin"):
 		store.set_setting("skin", args["skin"])  # 개발용: 이 스킨으로 시작 (스크린샷 땐 저장 안 됨). 방을 열기 전에
 		_apply_skin()
