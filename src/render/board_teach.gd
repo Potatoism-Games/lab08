@@ -300,7 +300,17 @@ func _ghost(name: String, foot: Vector2, h: float, a: float, flip := false) -> v
 
 func _ghost_octo(cell_pos: Vector2, facing: int, a: float, hop := 0.0) -> void:
 	var spec := _facing_sprite("octo/octo", facing)
-	_ghost(spec[0], cell_pos * S + Vector2(S / 2, S * 0.86 - hop), S * 0.82, a, spec[1])
+	var foot := cell_pos * S + Vector2(S / 2, S * 0.86 - hop)
+	# 지금 고른 스킨으로. 모자로 키가 큰 그림은 도트 한 칸이 기본 문어와 같게 높이를 늘린다 (board_actors 와 같은 방식)
+	var h := S * 0.82
+	var tex := Skins.tex(spec[0], skin)
+	var base := _sprite(spec[0])
+	if tex == null or base == null:
+		return
+	h *= tex.get_height() / float(base.get_height())
+	_tex_bottom(tex, foot, h, Color(0.75, 0.92, 1.0, 0.55 * a), spec[1])
+	var dsz := _px_size(tex.get_size(), h / tex.get_height())
+	Skins.draw_props(self, skin, spec[0], dsz.y, dsz.x, spec[1], 0.0, 0.55 * a, foot, -1.0)
 
 
 func _ghost_guard(cell_pos: Vector2, facing: int, a: float) -> void:

@@ -10,6 +10,7 @@ extends Control
 ## 탭·키로 건너뛴다. reduce_motion이면 마지막 장면을 멈춘 채로 짧게 보여 준다.
 ## 규칙·상태는 읽지 않는다. main이 play(kind, market, on_done)로 부른다.
 
+const Skins = preload("res://src/game/skins.gd")
 const DUR := 1.4           # 움직이는 컷 길이 (초)
 const STATIC_DUR := 0.9    # reduce_motion: 멈춘 그림을 이만큼
 const DOTS := Vector2(80, 56)  # 패널 안 장면 크기 (도트)
@@ -17,6 +18,7 @@ const PX := "res://assets/sprites/octo_px/"
 
 var font: Font
 var reduce_motion := false
+var skin := "classic"  # 08에 입힐 스킨 id (main 이 _apply_skin 에서 넣어 준다)
 var sfx: Node
 
 var _kind := "aide"
@@ -34,6 +36,8 @@ func _ready() -> void:
 
 
 func _sprite(name: String) -> Texture2D:
+	if name == "octo_front":
+		return Skins.tex("octo/octo_front", skin)
 	if not _tex.has(name):
 		var p := PX + name + ".png"
 		_tex[name] = load(p) if ResourceLoader.exists(p) else null
@@ -181,6 +185,8 @@ func _spr(name: String, x: float, y: float, flip := false, sy := 1.0, sx := 1.0,
 		draw_texture_rect_region(tex, d2, src, mod)
 		return
 	draw_texture_rect(tex, dst, false, mod)
+	if name == "octo_front":
+		Skins.draw_props(self, skin, "octo/octo_front", dst.size.y, dst.size.x, false, 0.0, 1.0, dst.position + Vector2(dst.size.x / 2.0, dst.size.y), -1.0)
 
 
 func _backdrop() -> void:

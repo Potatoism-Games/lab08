@@ -47,6 +47,11 @@ func _apply_skin() -> void:
 	if board:
 		board.skin = SkinScreen.current(store)
 		board.queue_redraw()
+	# 대화창 얼굴, 잡힘 컷, 탈출 기록 그림의 08도 같은 스킨
+	for n in [talk_box, caught_cut, ov_art]:
+		if n:
+			n.skin = SkinScreen.current(store)
+			n.queue_redraw()
 
 
 func _apply_theme() -> void:

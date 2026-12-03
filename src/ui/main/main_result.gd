@@ -54,6 +54,10 @@ func _build_overlay() -> void:
 	ov_alt.custom_minimum_size = Vector2(0, 50)
 	v.add_child(ov_main)
 	v.add_child(ov_alt)
+	ov_menu = _ink("메뉴로 돌아가기", "", "paper", _show_rooms, 16)
+	ov_menu.custom_minimum_size = Vector2(0, 50)
+	ov_menu.visible = false
+	v.add_child(ov_menu)
 	confetti = Confetti.new()
 	overlay.add_child(confetti)
 
@@ -281,11 +285,9 @@ func _show_win() -> void:
 	var next_i := mini(here + 1, levels.size() - 1)
 	var go_text := "이야기 계속" if last else "다음 방"
 	var go_cb: Callable = (func(): _play_ending(here)) if last else func(): _load(next_i)
-	if st < 3:
-		# 별 3개가 아니면 "N수에 도전"이 큰 버튼, 다음 방은 아래 버튼으로
-		_set_ov_buttons("%d수에 도전" % session.par(), "restart", _restart, go_text, go_cb)
-	else:
-		_set_ov_buttons(go_text, "next", go_cb, "이 방 다시", _restart)
+	# 늘 같은 순서 (2026-12-03 사용자 결정): 다음 방 → N수에 도전(별 3개면 이 방 다시) → 메뉴로 돌아가기
+	var again_text := "%d수에 도전" % session.par() if st < 3 else "이 방 다시"
+	_set_ov_buttons(go_text, "next", go_cb, again_text, _restart, true)
 	_open_overlay()
 	# 리플레이: 발자국을 순서대로 다시 찍고 별을 하나씩
 	_replay_gen += 1
@@ -347,7 +349,8 @@ func _after_stars(st: int) -> void:
 	_pulse_tw.tween_property(ov_main, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE)
 
 
-func _set_ov_buttons(main_text: String, main_icon: String, main_cb: Callable, alt_text: String, alt_cb: Callable) -> void:
+func _set_ov_buttons(main_text: String, main_icon: String, main_cb: Callable, alt_text: String, alt_cb: Callable, with_menu := false) -> void:
+	ov_menu.visible = with_menu
 	if _pulse_tw:
 		_pulse_tw.kill()
 		_pulse_tw = null

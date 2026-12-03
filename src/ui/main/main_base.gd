@@ -12,7 +12,7 @@ const Palette = preload("res://src/render/palette.gd")
 const PixelArt = preload("res://src/render/pixel_art.gd")
 const RisoArt = preload("res://src/render/riso_art.gd")
 const Board = preload("res://src/render/board.gd")
-const ArtView = preload("res://src/render/art_view.gd")
+const ArtView = preload("res://src/ui/skin_art_view.gd")
 const Sfx = preload("res://src/audio/sfx.gd")
 const SaveStore = preload("res://src/ui/save_store.gd")
 const OldOrder = preload("res://src/ui/old_order.gd")
@@ -121,6 +121,7 @@ var ov_art: ArtView
 var ov_stars: Control
 var ov_main: InkButton
 var ov_alt: InkButton
+var ov_menu: InkButton  # 탈출 화면에만: 메뉴로 돌아가기
 var menu: Control
 var menu_box: VBoxContainer
 # 첫 화면
