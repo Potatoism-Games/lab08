@@ -17,10 +17,10 @@ func _build_story() -> void:
 	cutscene.sfx = sfx
 	_full(cutscene)
 	add_child(cutscene)  # 모든 화면 위
-	caught_cut = CaughtCut.new()
-	caught_cut.sfx = sfx
-	_full(caught_cut)
-	add_child(caught_cut)
+	area_cut = AreaCut.new()
+	area_cut.sfx = sfx
+	_full(area_cut)
+	add_child(area_cut)
 
 
 func _style_story() -> void:
@@ -29,8 +29,8 @@ func _style_story() -> void:
 			n.pal = pal
 			n.font = f_regular
 			n.font_bold = f_black
-	if caught_cut:
-		caught_cut.font = f_black
+	if area_cut:
+		area_cut.font = f_black
 
 
 ## 방에 "talk" 대사가 있고 처음 들어온 방이면 대화창부터 (TIP 카드는 대화가 끝난 뒤)
@@ -95,3 +95,27 @@ func _maybe_chapter_intro(i: int) -> bool:
 		store.set_setting("market_intro_seen", true)
 		_start(i))
 	return true
+
+
+## 결과 창에서 "다음 방"을 눌러 새 구역의 첫 방으로 넘어갈 때, 그 구역 끝 컷을 한 번만 (지도에서 고르거나 다시 하면 안 나옴)
+func _maybe_area_cut(i: int) -> bool:
+	if _no_story or not overlay.visible or session.cur == null or session.cur.status != "win":
+		return false
+	var cut := Story.area_cut(levels, String(session.def.get("id", "")), i)
+	var seen: Array = store.get_setting("area_cuts", [])
+	if cut.is_empty() or seen.has(cut["from"]):
+		return false
+	seen.append(cut["from"])
+	store.set_setting("area_cuts", seen)
+	_replay_gen += 1  # 결과 창의 별·발자국 다시 보기를 멈춘다
+	overlay.visible = false
+	area_cut.reduce_motion = board.reduce_motion
+	area_cut.play(_name_area_cut(cut, i), func(): _load(i))
+	return true
+
+
+## 이름판 글자: 1부는 층 이름, 2부는 구역 이름
+func _name_area_cut(cut: Dictionary, i: int) -> Dictionary:
+	for k in [["from_name", i - 1], ["to_name", i]]:
+		cut[k[0]] = _area_name_of(k[1]) if _chapter_of(k[1]) == 2 else String(levels[k[1]]["floor"])
+	return cut

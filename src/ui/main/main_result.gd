@@ -182,25 +182,7 @@ func _caught_look() -> String:
 	return look
 
 
-## 잡히면: 처음 보는 (방, 적 모습)이면 짧은 픽셀 컷 → 실패 화면. 같은 방에서 또 잡히면 바로 실패 화면 (다시 하기가 늘어지지 않게)
 func _show_caught() -> void:
-	var s = session.cur
-	if s == null or s.status != "caught":
-		return
-	var look := _caught_look()
-	var key := "%s|%s" % [session.def.get("id", ""), look]
-	if look != "" and caught_cut and not _caught_cut_seen.has(key) and not _no_caught_cut:
-		_caught_cut_seen[key] = true
-		caught_cut.reduce_motion = board.reduce_motion if board else false
-		var g := _overlay_gen
-		caught_cut.play(look, _is_market(), func():
-			if g == _overlay_gen:
-				_caught_overlay())
-		return
-	_caught_overlay()
-
-
-func _caught_overlay() -> void:
 	var s = session.cur
 	if s == null or s.status != "caught":
 		return

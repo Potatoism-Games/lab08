@@ -5,7 +5,7 @@
 extends "res://src/ui/main/main_story.gd"
 
 
-# --fail=caught|caught:0.5|dried --market[=N] (가짜 어시장 N방, M1~M5) --frozen (얼음 입력 확인) --story=market:2|market_end|ch3
+# --fail=caught|dried --areacut=B1[:초] (구역 끝 컷을 그 시각에서 멈춤) --market[=N] (가짜 어시장 N방, M1~M5) --frozen (얼음 입력 확인) --story=market:2|market_end|ch3
 # godot --path . -- --best=3:9,4:6 --level=4 --theme=dark --play=solution --guide=→→· --aim --story=intro:2 --talk=줄1|연구원: 줄2 --rooms --skins --skin=id --menu --tip --pad --shot=out.png
 func _handle_cmdline() -> void:
 	var args := {}
@@ -76,21 +76,15 @@ func _handle_cmdline() -> void:
 			_act(a)
 			await get_tree().create_timer(0.05).timeout
 	if args.has("fail") and game_screen.visible:
-		# 개발용: --fail=caught (잡은 적 = 첫 번째 적) | caught:0.5 (잡힘 컷을 그 진행 비율에서 멈춤) | dried
-		var fv: PackedStringArray = String(args["fail"]).split(":")
+		# 개발용: --fail=caught (잡은 적 = 첫 번째 적) | dried
 		var fs = session.cur
-		if fv[0] == "dried":
+		if args["fail"] == "dried":
 			fs.status = "dried"
 			_show_dried()
 		else:
 			fs.status = "caught"
 			fs.caught_by = 0
-			if fv.size() > 1:
-				caught_cut.font = f_black
-				caught_cut.show_at(_caught_look(), _is_market(), float(fv[1]))
-			else:
-				_no_caught_cut = true
-				_show_caught()
+			_show_caught()
 	if args.has("inktest") and game_screen.visible:
 		store.readonly = true
 		_ink_test()
@@ -130,6 +124,13 @@ func _handle_cmdline() -> void:
 		if kv[0] == "next" or kv[0] == "ch3":
 			idx = cuts.size() - 1
 		cutscene.show_cut(cuts, idx)
+	if args.has("areacut"):
+		# 개발용: 레벨 구역이 아직 안 나뉘었어도 볼 수 있게 데이터만으로 띄운다
+		var av: PackedStringArray = String(args["areacut"]).split(":")
+		var ac: Dictionary = Story.AREA_CUTS[av[0]].duplicate()
+		var to := av[0][0] + str(int(av[0].substr(1)) + 1)
+		ac.merge({"from": av[0], "to": to, "from_name": AREA_FALLBACK.get(av[0], av[0]), "to_name": AREA_FALLBACK.get(to, to)})
+		area_cut.show_at(ac, float(av[1]) if av.size() > 1 else 3.2)
 	if args.has("rooms"):
 		_show_rooms(args["rooms"] == "hard")
 		if args.has("touchtest"):
