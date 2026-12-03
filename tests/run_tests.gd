@@ -47,6 +47,7 @@ func _init() -> void:
 	test_events()
 	test_levels()
 	test_old_saves()
+	test_area_cuts()
 	print("")
 	print("%d개 검사, %d개 실패" % [_count, _fails])
 	quit(1 if _fails else 0)
@@ -552,3 +553,20 @@ func test_levels() -> void:
 	var a = play(L2, p2)
 	var b = play(L2, p2)
 	check(Rules.state_key(a) == Rules.state_key(b), "결정적")
+
+
+## 구역 끝 컷: 방 번호가 아니라 레벨 데이터의 구역이 바뀌는 곳에서만
+func test_area_cuts() -> void:
+	var Story = load("res://src/game/story.gd")
+	var lv := []
+	for d in [["a", "B1"], ["b", "B1"], ["c", "B2"], ["d", "B6"], ["e", "M1"], ["f", "M2"]]:
+		lv.append({"id": d[0], "floor": d[1]})
+	check(Story.area_cut(lv, "a", 1).is_empty(), "구역 안에서는 컷 없음")
+	var cut: Dictionary = Story.area_cut(lv, "b", 2)
+	check(cut.get("from") == "B1" and cut.get("to") == "B2", "구역이 바뀌면 컷")
+	check(Story.area_cut(lv, "d", 4).is_empty(), "챕터가 바뀌면 컷 없음 (엔딩이 있음)")
+	check(Story.area_cut(lv, "hard_room", 2).is_empty(), "본편 순서에 없는 방은 컷 없음")
+	check(Story.area_cut(lv, "f", 6).is_empty(), "다음 방이 없으면 컷 없음")
+	check(Story.AREA_CUTS.size() == 9, "구역 끝 컷 9개")
+	for k in Story.AREA_CUTS:
+		check(String(Story.AREA_CUTS[k]["text"]).length() <= 25, "%s 컷 대사 25자 안쪽" % k)

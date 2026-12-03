@@ -46,6 +46,34 @@ const MARKET_ENDING := [
 
 const CHAPTER_3 := {"card": true, "kicker": "다음 챕터", "title": "타코야끼 노점 거리", "sub": "준비 중"}
 
+# ---------- 구역 끝 컷 (2026-12-04) ----------
+## 떠나는 구역(레벨 "floor") → 다음 구역으로 넘어가는 장면 (src/ui/area_cut.gd). 챕터 마지막 구역은 엔딩이 있어서 없다.
+## way: drop = 배수관으로 아래층, walk = 옆 칸으로. hint: 다음 구역에서 배울 것
+const AREA_CUTS := {
+	"B1": {"way": "drop", "hint": "researcher", "text": "어? 발소리… 누가 있어!"},
+	"B2": {"way": "drop", "hint": "trail", "text": "내 물자국만 졸졸 따라가네?"},
+	"B3": {"way": "drop", "hint": "cart", "text": "영차! 이거 밀리는데?"},
+	"B4": {"way": "drop", "hint": "ink", "text": "퉤! 어… 나 먹물도 나와?"},
+	"B5": {"way": "drop", "hint": "claw", "text": "저 집게… 나 잡으려는 거야?"},
+	"M1": {"way": "walk", "hint": "ice", "text": "으, 추워! 온통 얼음이잖아."},
+	"M2": {"way": "walk", "hint": "hose", "text": "앗, 물줄기다! 시원해~"},
+	"M3": {"way": "walk", "hint": "freezer", "text": "하얀 김이… 저 안은 더 춥겠다."},
+	"M4": {"way": "walk", "hint": "crowd", "text": "바다 냄새! 근데 눈이 너무 많아."},
+}
+
+
+## 방 from_id 다음이 to_i번 방이고 둘의 구역이 다르면 그 사이 컷, 아니면 {}.
+## 방 번호가 아니라 레벨 데이터로 찾는다. 본편 순서에 없는 방(도전 방)은 늘 {}
+static func area_cut(levels: Array, from_id: String, to_i: int) -> Dictionary:
+	if to_i < 1 or to_i >= levels.size() or String(levels[to_i - 1]["id"]) != from_id:
+		return {}
+	var from := String(levels[to_i - 1]["floor"])
+	var to := String(levels[to_i]["floor"])
+	if from == to or from[0] != to[0] or not AREA_CUTS.has(from):
+		return {}
+	return AREA_CUTS[from].merged({"from": from, "to": to})
+
+
 ## 대화창 화자. 줄 앞에 "연구원:"이 붙으면 연구원, 아니면 문어
 const SPEAKERS := {
 	"octo": {"name": "실험체 08", "face": "res://assets/sprites/octo/octo_front.png"},

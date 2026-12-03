@@ -47,8 +47,8 @@ func _apply_skin() -> void:
 	if board:
 		board.skin = SkinScreen.current(store)
 		board.queue_redraw()
-	# 대화창 얼굴, 잡힘 컷, 탈출 기록 그림의 08도 같은 스킨
-	for n in [talk_box, caught_cut, ov_art]:
+	# 대화창 얼굴, 구역 끝 컷, 탈출 기록 그림의 08도 같은 스킨
+	for n in [talk_box, area_cut, ov_art]:
 		if n:
 			n.skin = SkinScreen.current(store)
 			n.queue_redraw()
@@ -232,6 +232,8 @@ func _start(i: int) -> void:
 
 
 func _load(i: int) -> void:
+	if _maybe_area_cut(i):
+		return
 	_set_aim(false)
 	_idle_t = 0.0
 	if i != _fails_room:  # 다른 방으로 가면 실패 횟수를 새로 센다 (다시 하기는 이어서 셈)
@@ -244,8 +246,6 @@ func _load(i: int) -> void:
 	_overlay_gen += 1
 	_replay_gen += 1
 	overlay.visible = false
-	if caught_cut:
-		caught_cut.cancel()
 	var d: Dictionary = levels[i]
 	session.load_level(i, d)
 	_apply_board_style()
@@ -283,7 +283,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	var k: int = event.keycode
-	if cutscene.visible:
+	if cutscene.visible or area_cut.visible:
 		return  # 컷씬이 직접 받는다
 	if hint_panel and hint_panel.visible:
 		if k == KEY_ESCAPE:
