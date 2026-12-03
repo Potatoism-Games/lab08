@@ -1,11 +1,12 @@
 # main.gd 의 일부: 방 고르기 화면(지하 지도): 구역별 카드 격자 (평면도 미리보기 · 이름 · 별 · 최고 기록).
 # "시작하기"도 여기로 온다. 다음에 할 방(_next_room)이 빨간 테두리로 숨쉬고, 화면이 그 카드로 스크롤된다.
-# 모든 방은 늘 열려 있다.
+# 모든 방은 늘 열려 있다. 맨 아래 "도전 방"만 별을 모아야 열린다 (progress.gd).
 # 같은 노드의 상속 단계라 변수·함수를 그대로 함께 쓴다 (main_base.gd 에 상태가 모여 있다).
 
 
 extends "res://src/ui/main/main_title.gd"
 
+var _hard_card: Control  # 도전 방 첫 칸 (머리의 "도전 방" 버튼이 여기로 스크롤)
 var rooms_touch  # TouchScroll: 지도 목록 끌기·관성
 
 
@@ -22,7 +23,11 @@ func _build_rooms() -> void:
 	v.add_child(head)
 	head.add_child(_round("left", "", "paper", _show_title, 20.0))
 	var t := _label("지하 지도", 28, f_black)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
+	head.add_child(_ink("도전 방", "star", "paper", func():
+		rooms_touch._stop_fling()
+		_scroll_to_room(_hard_card), 15, 16.0))
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -44,6 +49,10 @@ func _rooms_signature(focus_i: int) -> String:
 	var parts := PackedStringArray([str(levels.size()), str(focus_i), str(pal.get("dark", false))])
 	for d in levels:
 		parts.append("%s:%d:%d" % [d["id"], store.best(d["id"]), store.best_moves(d["id"])])
+	for k in Progress.hard_rooms().size():
+		var id: String = Progress.hard_rooms()[k]["id"]
+		parts.append("%s:%d:%d:%s" % [id, store.best(id), store.best_moves(id), Progress.hard_open(store, k)])
+	parts.append(str(Progress.totals(store)["stars"]))
 	return ",".join(parts)
 
 
@@ -126,8 +135,23 @@ func _fill_rooms() -> void:
 					pulse.tween_interval(0.5))
 		rooms_list.add_child(_gap(6))
 	_rooms_focus_card = focus_card
+	_fill_hard(thumb_pal)
 	if focus_card:
 		_scroll_to_room(focus_card)
+
+
+## 도전 방 칸: 별을 모으면 하나씩 열린다
+func _fill_hard(thumb_pal: Dictionary) -> void:
+	rooms_list.add_child(_section_head("내 별 %d개" % Progress.totals(store)["stars"], HARD_STYLE, true))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	rooms_list.add_child(grid)
+	for k in Progress.hard_rooms().size():
+		grid.add_child(_room_card(levels.size() + k, false, HARD_STYLE, thumb_pal))
+	_hard_card = grid.get_child(0)
+	rooms_list.add_child(_gap(6))
 
 
 const CARD_POP_RANGE := 6     # 다음 방 앞뒤 이만큼만 등장 연출
@@ -157,6 +181,10 @@ const THEME_STYLE := {
 		"wave": Color("#7fd3e0"),   # 구분선 물결 아래 줄
 	},
 }
+const HARD_STYLE := {
+	"title": "도전 방", "sub": "별을 모으면 하나씩 열려요",
+	"edge": Color("#ffd166"), "fill": Color("#5a4218"), "wave": Color("#fff4c2"),
+}
 const LAB_STYLE := {"title": "연구소 지하", "sub": "배수구까지 들키지 말 것"}
 const AREA_HUE_STEP := 0.03   # 구역이 하나 넘어갈 때마다 카드 바탕 색상환을 이만큼 돌림
 
@@ -181,7 +209,10 @@ func _chapter_style(ch: int, k := 0) -> Dictionary:
 
 ## 챕터 머리: 1부는 작은 제목, 2부부터는 굵은 구분선 + 큰 제목 (지도를 내려가다 "새 장"임이 보이게)
 func _chapter_head(ch: int, divider: bool) -> Control:
-	var info := _chapter_style(ch)
+	return _section_head("%d부" % ch, _chapter_style(ch), divider)
+
+
+func _section_head(kicker: String, info: Dictionary, divider: bool) -> Control:
 	var accent: Color = info.get("edge", pal["blue"])
 	var wave: Color = info.get("wave", pal["blue"])
 	var v := VBoxContainer.new()
@@ -209,7 +240,7 @@ func _chapter_head(ch: int, divider: bool) -> Control:
 	row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(row)
-	var kick := _label("%d부" % ch, 15 if divider else 13, f_black)
+	var kick := _label(kicker, 15 if divider else 13, f_black)
 	kick.add_theme_color_override("font_color", accent)
 	kick.size_flags_vertical = Control.SIZE_SHRINK_END
 	row.add_child(kick)
@@ -225,7 +256,9 @@ func _chapter_head(ch: int, divider: bool) -> Control:
 
 
 func _room_card(i: int, focus := false, style := {}, thumb_pal := {}) -> Control:
-	var d: Dictionary = levels[i]
+	var d := _room_def(i)
+	var hk := i - levels.size()  # 0 이상이면 도전 방
+	var locked := hk >= 0 and not Progress.hard_open(store, hk)
 	var st := store.best(d["id"])
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -248,7 +281,7 @@ func _room_card(i: int, focus := false, style := {}, thumb_pal := {}) -> Control
 		_thumb_levels[d["id"]] = Rules.parse_level(d)  # 지도를 다시 열 때 또 풀지 않게
 	thumb.setup(_thumb_levels[d["id"]], thumb_pal if not thumb_pal.is_empty() else Palette.make(pal["dark"], "octo"))
 	v.add_child(thumb)
-	var t := _label("%d. %s" % [i + 1, d["title"]], 15, f_black)
+	var t := _label("%d. %s" % [(hk if hk >= 0 else i) + 1, d["title"]], 15, f_black)
 	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(t)
@@ -259,6 +292,13 @@ func _room_card(i: int, focus := false, style := {}, thumb_pal := {}) -> Control
 	stars.draw.connect(func():
 		for k in 3:
 			Icons.draw_star(stars, Vector2(10 + k * 24, 8), 9.0, pal["yellow"] if k < st else Color(pal["blue"], 0.2)))
+	if locked:
+		thumb.modulate.a = 0.35
+		var need := _label("별 %d개 (%d/%d)" % [Progress.hard_need(hk), Progress.totals(store)["stars"], Progress.hard_need(hk)], 14, f_bold)
+		need.add_theme_color_override("font_color", pal["yellow"])
+		need.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(need)
+		return card
 	v.add_child(stars)
 	var bm := store.best_moves(d["id"])
 	var par := int(d.get("par", 0))

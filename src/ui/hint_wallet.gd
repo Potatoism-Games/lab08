@@ -93,7 +93,7 @@ func purchase_with_gems(_hints: int) -> bool:
 
 
 # ---------- 스킨 (보유 목록은 저장 파일 [wallet] skins) ----------
-# 무료 스킨·방 클리어 스킨은 목록에 없어도 쓸 수 있다 (skin_screen.gd 가 판단). 여기엔 산 것·광고로 받은 것만 쌓인다
+# 방·별로 여는 스킨은 목록에 없어도 쓸 수 있다 (progress.gd 가 계산). 여기엔 예전에 광고로 받은 것과 앞으로 다이아로 살 것만
 
 func skins_owned() -> Array:
 	return store.cfg.get_value("wallet", "skins", [])

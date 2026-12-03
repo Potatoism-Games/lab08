@@ -16,6 +16,15 @@ func _handle_cmdline() -> void:
 		return
 	if args.has("shot") or args.has("touchtest"):
 		store.readonly = true
+	if args.has("cleared"):
+		# 개발용: --cleared=방수[:별] 빈 저장에서 앞에서부터 그만큼 깬 것처럼 (실제 저장은 건드리지 않음)
+		store.readonly = true
+		store.cfg = ConfigFile.new()
+		var cv: PackedStringArray = args["cleared"].split(":")
+		for k in int(cv[0]):
+			store.set_best(levels[k]["id"], int(cv[1]) if cv.size() > 1 else 3)
+			store.set_setting("last_id", levels[k]["id"])
+		store.totals = {}
 	_no_story = true
 	if args.has("talk"):
 		_talk_override = Array(args["talk"].split("|"))
@@ -54,7 +63,7 @@ func _handle_cmdline() -> void:
 			store.set_best_moves(bd["id"], bmv)
 			store.set_setting("last_id", bd["id"])
 	if args.has("skin"):
-		store.set_setting("skin", args["skin"])  # 개발용: 이 스킨으로 시작 (스크린샷 땐 저장 안 됨). 방을 열기 전에
+		store.forced_skin = args["skin"]  # 개발용: 잠겨 있어도 이 스킨으로 시작 (저장 안 됨). 방을 열기 전에
 		_apply_skin()
 	if args.has("level"):
 		_start(int(args["level"]) - 1)
@@ -122,7 +131,7 @@ func _handle_cmdline() -> void:
 			idx = cuts.size() - 1
 		cutscene.show_cut(cuts, idx)
 	if args.has("rooms"):
-		_show_rooms()
+		_show_rooms(args["rooms"] == "hard")
 		if args.has("touchtest"):
 			_touch_test()
 	if args.has("skins"):

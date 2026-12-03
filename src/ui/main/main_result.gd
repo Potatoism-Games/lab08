@@ -48,6 +48,9 @@ func _build_overlay() -> void:
 	ov_stars.custom_minimum_size = Vector2(0, 54)
 	ov_stars.draw.connect(_draw_ov_stars)
 	v.add_child(ov_stars)
+	ov_unlock = UnlockBanner.new()
+	ov_unlock.setup(self)
+	v.add_child(ov_unlock)
 	ov_main = _ink("", "", "primary", func(): pass, 18)
 	ov_main.custom_minimum_size = Vector2(0, 58)
 	ov_alt = _ink("", "", "paper", func(): pass, 16)
@@ -253,7 +256,9 @@ func _show_win() -> void:
 	if s.status != "win":
 		return
 	var st := Session.stars_for(s.moves, session.par())
+	var before := Progress.snapshot(store)
 	store.set_best(session.def["id"], st)
+	ov_art.custom_minimum_size.y = maxf(110.0, 230.0 - ov_unlock.fill(Progress.news(store, before)))
 	var prev_best := store.best_moves(session.def["id"])
 	var new_best := store.set_best_moves(session.def["id"], s.moves) and prev_best > 0
 	ov_stamp.text = "탈출!"
@@ -281,13 +286,18 @@ func _show_win() -> void:
 	ov_stars.queue_redraw()
 	# 챕터 마지막 방(1부 보스, 2부 경매장)이면 이야기로 넘어간다
 	var here := session.index
-	var last := _chapter_end(here)
+	var hard := _is_hard(here)
+	var last := not hard and _chapter_end(here)
 	var next_i := mini(here + 1, levels.size() - 1)
 	var go_text := "이야기 계속" if last else "다음 방"
 	var go_cb: Callable = (func(): _play_ending(here)) if last else func(): _load(next_i)
 	# 늘 같은 순서 (2026-12-03 사용자 결정): 다음 방 → N수에 도전(별 3개면 이 방 다시) → 메뉴로 돌아가기
 	var again_text := "%d수에 도전" % session.par() if st < 3 else "이 방 다시"
-	_set_ov_buttons(go_text, "next", go_cb, again_text, _restart, true)
+	if hard:  # 도전 방은 다음 방이 없다: 지도의 도전 방 칸으로
+		go_text = "지도로"
+		go_cb = func(): _show_rooms(true)
+	_set_ov_buttons(go_text, "next", go_cb, again_text, _restart, not hard)
+	ov_unlock.visible = true
 	_open_overlay()
 	# 리플레이: 발자국을 순서대로 다시 찍고 별을 하나씩
 	_replay_gen += 1
@@ -328,6 +338,7 @@ func _show_win() -> void:
 
 ## 별을 다 찍은 뒤: 별 3개면 큰 꽃가루·"완벽!"·마스코트 점프, 그리고 "다음 방" 버튼이 숨쉰다
 func _after_stars(st: int) -> void:
+	ov_unlock.pop()
 	if st == 3:
 		_perfect_t = Time.get_ticks_msec() / 1000.0 + 0.15
 		var sz := overlay.size
@@ -351,6 +362,7 @@ func _after_stars(st: int) -> void:
 
 func _set_ov_buttons(main_text: String, main_icon: String, main_cb: Callable, alt_text: String, alt_cb: Callable, with_menu := false) -> void:
 	ov_menu.visible = with_menu
+	ov_unlock.visible = false  # 탈출 화면만 켠다
 	if _pulse_tw:
 		_pulse_tw.kill()
 		_pulse_tw = null

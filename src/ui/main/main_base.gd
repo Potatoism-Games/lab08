@@ -29,6 +29,8 @@ const Story = preload("res://src/game/story.gd")
 const Cutscene = preload("res://src/ui/cutscene.gd")
 const CaughtCut = preload("res://src/ui/caught_cut.gd")
 const TouchScroll = preload("res://src/ui/touch_scroll.gd")
+const Progress = preload("res://src/game/progress.gd")
+const UnlockBanner = preload("res://src/ui/unlock_banner.gd")
 const InkTip = preload("res://src/ui/ink_tip.gd")
 const TalkBox = preload("res://src/ui/talk_box.gd")
 const SkinScreen = preload("res://src/ui/skin_screen.gd")
@@ -121,6 +123,7 @@ var ov_art: ArtView
 var ov_stars: Control
 var ov_main: InkButton
 var ov_alt: InkButton
+var ov_unlock: UnlockBanner  # 탈출 화면: 새 스킨·도전 방, 다음 해금
 var ov_menu: InkButton  # 탈출 화면에만: 메뉴로 돌아가기
 var menu: Control
 var menu_box: VBoxContainer
@@ -152,10 +155,6 @@ var _caught_cut_seen := {}  # "방 id|모습" → 이번 실행에서 이미 봄
 var talk_box: TalkBox
 var _no_story := false     # 개발용 실행(--level 등)에서는 인트로·대화창을 띄우지 않는다 (--story/--talk로 보기)
 var _talk_override = null  # 개발용 --talk=줄1|줄2
-## 개발자 모드: 스킨을 전부 써 볼 수 있다. 에디터·로컬 실행(디버그 빌드)은 항상 켜짐,
-## 내보낸 웹·APK 에서는 DEV_ALL_DEFAULT 로 시작하고, 제목을 7번 톡 하면 켜고 끈다 (저장 파일 settings/dev_all)
-## TODO(출시 전): DEV_ALL_DEFAULT 를 false 로. 지금은 테스트용으로 모두 열어 둠 (사용자 요청 2026-12-01)
-const DEV_ALL_DEFAULT := true
 var _title_taps := 0
 var _title_tap_t := 0
 
@@ -210,7 +209,7 @@ func _load(i: int) -> void:
 	pass
 
 
-func _show_rooms() -> void:
+func _show_rooms(_to_hard := false) -> void:
 	pass
 
 
@@ -370,8 +369,15 @@ func _after(ms: int, fn: Callable) -> void:
 			fn.call())
 
 
-func dev_all() -> bool:
-	return OS.is_debug_build() or bool(store.get_setting("dev_all", DEV_ALL_DEFAULT))
+# ---------- 도전 방 (Levels.hard()). 방 번호는 levels 뒤에 이어 붙인 것처럼 쓴다: levels.size() + k ----------
+# 이어하기·다음 방·챕터는 levels 만 본다. 도전 방은 지도의 따로 된 칸에서만 들어간다
+
+func _is_hard(i: int) -> bool:
+	return i >= levels.size()
+
+
+func _room_def(i: int) -> Dictionary:
+	return Progress.hard_rooms()[i - levels.size()] if _is_hard(i) else levels[i]
 
 
 ## 저장된 마지막 방의 번호. 방 id 로 저장해서 방을 끼워 넣거나 순서를 바꿔도 같은 방을 가리킨다.

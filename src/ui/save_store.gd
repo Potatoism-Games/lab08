@@ -4,6 +4,8 @@ extends RefCounted
 const PATH := "user://save.cfg"
 
 var cfg := ConfigFile.new()
+var totals := {}       # progress.gd 가 센 깬 방·별 합계 (별이 바뀌면 비운다)
+var forced_skin := ""  # 개발용 --skin=id: 잠겨 있어도 입는다. 저장하지 않는다
 var readonly := false  # 스크린샷 자동화 때 실제 저장을 건드리지 않게
 
 
@@ -19,6 +21,7 @@ func set_best(id: String, stars: int) -> bool:
 	if stars <= best(id):
 		return false
 	cfg.set_value("best", id, stars)
+	totals = {}
 	save()
 	return true
 
