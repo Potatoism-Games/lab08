@@ -114,10 +114,17 @@ const FILES := [
 	preload("res://src/levels/m5h_finale.gd"),
 ]
 
-# 풀이가 길고 왔다 갔다가 많아 초반에 너무 어려운 방. 나중 구역의 도전 방 후보로 남겨 둔다.
+# 도전 방: 별을 모으면 열린다 (레벨의 "needStars" = 필요한 별 합계, 별은 안 쓰인다). 쉬운 것부터.
+# 본편 목록(all)에는 안 들어간다. 지도의 잠긴 카드는 UI 가 hard() 로 만든다.
 const HARD_FILES := [
 	preload("res://src/levels/o4_pair.gd"),
+	preload("res://src/levels/x_cat_night.gd"),
+	preload("res://src/levels/x_crate_yard.gd"),
+	preload("res://src/levels/x_one_drop.gd"),
 	preload("res://src/levels/o5_center.gd"),
+	preload("res://src/levels/x_night_stalls.gd"),
+	preload("res://src/levels/x_watch_room.gd"),
+	preload("res://src/levels/x_deep_tank.gd"),
 ]
 
 # 미대 버전 방 (main 브랜치의 게임). 규칙 코드가 미대 규칙도 계속 지원하므로

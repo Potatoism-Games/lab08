@@ -279,6 +279,7 @@ maxWater?: number     // 기본 6
 startWater?: number   // 기본 maxWater
 ink?: number          // 기본 0 (코드 키는 tubes)
 teach?: string        // 이 방이 처음 소개하는 요소 id (12-1)
+needStars?: number    // 도전 방만: 열리는 데 필요한 별 합계 (12-1)
 guide?: string        // 첫 소개 방의 따라 하기 풀이 (조작 UI가 화살표로 안내)
 hint?: string         // 손가락 제스처 안내 "swipe" | "tap" (UI)
 ```
@@ -388,10 +389,18 @@ cartFixed?: bool        // 카트를 밀 수 없음
 | 55 | B6 | `o7e_shock.gd` | 감전 주의 | 14 |  | `lure`, `shock` |
 | 56 | B6 | `o7b_boss.gd` | 포획 로봇팔 | 18 |  | `lure` |
 | 57~96 | M1~M5 | `m*.gd` | 2부 어시장 40방 (15-5절 표) |  | `ice` `hose` `hose_erase` |  |
-| 도전 | B3 | `o4_pair.gd` | 야간 당직실 | 14 | | `water`, `lure` |
-| 도전 | B4 | `o5_center.gd` | 중앙 수조실 | 16 | | `water`, `lure`, `statue` |
+| 도전 | B3 | `o4_pair.gd` | 야간 당직실 | 15 | 별 30개 | `water`, `lure` |
+| 도전 | M3 | `x_cat_night.gd` | 고양이 밤길 | 15 | 별 60개 | `hose`, `ice`, `lure` |
+| 도전 | M4 | `x_crate_yard.gd` | 상자 야적장 | 16 | 별 90개 | `hose`, `ice`, `statue` |
+| 도전 | B5 | `x_one_drop.gd` | 한 방울 | 16 | 별 120개 | `water`, `tube`, `lure` |
+| 도전 | B4 | `o5_center.gd` | 중앙 수조실 | 16 | 별 150개 | `water`, `lure`, `statue` |
+| 도전 | M5 | `x_night_stalls.gd` | 밤샘 좌판 | 17 | 별 180개 | `hose`, `ice`, `lure` |
+| 도전 | B5 | `x_watch_room.gd` | 감시실 | 18 | 별 210개 | `water`, `tube`, `lure` |
+| 도전 | B6 | `x_deep_tank.gd` | 깊은 수조 | 20 | 별 240개 | `water`, `lure`, `shock` |
 
 카메라 규칙을 바꾸면서(2026-12-01, 5절: 돈 뒤에만 봄) 7·8·25·26·27번 방은 카메라 없이 또는 먹물 없이도 풀리게 돼서 생성기로 다시 뽑았다. 8번은 par 7 → 9. 26·27번은 너무 쉬워져서(솔버 상태 62, 16개) par 8 이상·상태 수 많은 후보로 한 번 더 뽑았다: 26번 par 9 (상태 2284), 27번 par 10 (상태 3873).
+
+**도전 방 (2026-12-04):** 별을 모으면 열리는 어려운 방 8개. `Levels.hard()`가 쉬운 것부터 돌려주고 본편 목록(`Levels.all()`)에는 안 들어간다. 레벨의 `needStars`(30개씩 30~240)를 모은 별 합계와 견주며, 별은 쓰이지 않는다. 오래 걷는 방이 아니라 계획이 어려운 방을 골랐다 (풀이가 같은 칸을 다시 밟는 횟수와 대기가 적은 후보). 도전 방에도 서 있기만 하는 연구원은 두지 않는다
 
 **2026-12-04 레벨 검토 반영 (1부 51 → 56방).** 새 요소·규칙 없음.
 - **구역을 나눴다:** 16방이던 B2를 연구원·기다리기(B2, 9방)와 물자국(B3, 8방)으로 나누고, 카트 B4, 먹물 B5, 집게 B6으로 하나씩 밀었다. 도전 방 구역도 맞췄다 (`o4_pair` B3, `o5_center` B4)

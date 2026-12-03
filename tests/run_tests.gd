@@ -47,6 +47,7 @@ func _init() -> void:
 	test_events()
 	test_levels()
 	test_old_saves()
+	test_hard_rooms()
 	print("")
 	print("%d개 검사, %d개 실패" % [_count, _fails])
 	quit(1 if _fails else 0)
@@ -494,6 +495,24 @@ func test_old_saves() -> void:
 	check(OldOrder.resume_id(14, all3) == "o2d-lure-corner", "예전 저장: 깼으면 예전 순서의 다음 방")
 	check(OldOrder.resume_id(4, all3) == "o1a-cam-show", "예전 저장: 뒤로 옮긴 08번 수조를 깼어도 카메라 방을 건너뛰지 않음")
 	check(OldOrder.resume_id(999, none) == "", "예전 저장: 없는 번호")
+
+
+# 도전 방: UI 와 맺은 약속 (hard() 는 쉬운 것부터, needStars 는 별 합계)
+func test_hard_rooms() -> void:
+	var hard := Levels.hard()
+	check(hard.size() == 8, "도전 방 8개 (got %d)" % hard.size())
+	var main_ids := {}
+	for d in Levels.all():
+		main_ids[d["id"]] = true
+	var par := 0
+	for i in hard.size():
+		var d: Dictionary = hard[i]
+		check(typeof(d.get("needStars")) == TYPE_INT and d["needStars"] == 30 * (i + 1), "도전 방 %d 별 %d개 (got %s)" % [i + 1, 30 * (i + 1), str(d.get("needStars"))])
+		check(not main_ids.has(d["id"]), "도전 방 '%s' 는 본편 목록에 없음" % d["id"])
+		check(int(d["par"]) >= par, "도전 방은 쉬운 것부터: '%s'" % d["id"])
+		check(not d.get("allowStill", false), "도전 방 '%s' 에 서 있기만 하는 연구원 없음" % d["id"])
+		par = int(d["par"])
+	check(int(hard[-1]["needStars"]) <= Levels.all().size() * 3, "본편 별만 모아도 마지막 도전 방이 열림")
 
 
 func test_levels() -> void:
