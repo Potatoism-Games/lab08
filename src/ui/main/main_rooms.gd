@@ -32,6 +32,7 @@ func _build_rooms() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	rooms_touch = TouchScroll.attach(scroll)  # 손가락 끌기·튕기기 스크롤 (카드는 탭일 때만 열림)
+	rooms_touch.blocked = func(): return cutscene.visible or area_cut.visible or menu.visible
 	v.add_child(scroll)
 	rooms_list = VBoxContainer.new()
 	rooms_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -315,7 +316,7 @@ func _room_card(i: int, focus := false, style := {}, thumb_pal := {}) -> Control
 		t.add_theme_color_override("font_color", pal["red"])  # 다음 방: 빨간 이름 (테두리도 빨강, 등장 뒤 숨쉬기)
 	# 방 열기: 손을 뗄 때, 그 손짓이 탭이었을 때만 (끌기·튕기기·관성 멈추기 탭은 아님. touch_scroll.gd)
 	card.gui_input.connect(func(ev):
-		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and not ev.pressed:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and not ev.pressed and not ev.canceled:
 			if rooms_touch == null or rooms_touch.tap_ok():
 				sfx.play("tap")
 				_start(i))

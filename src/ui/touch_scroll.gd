@@ -12,6 +12,10 @@ extends Node
 ##   터치 하나에 가짜 마우스 이벤트(device == DEVICE_ID_EMULATION)도 따라오는데, 그건 스크롤 계산에 쓰지 않는다 (두 번 세지 않게).
 ## - ScrollContainer 자체의 터치 끌기는 끈다 (scroll_deadzone 을 아주 크게): 두 스크롤이 다투지 않게.
 ##
+## - 화면이 숨겨지거나 앱이 뒤로 가면 손짓을 버린다. 터치 하나에서 가짜 마우스 놓기가 ScreenTouch 놓기보다 먼저 와서,
+##   카드 탭으로 방이 열리면 목록은 이미 숨겨진 뒤다. 그때 놓기를 놓쳐 "누르는 중"으로 굳으면 돌아와서 스크롤이 튀거나 죽는다
+##   (2026-12-05 버그. 아이폰 사파리는 손가락 번호가 매번 바뀌어 저절로 풀리지도 않았다).
+##
 ## 쓰는 법: var ts := TouchScroll.attach(scroll)  → 카드의 놓기 처리에서 if ts.tap_ok(): ...
 
 const SLOP := 10.0          # 탭으로 치는 최대 이동 (논리 px. 화면을 390 폭으로 늘이므로 기기 DPI 와 상관없이 손가락 크기에 비례)
@@ -21,11 +25,12 @@ const STOP_TAP_SPEED := 120.0  # 이보다 빨리 미끄러지는 중의 탭은 
 const SAMPLE_MS := 90       # 놓을 때 속도를 잴 최근 구간
 
 var scroll: ScrollContainer
+var blocked := Callable()   # 목록 위에 다른 창이 떠 있으면 true 를 돌려주는 함수 (있으면 그동안 새 손짓을 안 받음)
 
 var _down := false
 var _touch_index := -1      # 지금 따라가는 손가락 (-1 = 마우스)
 var _start := Vector2.ZERO
-var _start_scroll := 0.0
+var _last_y := 0.0          # 지난번 손가락 높이
 var _pos := 0.0             # 스크롤 위치 (소수까지)
 var _dragging := false
 var _tap_ok := false        # 마지막 손짓이 탭으로 쳐 주는지
@@ -39,11 +44,25 @@ static func attach(sc: ScrollContainer) -> Node:
 	ts.scroll = sc
 	sc.scroll_deadzone = 100000  # 기본 터치 끌기 끔
 	sc.add_child(ts)
+	sc.visibility_changed.connect(ts.reset)
 	return ts
 
 
 func _ready() -> void:
 	set_process(false)
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		reset()
+
+
+## 하던 손짓과 관성을 버린다 (화면 전환, 앱이 뒤로 갈 때)
+func reset() -> void:
+	_down = false
+	_dragging = false
+	_tap_ok = false
+	_stop_fling()
 
 
 ## 카드·버튼 놓기에서: 이번 손짓을 탭으로 쳐 줘도 되나
@@ -60,6 +79,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		_on_button(event.pressed, event.position, event.index)
+		if event.canceled:
+			reset()  # 시스템이 가로챈 터치 (알림 내리기 등)
 	elif event is InputEventScreenDrag:
 		if _down and event.index == _touch_index:
 			_on_move(event.position)
@@ -76,19 +97,19 @@ func _input(event: InputEvent) -> void:
 
 func _on_button(pressed: bool, p: Vector2, index: int) -> void:
 	if pressed:
-		if _down:
-			return  # 두 번째 손가락은 무시
-		if not scroll.get_global_rect().has_point(p):
+		if not scroll.get_global_rect().has_point(p) or (blocked.is_valid() and blocked.call()):
 			return
+		# 이미 다른 손가락이 있으면 새 손가락을 따라간다 (옛 손가락의 놓기를 놓쳤어도 스크롤이 죽지 않게). 탭으로는 안 침
+		var second := _down and index != _touch_index
 		var was_fast := absf(_vel) >= STOP_TAP_SPEED
 		_stop_fling()
 		_down = true
 		_touch_index = index
 		_start = p
+		_last_y = p.y
 		_pos = scroll.scroll_vertical
-		_start_scroll = _pos
 		_dragging = false
-		_tap_ok = not was_fast
+		_tap_ok = not was_fast and not second
 		_samples = [[Time.get_ticks_msec(), p.y]]
 		if was_fast:
 			# 미끄러지는 중 탭 = 멈추기만. 이 누름이 버튼을 누르지 않게 GUI 처리 뒤에 취소
@@ -116,7 +137,8 @@ func _on_move(p: Vector2) -> void:
 		_tap_ok = false
 		_cancel_gui_press()
 	if _dragging:
-		_set_pos(_start_scroll - (p.y - _start.y))
+		_set_pos(_pos - (p.y - _last_y))
+		_last_y = p.y
 
 
 func _release_velocity() -> float:
@@ -158,6 +180,9 @@ func _max_scroll() -> float:
 
 
 func _set_pos(v: float) -> void:
+	# 그사이 코드가 목록을 옮겼으면 (다음 방으로 스크롤) 거기서부터 이어 간다
+	if scroll.scroll_vertical != int(roundf(_pos)):
+		v += scroll.scroll_vertical - _pos
 	_pos = clampf(v, 0.0, _max_scroll())
 	scroll.scroll_vertical = int(roundf(_pos))
 

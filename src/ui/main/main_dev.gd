@@ -158,9 +158,12 @@ func _handle_cmdline() -> void:
 # ---------- 개발용 --touchtest: 지도 목록에 진짜 터치 이벤트를 넣어 끌기·튕기기·탭을 확인 (touch_scroll.gd) ----------
 # godot --path . --resolution 390x844 -- --rooms --touchtest   → TOUCHTEST 줄을 출력하고 끝낸다
 
+var _tt_index := 0  # 손가락 번호. 아이폰 사파리는 손을 댈 때마다 번호가 바뀐다
+
+
 func _tt_touch(pressed: bool, p: Vector2) -> void:
 	var e := InputEventScreenTouch.new()
-	e.index = 0
+	e.index = _tt_index
 	e.pressed = pressed
 	e.position = p
 	Input.parse_input_event(e)
@@ -168,7 +171,7 @@ func _tt_touch(pressed: bool, p: Vector2) -> void:
 
 func _tt_drag(p: Vector2, rel: Vector2) -> void:
 	var e := InputEventScreenDrag.new()
-	e.index = 0
+	e.index = _tt_index
 	e.position = p
 	e.relative = rel
 	Input.parse_input_event(e)
@@ -243,6 +246,37 @@ func _touch_test() -> void:
 	_tt_touch(false, tp + Vector2(3, 4))
 	await _tt_wait(0.4)
 	_tt_report("tap_opens", game_screen.visible or cutscene.visible, "room_open=%s" % [game_screen.visible or cutscene.visible])
+	# 6) 방에서 지도로 돌아와 바로 끌기 (같은 손가락 번호, 바뀐 번호) → 손가락만큼만 스크롤, 방 안 열림
+	for idx in [0, 7]:
+		cutscene.visible = false
+		_start(2)
+		await _tt_wait(0.3)
+		_show_rooms()
+		await _tt_wait(0.8)
+		_tt_index = 0
+		tp = Vector2(110, 430)
+		_tt_touch(true, tp)
+		await _tt_wait(0.08)
+		_tt_touch(false, tp)  # 카드 탭으로 방에 들어갔다가
+		await _tt_wait(0.4)
+		var entered: bool = game_screen.visible
+		_show_rooms()         # 멈추고 방 고르기
+		await _tt_wait(0.8)
+		sc.scroll_vertical = 300
+		await _tt_wait(0.1)
+		_tt_index = idx
+		p = Vector2(110, 700)
+		_tt_touch(true, p)
+		for k in 10:
+			await _tt_wait(0.03)
+			p.y -= 10
+			_tt_drag(p, Vector2(0, -10))
+		await _tt_wait(0.2)
+		_tt_touch(false, p)
+		await _tt_wait(0.3)
+		_tt_report("drag_after_game_finger%d" % idx, entered and sc.scroll_vertical == 400 and rooms_screen.visible,
+			"entered=%s scroll 300 -> %d, room_open=%s" % [entered, sc.scroll_vertical, not rooms_screen.visible])
+	_tt_index = 0
 	get_tree().quit()
 
 
@@ -278,6 +312,20 @@ func _touch_test_skins() -> void:
 	_tt_touch(false, p)
 	await _tt_wait(0.2)
 	_tt_report("skins_tap_button", hits[0] == 1, "pressed=%d" % hits[0])
+	# 크게 보기 창 위에서 끌면 뒤의 목록은 그대로
+	skin_screen.open_detail(skin_screen.entries()[0])
+	await _tt_wait(0.2)
+	s0 = sc.scroll_vertical
+	p = Vector2(195, 420)
+	_tt_touch(true, p)
+	for k in 6:
+		await _tt_wait(0.03)
+		p.y -= 15
+		_tt_drag(p, Vector2(0, -15))
+	await _tt_wait(0.2)
+	_tt_touch(false, p)
+	await _tt_wait(0.2)
+	_tt_report("skins_detail_blocks_list", sc.scroll_vertical == s0, "scroll %d -> %d" % [s0, sc.scroll_vertical])
 	get_tree().quit()
 
 

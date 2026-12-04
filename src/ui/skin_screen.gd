@@ -42,6 +42,7 @@ func setup(main_) -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	touch = TouchScroll.attach(scroll)  # 손가락 끌기·튕기기 스크롤
+	touch.blocked = func(): return _detail != null and _detail.visible
 	column.add_child(scroll)
 	grid = GridContainer.new()
 	grid.columns = 2
@@ -263,7 +264,7 @@ func _card(e: Dictionary) -> Dictionary:
 
 func _on_preview_input(ev: InputEvent, e: Dictionary) -> void:
 	# 손을 뗄 때, 탭이었을 때만 (목록을 끌다가 열리지 않게)
-	if ev is InputEventMouseButton and not ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and (touch == null or touch.tap_ok()):
+	if ev is InputEventMouseButton and not ev.pressed and not ev.canceled and ev.button_index == MOUSE_BUTTON_LEFT and (touch == null or touch.tap_ok()):
 		m.sfx.play("tap")
 		open_detail(e)
 
