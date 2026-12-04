@@ -31,7 +31,6 @@ const AreaCut = preload("res://src/ui/area_cut.gd")
 const TouchScroll = preload("res://src/ui/touch_scroll.gd")
 const Progress = preload("res://src/game/progress.gd")
 const UnlockBanner = preload("res://src/ui/unlock_banner.gd")
-const InkTip = preload("res://src/ui/ink_tip.gd")
 const TalkBox = preload("res://src/ui/talk_box.gd")
 const SkinScreen = preload("res://src/ui/skin_screen.gd")
 # 잡혔을 때 한마디. aide = 연구원, guard = 감시 카메라
@@ -123,7 +122,7 @@ var ov_art: ArtView
 var ov_stars: Control
 var ov_main: InkButton
 var ov_alt: InkButton
-var ov_unlock: UnlockBanner  # 탈출 화면: 새 스킨·도전 방, 다음 해금
+var ov_unlock: UnlockBanner  # 탈출 화면: 새로 열린 스킨·도전 방
 var ov_menu: InkButton  # 탈출 화면에만: 메뉴로 돌아가기
 var menu: Control
 var menu_box: VBoxContainer
@@ -148,7 +147,6 @@ var _pulse_tw: Tween  # "다음 방" 버튼 숨쉬기
 var _star_t: Array[float] = [0.0, 0.0, 0.0]  # 별마다 찍힌 시각 (쾅 애니메이션)
 var vibrate_on := true
 var cutscene: Cutscene
-var ink_tip: InkTip  # 먹물 = 수분 -1 안내 (툴팁·첫 사용·조준)
 var area_cut: AreaCut  # 구역을 다 깨고 다음 구역으로 넘어가는 짧은 픽셀 컷
 var talk_box: TalkBox
 var _no_story := false     # 개발용 실행(--level 등)에서는 인트로·대화창을 띄우지 않는다 (--story/--talk로 보기)

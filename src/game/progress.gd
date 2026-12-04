@@ -109,25 +109,3 @@ static func news(store, before: Dictionary) -> Dictionary:
 	for key in now:
 		now[key] = now[key].filter(func(x): return not before[key].has(x))
 	return now
-
-
-## 가장 가까운 다음 해금 한 줄 ("냥문어까지 3방"). 다 열었으면 "". 방 하나 = 별 3개로 쳐서 비교한다
-static func nearest(store) -> String:
-	var t := totals(store)
-	var best := INF
-	var text := ""
-	for e in Table.LIST:
-		var need: Array = e.get("need", [""])
-		if not need[0] in ["rooms", "stars"] or owns(store, e):
-			continue
-		var left: int = need[1] - t[need[0]]
-		var cost := float(left) if need[0] == "rooms" else left / 3.0
-		if cost < best:
-			best = cost
-			text = "%s까지 %s" % [e["name"], "%d방" % left if need[0] == "rooms" else "별 %d개" % left]
-	for k in hard_rooms().size():
-		var left: int = hard_need(k) - t["stars"]
-		if not hard_open(store, k) and left / 3.0 < best:
-			best = left / 3.0
-			text = "도전 방까지 별 %d개" % left
-	return text

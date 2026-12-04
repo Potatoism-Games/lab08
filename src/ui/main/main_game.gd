@@ -85,8 +85,7 @@ func _build_game() -> void:
 	bar.add_child(pad_box)
 	# 대기는 판을 톡 치면 된다. 버튼은 작게 남겨 둔다 (마우스·찾는 사람용)
 	wait_btn = _round("wait", "대기", "paper", func(): _act(Rules.WAIT), 22.0)
-	throw_btn = _round("ink", "먹물", "primary", _on_ink_pressed, 27.0)
-	_wire_ink_tooltip()
+	throw_btn = _round("ink", "먹물", "primary", func(): _set_aim(not aiming), 27.0)
 	var restart_btn := _round("restart", "다시", "paper", _restart, 27.0)
 	bar.add_child(wait_btn)
 	bar.add_child(throw_btn)
@@ -100,94 +99,6 @@ func _fit_room_label() -> void:
 			if room_label.get_theme_font_size("font_size") != sz:
 				room_label.add_theme_font_size_override("font_size", sz)
 			return
-
-
-# ---------- 먹물 = 수분 -1 안내 (ink_tip.gd) ----------
-const INK_LONG_PRESS := 0.45  # 모바일: 이만큼 누르고 있으면 툴팁 (놓아도 조준은 안 켬)
-const INK_HOVER := 0.35       # 데스크톱: 마우스를 이만큼 올려 두면 툴팁
-var _ink_gen := 0             # 누르기·올리기 타이머 세대 (취소용)
-var _ink_long := false        # 길게 눌러 툴팁을 봤다: 이번 놓기는 버튼 동작 없음
-
-
-func _build_ink_tip() -> void:
-	ink_tip = InkTip.new()
-	_full(ink_tip)
-	add_child(ink_tip)
-
-
-func _style_ink_tip() -> void:
-	if ink_tip == null:
-		return
-	ink_tip.pal = board.pal if board else pal
-	ink_tip.font = f_regular
-	ink_tip.font_bold = f_black
-	ink_tip.restyle()
-
-
-func _wire_ink_tooltip() -> void:
-	throw_btn.button_down.connect(func():
-		_ink_gen += 1
-		var g := _ink_gen
-		get_tree().create_timer(INK_LONG_PRESS).timeout.connect(func():
-			if g == _ink_gen and throw_btn.is_pressed():
-				_ink_long = true
-				_ink_tooltip(true)))
-	throw_btn.button_up.connect(func():
-		# BaseButton 은 놓을 때 pressed 를 먼저, button_up 을 나중에 보낸다: 길게 누름 표시는 여기서 지운다
-		_ink_gen += 1
-		if _ink_long:
-			_ink_long = false
-			_ink_tooltip(false))
-	throw_btn.mouse_entered.connect(func():
-		_ink_gen += 1
-		var g := _ink_gen
-		get_tree().create_timer(INK_HOVER).timeout.connect(func():
-			# 터치는 누르는 순간 button_down 이 세대를 바꿔서 여기 안 옴
-			if g == _ink_gen and not throw_btn.is_pressed() and throw_btn.is_visible_in_tree():
-				_ink_tooltip(true)))
-	throw_btn.mouse_exited.connect(func():
-		_ink_gen += 1
-		_ink_tooltip(false))
-
-
-func _on_ink_pressed() -> void:
-	if _ink_long:
-		return  # 길게 눌러 툴팁만 본 것 (button_up 에서 정리)
-	_ink_tooltip(false)
-	_set_aim(not aiming)
-
-
-func _ink_tooltip(on: bool) -> void:
-	if ink_tip == null:
-		return
-	if on and game_screen.visible and not overlay.visible:
-		ink_tip.top_limit = hud.get_global_rect().end.y
-		ink_tip.show_tooltip(throw_btn.get_global_rect())
-	else:
-		ink_tip.hide_tooltip()
-
-
-## 문어 칸의 화면 좌표: [머리 위, 발밑] (수분은 문어 몸·발밑 물방울로 보인다)
-func _octo_points() -> Array:
-	var c = session.cur
-	if c == null or board == null:
-		return [Vector2.ZERO, Vector2.ZERO]
-	var xf := board.get_global_transform()
-	var cell: Vector2 = board.board_rect().position + Vector2(c.px + 0.5, c.py + 0.5) * board.S
-	return [xf * (cell - Vector2(0, board.S * 0.75)), xf * (cell + Vector2(0, board.S * 0.42))]
-
-
-## 저장마다 처음 먹물을 쐈을 때 한 번
-func _maybe_ink_nudge() -> void:
-	if ink_tip == null or store.get_setting("ink_tip_seen", false):
-		return
-	store.set_setting("ink_tip_seen", true)
-	_after(380, func():
-		if session.cur == null or session.cur.status != "play":
-			return
-		var pts := _octo_points()
-		ink_tip.top_limit = hud.get_global_rect().end.y
-		ink_tip.nudge(pts[0], pts[1]))
 
 
 func _build_tip(stage: Control) -> void:
@@ -331,8 +242,6 @@ func _act(a: int) -> void:
 	_idle_t = 0.0
 	_feel_turn(r)
 	var n = r["next"]
-	if a >= 5 and not n.last_throw.is_empty():
-		_maybe_ink_nudge()
 	if n.get("frozen") == true and n.status == "play":
 		_toast("꽁꽁! 다음 턴은 꼼짝 못 해요")
 	var g_delay := 320 if not n.last_throw.is_empty() else 0
@@ -417,13 +326,6 @@ func _set_aim(on: bool) -> void:
 		_paint_button(throw_btn)
 		throw_btn.set_text("방향은?" if aiming else _ink_label())
 	_update_guide()
-	if ink_tip:
-		if aiming:
-			var pts := _octo_points()
-			ink_tip.top_limit = hud.get_global_rect().end.y
-			ink_tip.set_aim(true, pts[0] + Vector2(0, board.S * 0.1))
-		else:
-			ink_tip.set_aim(false)
 	if aiming:
 		_toast("쏠 방향으로 밀어요")
 

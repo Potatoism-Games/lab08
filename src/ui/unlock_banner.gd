@@ -1,4 +1,4 @@
-# 탈출 창의 해금 알림: 새로 열린 스킨(바로 입기)과 도전 방. 새로 열린 게 없으면 가장 가까운 다음 해금 한 줄.
+# 탈출 창의 해금 알림: 새로 열린 스킨(바로 입기)과 도전 방. 새로 열린 게 없으면 안 보인다 (다음 해금 예고는 안 함, 2026-12-05 사용자 결정).
 # 무엇이 열렸는지는 progress.gd 가 정한다.
 extends VBoxContainer
 
@@ -26,14 +26,7 @@ func fill(news: Dictionary) -> float:
 	for k in news["hard"]:
 		add_child(_row([_text("도전 방 '%s' 열림!" % Progress.hard_rooms()[k]["title"], 15, m.pal["yellow"])], 40.0))
 	fresh = get_child_count() > 0
-	if fresh:
-		return news["skins"].size() * (ROW_H + 6) + news["hard"].size() * 46.0
-	var line := Progress.nearest(m.store)
-	if line != "":
-		var l := _text(line, 13, m.pal["ink"])
-		l.modulate.a = 0.7
-		add_child(l)
-	return 0.0
+	return news["skins"].size() * (ROW_H + 6) + news["hard"].size() * 46.0
 
 
 ## 별을 다 찍은 뒤: 새 줄이 톡 튄다

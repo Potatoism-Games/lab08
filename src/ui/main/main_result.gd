@@ -279,7 +279,7 @@ func _show_win() -> void:
 		go_text = "지도로"
 		go_cb = func(): _show_rooms(true)
 	_set_ov_buttons(go_text, "next", go_cb, again_text, _restart, not hard)
-	ov_unlock.visible = true
+	ov_unlock.visible = ov_unlock.fresh
 	_open_overlay()
 	# 리플레이: 발자국을 순서대로 다시 찍고 별을 하나씩
 	_replay_gen += 1

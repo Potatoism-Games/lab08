@@ -12,7 +12,6 @@ func _build_story() -> void:
 	_full(talk_box)
 	stage.add_child(talk_box)
 	talk_box.finished.connect(_on_talk_done)
-	_build_ink_tip()  # 게임 화면 위, 컷씬 아래
 	cutscene = Cutscene.new()
 	cutscene.sfx = sfx
 	_full(cutscene)

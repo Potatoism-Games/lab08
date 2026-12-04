@@ -527,7 +527,6 @@ func test_progress() -> void:
 	var open := func(): return Progress.snapshot(st)["skins"].map(func(e): return e["id"])
 	check(open.call() == ["classic"], "새 저장: 기본 08만 열림 (got %s)" % [open.call()])
 	check(Progress.snapshot(st)["hard"].is_empty(), "새 저장: 도전 방은 모두 잠김")
-	check(Progress.nearest(st) == "덤보문어까지 5방", "새 저장: 다음 해금 (got %s)" % Progress.nearest(st))
 	for k in 4:
 		st.set_best(rooms[k]["id"], 1)
 	st.set_setting("skin", "dumbo")
