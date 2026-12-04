@@ -15,7 +15,7 @@ func _build_game() -> void:
 
 	# 머리: 층 도장 + 방 이름 + 아이콘
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 12)
+	head.add_theme_constant_override("separation", 6)
 	column.add_child(head)
 	floor_badge = _round("", "", "badge", func(): pass, 24.0)
 	floor_badge.font_size = 15
@@ -28,9 +28,11 @@ func _build_game() -> void:
 	head.add_child(names)
 	room_label = _label("", 26, f_black)
 	room_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	room_label.resized.connect(_fit_room_label)
 	names.add_child(room_label)
 	room_sub = _label("", 13, f_bold)
 	room_sub.modulate.a = 0.6
+	room_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS  # 글 길이로 화면 열이 넓어지지 않게
 	names.add_child(room_sub)
 	hint_btn = _round("hint", "", "paper", func(): _show_hint(), 20.0)
 	head.add_child(hint_btn)
@@ -89,6 +91,15 @@ func _build_game() -> void:
 	bar.add_child(wait_btn)
 	bar.add_child(throw_btn)
 	bar.add_child(restart_btn)
+
+
+## 방 이름이 길면 잘리지 않게 글자를 한 단계씩 줄인다
+func _fit_room_label() -> void:
+	for sz in [25, 20, 15]:
+		if sz == 15 or f_black.get_string_size(room_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x <= room_label.size.x:
+			if room_label.get_theme_font_size("font_size") != sz:
+				room_label.add_theme_font_size_override("font_size", sz)
+			return
 
 
 # ---------- 먹물 = 수분 -1 안내 (ink_tip.gd) ----------

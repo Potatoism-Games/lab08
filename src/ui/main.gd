@@ -255,8 +255,9 @@ func _load(i: int) -> void:
 		store.set_setting("last_id", d["id"])
 	floor_badge.set_text("★" if _is_hard(i) else String(d["floor"]))
 	room_label.text = d["title"]
+	_fit_room_label()
 	room_sub.text = "도전 방 %d / %d" % [i - levels.size() + 1, Progress.hard_rooms().size()] if _is_hard(i) \
-		else "%s · 방 %d / %d" % [_area_name_of(i), i + 1, levels.size()]
+		else "%s · %d/%d" % [_area_name_of(i), i + 1, levels.size()]
 	tip_text.text = d["tip"]
 	_guide = Rules.parse_path(String(_guide_override if _guide_override != null else d.get("guide", "")))
 	_acts.clear()
