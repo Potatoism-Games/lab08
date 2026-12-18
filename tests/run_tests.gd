@@ -166,6 +166,13 @@ func test_octopus() -> void:
 		"guards": [{"type": "aide", "path": [[2, 1], [3, 1], [4, 1]]}]})
 	s = Rules.step(L, Rules.create_state(L), 1, true)
 	check(s != null and s.status == "play", "연구원: 연구원 칸으로 들어가도 비켜 가면 안전 (got %s)" % (s.status if s else "null"))
+	# 수분이 넉넉해 연구원 발밑에 물자국을 남겨도, 그 자국 때문에 멈춰 서지 않고 비켜 간다 (2026-12-07)
+	L = Rules.parse_level({"rules": "octopus", "map": ["########", "#S.....#", "#.....E#", "########"],
+		"guards": [{"type": "aide", "path": [[2, 1], [3, 1], [4, 1]]}]})
+	s = Rules.step(L, Rules.create_state(L), 1, true)
+	check(s != null and s.paint.has(Vector2i(2, 1)), "연구원: 문어가 연구원 칸에 물자국을 남김")
+	check(s != null and s.status == "play" and s.guards[0].x == 3 and s.guards[0].mode == "patrol",
+		"연구원: 발밑의 방금 생긴 문어 자국은 무시하고 순찰을 이어 감 (got %s)" % (s.status if s else "null"))
 	# 8-1: 수분 1에서 연구원 시야 칸(같은 칸 아님)으로 들어가면 4단계에선 안 잡히고 마른다
 	L = Rules.parse_level({"rules": "octopus", "startWater": 1, "map": ["#######", "#S...E#", "#######"],
 		"guards": [{"type": "aide", "path": [[4, 1], [4, 1]], "facing": 3}]})

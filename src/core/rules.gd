@@ -466,7 +466,10 @@ static func _aide_act(L: Level, s: State, g: Guard, gi: int) -> void:
 	if g.mode == "patrol" or g.mode == "lost":
 		# 1) 자기 칸의 젖은 발자국
 		var own = s.paint.get(Vector2i(g.x, g.y))
-		if own != null and s.turn < own.d and own.t > g.last:
+		# 문어가 이번 턴에 연구원 칸으로 들어와 남긴 자국은 무시한다 (2026-12-07 플레이 테스트, 명세 9절).
+		# 이걸 따라가면 연구원이 순찰을 멈추고 제자리에서 두리번거려 같은 칸이라 늘 잡혔다
+		var under_octo: bool = L.octo and s.px == g.x and s.py == g.y and own != null and own.t == s.turn
+		if own != null and s.turn < own.d and own.t > g.last and not under_octo:
 			g.mode = "track"
 			g.last = own.t
 		elif g.blind <= 0:
